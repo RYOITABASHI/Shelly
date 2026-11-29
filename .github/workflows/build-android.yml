@@ -812,6 +812,15 @@ jobs:
 
       - name: Run terminal-emulator JVM unit tests
         working-directory: android
+        env:
+          # Evaluating :app as part of the multi-project build runs the
+          # release-signing plugin, which refuses to run on CI without an
+          # explicit SHELLY_SIGNING_MODE. These unit tests never sign an
+          # APK, so pin the explicit no-secrets mode (the same value
+          # build-dev-debug.yml sets workflow-wide) instead of the resolved
+          # release mode, whose keystore is only materialized later by the
+          # "Resolve APK signing key" step.
+          SHELLY_SIGNING_MODE: legacy-debug
         run: bash ./gradlew :terminal-emulator:testDebugUnitTest --build-cache
 
       - name: Resolve APK signing key
