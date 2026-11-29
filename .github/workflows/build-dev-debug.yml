@@ -722,6 +722,10 @@ jobs:
           ls -lh "${OUT}"
           file "${OUT}"
 
+      - name: Run terminal-emulator JVM unit tests
+        working-directory: android
+        run: bash ./gradlew :terminal-emulator:testDebugUnitTest --build-cache
+
       - name: Build APK
         run: |
           cd android
