@@ -1704,14 +1704,13 @@ object McpRunTickets {
         null
     }
 
-    /** How many submissions are still pending (the review notification's question). 0 on failure. Never persists. */
-    @Synchronized
-    fun pendingTotal(context: Context): Int = try {
+    /** Read-only snapshot of pending IDs for presentation. Records are written atomically. */
+    fun pendingSubmissionIds(context: Context): Set<String>? = try {
         val dir = runsDir(context)
         val now = System.currentTimeMillis()
-        if (!lexists(dir)) 0 else allSubmissions(dir).count { applySubmissionExpiry(it, now).state == SUB_PENDING }
+        allSubmissions(dir).filter { applySubmissionExpiry(it, now).state == SUB_PENDING }.map { it.id }.toSet()
     } catch (e: Exception) {
-        0
+        null
     }
 
     /** The output snapshot, cut to [maxBytes] (at most [MAX_OUTPUT_BYTES]) on a UTF-8 boundary, or null. */

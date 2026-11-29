@@ -8,8 +8,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
-import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
 
 /**
  * Launcher ingress Phase 2 (phase 2 fact sheet P2-A1 (b)): the "please
@@ -18,7 +19,8 @@ import java.util.concurrent.Executors
  * Shelly, where the foreground approval prompt (RN, hooks/use-launcher-approval.ts)
  * shows the oldest pending submission. The notification never carries the
  * instruction text (lock screen, other apps' listeners); it is cancelled once
- * nothing is pending and times out with the approval window.
+ * nothing is pending and times out with the approval window. The separate
+ * handoff uses an overlay when unlocked and a full-screen prompt when locked.
  *
  * Everything runs on one background thread: the Binder thread of the
  * launcher Provider only enqueues ([onPending]) and never waits (R4).
@@ -30,33 +32,68 @@ object LauncherApprovalNotifier {
     const val NOTIFICATION_ID = 0x37C1A048
     private const val REQUEST_CODE = 0x37C1A049
 
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+    private val executor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "ShellyLauncherApproval").apply { isDaemon = true }
     }
 
-    /** A pending submission was just written: post the notification unless Shelly is in the foreground. Never blocks. */
-    fun onPending(context: Context) {
-        val app = context.applicationContext
+    // Owned by the presentation thread. Each entry closes only its own handoff.
+    private val handoffs = mutableMapOf<String, () -> Unit>()
+
+    /** A pending submission was just written. Queue its review presentation without waiting. */
+    fun onPending(context: Context, submission: McpRunTickets.Submission) {
         try {
+            val app = context.applicationContext
             executor.execute {
-                try {
-                    if (!AgentAddHandoff.isForeground()) post(app)
-                } catch (e: Exception) {
-                    Log.w(TAG, "review notification failed type=${e.javaClass.simpleName}")
-                }
+                val deadline = LauncherSubmissionCore.expiresAt(submission)
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0L) return@execute
+                val pending = McpRunTickets.pendingSubmissionIds(app)
+                if (pending != null && submission.id !in pending) return@execute
+                runCatching {
+                    if (!AgentAddHandoff.isForeground()) post(app, remaining)
+                }.onFailure { Log.w(TAG, "review notification failed type=${it.javaClass.simpleName}") }
+                runCatching {
+                    if (pending != null) present(app, submission.id, deadline)
+                }.onFailure { Log.w(TAG, "review handoff failed type=${it.javaClass.simpleName}") }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "review notification not queued type=${e.javaClass.simpleName}")
+            Log.w(TAG, "review presentation not queued type=${e.javaClass.simpleName}")
         }
     }
 
-    /** After a decision or an expiry: cancel the notification when nothing is pending any more. Never blocks. */
+    private fun present(app: Context, id: String, deadline: Long) {
+        if (System.currentTimeMillis() >= deadline) return
+        val close: () -> Unit = when (McpApprovalForeground.blocker(app)) {
+            null -> {
+                val overlay = McpApprovalForeground.show(app, deadline) ?: return
+                ({ McpApprovalForeground.hide(overlay) })
+            }
+            McpInstallOpDecision.FG_LOCKED -> {
+                if (McpLockScreenPrompt.blocker(app) != null) return
+                val prompt = McpLockScreenPrompt.openLauncher(app, id, deadline) ?: return
+                ({ McpLockScreenPrompt.close(app, prompt) })
+            }
+            else -> return
+        }
+        handoffs[id] = close
+        executor.schedule(
+            Runnable { handoffs.remove(id)?.invoke() },
+            (deadline - System.currentTimeMillis()).coerceAtLeast(0L),
+            TimeUnit.MILLISECONDS,
+        )
+    }
+
+    /** After a decision or expiry, close completed handoffs and refresh the fallback notification. */
     fun refreshAsync(context: Context) {
-        val app = context.applicationContext
         try {
+            val app = context.applicationContext
             executor.execute {
                 try {
-                    if (McpRunTickets.pendingTotal(app) == 0) cancel(app)
+                    val pending = McpRunTickets.pendingSubmissionIds(app)
+                    if (pending.isNullOrEmpty()) cancel(app)
+                    if (pending != null) {
+                        for (id in handoffs.keys - pending) handoffs.remove(id)?.invoke()
+                    }
                 } catch (e: Exception) {
                     Log.w(TAG, "review notification refresh failed type=${e.javaClass.simpleName}")
                 }
@@ -70,7 +107,7 @@ object LauncherApprovalNotifier {
         runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
     }
 
-    private fun post(context: Context): Boolean {
+    private fun post(context: Context, remainingMs: Long): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
         if (!nm.areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -92,7 +129,7 @@ object LauncherApprovalNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(context, CHANNEL_ID).setTimeoutAfter(LauncherIngressLimits.APPROVAL_WINDOW_MS)
+            Notification.Builder(context, CHANNEL_ID).setTimeoutAfter(remainingMs)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
