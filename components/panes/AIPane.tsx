@@ -69,7 +69,7 @@ import { createThemedStyles } from '@/lib/themed-stylesheet';
 import { withAlpha } from '@/lib/theme-utils';
 import { usePaneContentBackground, usePanelBackground } from '@/hooks/use-panel-background';
 import { logError } from '@/lib/debug-logger';
-import { createRafCoalescer, logAIPaneJitter } from '@/lib/ai-pane-scroll-follow';
+import { createRafCoalescer } from '@/lib/ai-pane-scroll-follow';
 import {
   isAiPaneAgent,
   pickDefaultAiPaneAgent,
@@ -735,23 +735,16 @@ export default function AIPane() {
   }
   useEffect(() => () => scrollCoalescerRef.current?.cancel(), []);
   const scrollToLatest = useCallback((trigger: 'contentSize' | 'tailSignal') => {
-    logAIPaneJitter(`scrollToLatest trigger=${trigger} t=${Date.now()}`);
     scrollCoalescerRef.current?.call();
   }, []);
   const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const distanceFromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
     isNearBottomRef.current = distanceFromBottom <= AUTO_FOLLOW_THRESHOLD_PX;
-    logAIPaneJitter(`scroll y=${contentOffset.y.toFixed(1)} contentH=${contentSize.height.toFixed(1)} layoutH=${layoutMeasurement.height.toFixed(1)} distBottom=${distanceFromBottom.toFixed(1)}`);
   }, []);
   const handleContentSizeChange = useCallback((contentWidth: number, contentHeight: number) => {
-    logAIPaneJitter(`contentSizeChange h=${contentHeight.toFixed(1)}`);
     if (isNearBottomRef.current) scrollToLatest('contentSize');
   }, [scrollToLatest]);
-  // TEMPORARY (2026-11-17) jitter diagnosis: list viewport height.
-  const handleListLayout = useCallback((event: LayoutChangeEvent) => {
-    logAIPaneJitter(`listLayout h=${event.nativeEvent.layout.height.toFixed(1)}`);
-  }, []);
 
   // 2026-08-24 (Fable5 design consult, "一人の相棒" Phase 3): this used to
   // be two separate effects — one posting a hardcoded, non-i18n'd
@@ -1098,7 +1091,6 @@ export default function AIPane() {
           onScroll={handleScroll}
           scrollEventThrottle={16}
           onContentSizeChange={handleContentSizeChange}
-          onLayout={handleListLayout}
           ListFooterComponent={<View style={paneStyles.listFooter} />}
         />
       )}

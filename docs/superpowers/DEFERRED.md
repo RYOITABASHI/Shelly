@@ -16,6 +16,7 @@
 
 ## History
 
+- 2026-11-29: ハヤト（Shelly開発）が AIPane の一時ジッター計装（2026-11-17 導入の `logAIPaneJitter`）を除去し、下記「AI ペインの前面ジッター perfetto 検証」を P3 に登録（計装なしで測る形に変更）。
 - 2026-11-28: PC CC（facade 席、ハヤト発注）が「overlay_display_devices の書き込み不能化と自動復帰」と「常駐証拠の端末内永続記録」を P1 に登録。設計案は shelly-hayato-bridge #6、実装はハヤトの確認後。
 - 2026-11-27: PC CC（PR #226 の Codex ゲート回収）が、PR に追加された x86_64 エミュレータ起動チェックの ABI 不整合（`:terminal-emulator` が arm64-v8a 固定で `-PreactNativeArchitectures=x86_64` を読まない、かつ native 側に AArch64 専用インラインアセンブリがあり素朴な追従修正も不可）を Codex レビュー＋追加調査で確認。3 ステップを PR から削除してマージ、再設計を「emulator launch check のABI不整合」に登録。
 - 2026-11-26: CC（`feat/launcher-ingress-p2`、Piece A Phase 2）がランチャー ingress の C6 非同期承認（既存の承認ストア・モーダル・決定種別を再利用、背面時の「確認してください」通知）・承認インボックス・`consumed`／派生 `stale`・D2 の reader（MCP `get_launcher_submission` / `list_launcher_submissions` / `mark_launcher_submission_consumed`）を実装。「ランチャー ingress」残件 1・2 を解消、9・10 を追加。Kotlin 未コンパイル・実機未検証。
@@ -7295,3 +7296,11 @@ README用スクリーンショットの実機セッティング中(別セッシ�
 逆方向の既知の代償：照合が厳しいため、正当な書き直し（引用文の分割・統合、文内の数値の順序変更、範囲の書き換え `3-5` → `3 to 5`、タイトル中の数値変更など）でも救済が捨てられ、元の版が保存されることがある。失敗の向きは安全側。**watch item**：実機の `editor_rescue_result.reason` の `facts-*` 件数を数回分観察し、採用率が低すぎるようなら緩め方を検討すること。意味反転の実例が観測された場合は、この容認を再検討すること。
 
 → sync: README Status表の変更なし（内部の品質機構の記録）。
+
+---
+
+### AI ペインの前面ジッター perfetto 検証（2026-11-29、P3）
+
+2026-11-17 に入れた一時計装 `logAIPaneJitter`（`AIPaneJitter` ログ）は 2026-11-29 の PR で除去した。残るのは、ストリーミング中の前面ジッターを perfetto トレースで測る検証そのもの（端末側の確認項目で、計装には依存しない）。実施時はログではなくトレースでフレーム落ちを数えること。優先度は P3：体感上の問題が再報告されたら上げる。
+
+→ sync: README Status 表の変更なし（内部計装の除去と検証項目の記録）。

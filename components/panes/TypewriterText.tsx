@@ -11,7 +11,6 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, type TextStyle, type StyleProp } from 'react-native';
-import { logAIPaneJitter } from '@/lib/ai-pane-scroll-follow';
 
 const CHARS_PER_TICK = 2;
 const TICK_MS = 16;
@@ -52,17 +51,6 @@ export function TypewriterText({ text, style, active, cursorColor }: Props) {
     }, TICK_MS);
     return () => clearInterval(id);
   }, [active]);
-
-  // TEMPORARY (2026-11-17) jitter diagnosis: numbers only, at most once per
-  // second while active. Remove after the 60fps device gate.
-  const lastJitterLogRef = useRef(0);
-  useEffect(() => {
-    if (!active) return;
-    const now = Date.now();
-    if (now - lastJitterLogRef.current < 1000) return;
-    lastJitterLogRef.current = now;
-    logAIPaneJitter(`typewriter revealed=${revealed} len=${textRef.current.length}`);
-  }, [revealed, active]);
 
   const shown = active ? text.slice(0, revealed) : text;
   // While streaming the glyph is ALWAYS laid out so its footprint never

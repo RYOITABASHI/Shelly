@@ -3,7 +3,6 @@
  *
  * Helpers for the AI pane's tail-follow scrolling.
  */
-import { logInfo } from '@/lib/debug-logger';
 
 /**
  * Coalesces bursts of `call()` into a single `requestAnimationFrame`
@@ -26,11 +25,4 @@ export function createRafCoalescer(fn: () => void): { call: () => void; cancel: 
       handle = null;
     },
   };
-}
-
-// ─── TEMPORARY (2026-11-17) ──────────────────────────────────────────────────
-// AI-pane streaming jitter diagnosis. Numbers only — never message text or
-// any user content. Remove after the 60fps device gate.
-export function logAIPaneJitter(message: string): void {
-  logInfo('AIPaneJitter', message);
 }
