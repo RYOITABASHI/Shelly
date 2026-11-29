@@ -192,6 +192,116 @@ describe('refire-request: acceptance (refireRequestDecision)', () => {
     }
   });
 
+  it.each([
+    ['bulk plan rewrite', 'accepted'],
+    ['env rewrite', 'accepted'],
+    ['root edit', 'delivered'],
+    ['folder edit', 'delivered'],
+    ['template edit', 'delivered'],
+    ['structure edit', 'delivered'],
+    ['env root edit', 'delivered'],
+    ['missing env', 'delivered'],
+    ['missing run log', 'delivered'],
+    ['wrong run log', 'delivered'],
+    ['ambiguous run log', 'delivered'],
+    ['absence without hold evidence', 'delivered'],
+    ['standing draft with hold evidence', 'delivered'],
+    ['malformed run log', 'delivered'],
+    ['audit slot mismatch', 'delivered'],
+    ['edit after request', 'accepted'],
+  ])('checks the original slot after a post-launch %s', (scenario, code) => {
+    const home = makeHome();
+    const date = '2026-11-29';
+    const morning = new Date(2026, 10, 29, 6, 5).getTime();
+    const rewrite = new Date(2026, 10, 29, 19, 24);
+    const now = new Date(2026, 10, 29, 21, 20).getTime();
+    const agents = path.join(home, '.shelly/agents');
+    const planFile = path.join(agents, 'plans', `plan-agent-${AGENT}.json`);
+    const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
+    const global = scenario.startsWith('env') || scenario === 'missing env';
+    const env = path.join(agents, '.env');
+    const originalEnv = `SHELLY_AGENT_OUTPUT_TARGET=custom\nSHELLY_AGENT_CUSTOM_PATH=${home}/vault\n`;
+    const folder = global ? date : 'Dev';
+    const file = global ? `${date}_devja.md` : `${date}-dev-ja.md`;
+    const savedPath = path.join(home, 'vault', folder, file);
+    plan.output.outputNameTemplate = '{date}-dev-ja.md';
+    plan.output.useGlobalOutput = global;
+    fs.writeFileSync(planFile, JSON.stringify(plan));
+    const old = new Date(morning - 30 * MIN);
+    fs.utimesSync(planFile, old, old);
+    if (global) {
+      fs.writeFileSync(env, originalEnv);
+      fs.utimesSync(env, old, old);
+    }
+    append(launchFile(home), [{
+      v: 1, launchId: `${AGENT}-morning`, agentId: AGENT, startedAt: morning - 500,
+      scheduledAt: morning - MIN, origin: 'scheduled', unattended: true,
+    }]);
+    finishedRun(home, morning, 'success', [{
+      ts: iso(morning + 40_000), kind: 'plan.executor', event: 'draft_saved', agentId: AGENT,
+      folder, file: scenario === 'audit slot mismatch' ? 'other.md' : file, bytes: 10888,
+    }]);
+    const timestamp = morning + MIN - 2;
+    if (scenario !== 'missing run log') {
+      fs.writeFileSync(path.join(agents, 'logs', AGENT, `${Math.floor(timestamp / 1000)}.json`),
+        scenario === 'malformed run log' ? '{' : JSON.stringify({
+          agentId: AGENT, executor: 'planspec', status: 'success', timestamp, savedPath,
+          durationMs: scenario === 'wrong run log' ? 123 : MIN,
+        }));
+    }
+    if (scenario === 'ambiguous run log') {
+      const otherTimestamp = timestamp - 1000;
+      fs.writeFileSync(path.join(agents, 'logs', AGENT, `${Math.floor(otherTimestamp / 1000)}.json`),
+        JSON.stringify({ agentId: AGENT, executor: 'planspec', status: 'success', timestamp: otherTimestamp, durationMs: MIN, savedPath }));
+    }
+    if (scenario !== 'absence without hold evidence') {
+      const held = path.join(agents, 'held', date, folder, file);
+      fs.mkdirSync(path.dirname(held), { recursive: true });
+      fs.writeFileSync(held, Buffer.alloc(10888, 'a'));
+      fs.writeFileSync(path.join(agents, 'recovery-feedback.json'), JSON.stringify({
+        version: 1, entries: [{ pipelineId: PIPELINE, date, attempt: 1, topic: 'Morning topic', critique: { lint: ['HTML tag'] } }],
+      }));
+    }
+    if (scenario === 'standing draft with hold evidence') {
+      fs.mkdirSync(path.dirname(savedPath), { recursive: true });
+      fs.writeFileSync(savedPath, '# Standing draft');
+    }
+    const rewritePlan = () => {
+      fs.writeFileSync(planFile, JSON.stringify(plan, null, 2));
+      fs.utimesSync(planFile, rewrite, rewrite);
+    };
+    if (scenario === 'root edit') {
+      plan.output.outputDir = path.join(home, 'other-vault', 'Dev');
+      fs.writeFileSync(path.join(agents, 'article-pipelines.json'), JSON.stringify({
+        pipelines: [{ id: PIPELINE, outputFolder: plan.output.outputDir }],
+      }));
+    }
+    if (scenario === 'folder edit') plan.output.outputNameTemplate = 'nested/{date}-dev-ja.md';
+    if (scenario === 'template edit') plan.output.outputNameTemplate = '{date}-changed.md';
+    if (scenario === 'structure edit') {
+      plan.output.useGlobalOutput = true;
+      fs.writeFileSync(env, originalEnv);
+      fs.utimesSync(env, old, old);
+    }
+    if (global) {
+      if (scenario === 'missing env') fs.rmSync(env);
+      else {
+        fs.writeFileSync(env, scenario === 'env root edit' ? originalEnv.replace('/vault', '/other-vault') : originalEnv);
+        fs.utimesSync(env, rewrite, rewrite);
+      }
+    } else if (scenario !== 'edit after request') rewritePlan();
+
+    expect(request(home, now).code).toBe(code);
+    if (code === 'accepted') {
+      expect(recoveryLines(home, 'plan_refire_requested')[0].reason).toBe('held:post-save-quality');
+    }
+    if (scenario === 'edit after request') {
+      plan.output.outputNameTemplate = '{date}-changed.md';
+      rewritePlan();
+    }
+    expect(sweep(home, now + MIN).refire).toHaveLength(code === 'accepted' && scenario !== 'edit after request' ? 1 : 0);
+  });
+
   it('accepts a failed run and a run S5 closed as orphaned without re-firing it', () => {
     const failed = makeHome();
     finishedRun(failed, NOON - 30 * MIN, 'error');

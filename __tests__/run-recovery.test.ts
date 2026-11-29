@@ -261,7 +261,7 @@ describe('finalize (driver terminal record) after an executor SIGKILL', () => {
     expect(readJsonl(auditFile(home)).some((l) => l.event === 'plan_refire')).toBe(false);
   });
 
-  it.each(['held', 'standing', 'no hold evidence'])('checks a saved draft during a sweep: %s', (scenario) => {
+  it.each(['held', 'standing', 'no hold evidence', 'rewritten plan with no run log'])('checks a saved draft during a sweep: %s', (scenario) => {
     const home = makeHome();
     const plan = articlePlan(home);
     writePlan(home, plan);
@@ -284,6 +284,10 @@ describe('finalize (driver terminal record) after an executor SIGKILL', () => {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
       fs.writeFileSync(dest, '# Delivered draft');
     }
+    if (scenario === 'rewritten plan with no run log') {
+      const rewritten = new Date(startMs + 5 * MIN);
+      fs.utimesSync(path.join(home, `.shelly/agents/plans/plan-agent-${AGENT}.json`), rewritten, rewritten);
+    }
     const out = run(home, { op: 'sweep', nowMs: startMs + 10 * MIN });
     expect(out.refire).toHaveLength(scenario === 'held' ? 1 : 0);
     if (scenario === 'held') {
@@ -296,7 +300,10 @@ describe('finalize (driver terminal record) after an executor SIGKILL', () => {
       });
       expect(readJsonl(auditFile(home)).find((line) => line.event === 'recovery_feedback')?.feedback).toEqual(feedback);
     } else {
-      expect(readJsonl(auditFile(home)).find((line) => line.event === 'recovery_feedback')).toMatchObject({ refireSkipped: 'delivered' });
+      const feedback = readJsonl(auditFile(home)).find((line) => line.event === 'recovery_feedback');
+      expect(feedback).toMatchObject(scenario === 'rewritten plan with no run log'
+        ? { refireSkipped: 'delivery-unverified', deliveryUnverified: 'plan-changed' }
+        : { refireSkipped: 'delivered' });
     }
   });
 

@@ -887,20 +887,25 @@ function qualityFeedbackExists(agentsDir, pipelineId, date) {
   return attempt > 0;
 }
 
-/** Match today's saved slot before considering either post-save hold source. */
-function postSaveQualityHeld(paths, savedEvents, pipelineId, todayDest, startMs, nowMs) {
-  if (!savedEvents.length || !pipelineId || !todayDest) return false;
+/** The audit must name this exact slot for a save made today by this run. */
+function auditMatchesSavedSlot(savedEvents, todayDest, startMs, nowMs) {
+  if (!savedEvents.length || !todayDest) return false;
   const folder = path.basename(path.dirname(todayDest));
   const file = path.basename(todayDest);
   const safePart = (part) => part !== '.' && part !== '..' && /^[^\u0000-\u001f/\\]{1,255}$/.test(part);
   if (!safePart(folder) || !safePart(file)) return false;
   const today = localDate(nowMs);
-  if (!savedEvents.every((e) => {
+  return savedEvents.every((e) => {
     const savedAt = Date.parse(e.ts);
     return e.event === 'draft_saved' && e.folder === folder && e.file === file &&
       savedAt >= startMs && savedAt <= nowMs && localDate(savedAt) === today;
-  })) return false;
-  const date = today.split('-').map((part) => part.padStart(2, '0')).join('-');
+  });
+}
+
+function postSaveQualityHeld(paths, pipelineId, todayDest, nowMs) {
+  const folder = path.basename(path.dirname(todayDest));
+  const file = path.basename(todayDest);
+  const date = localDate(nowMs).split('-').map((part) => part.padStart(2, '0')).join('-');
   const shellyDir = path.join(paths.home, '.shelly');
   const agentsDir = path.join(shellyDir, 'agents');
   if (!fs.lstatSync(shellyDir).isDirectory() || !fs.lstatSync(agentsDir).isDirectory()) throw new Error('hold-root');
@@ -908,6 +913,36 @@ function postSaveQualityHeld(paths, savedEvents, pipelineId, todayDest, startMs,
   const held = heldCopyExists(agentsDir, date, folder, file);
   const feedback = qualityFeedbackExists(agentsDir, pipelineId, date);
   return held || feedback;
+}
+
+/**
+ * The executor writes the timestamped run log after saving and before logging
+ * plan_finish, with the same status and duration as plan_finish. Its absolute
+ * savedPath distinguishes output roots that have the same audit folder/file.
+ */
+function loggedDraftMatches(paths, agentId, run, savedEvents, dest, nowMs) {
+  const savedAt = savedEvents.reduce((latest, event) => Math.max(latest, tsMs(event)), run.startMs);
+  const finishedAt = tsMs(run.finish);
+  if (!Number.isFinite(finishedAt) || finishedAt < savedAt || finishedAt > nowMs ||
+      finishedAt >= run.nextStartMs || !Number.isSafeInteger(run.finish.durationMs) ||
+      run.finish.durationMs < 0) return false;
+  const firstSecond = Math.floor(savedAt / 1000);
+  const lastSecond = Math.floor(finishedAt / 1000);
+  let match = null;
+  for (const file of fs.readdirSync(paths.logDir)) {
+    if (!/^\d+\.json$/.test(file)) continue;
+    const second = Number(file.slice(0, -5));
+    if (second < firstSecond || second > lastSecond) continue;
+    const { value } = readJsonFile(path.join(paths.logDir, file), 1024 * 1024);
+    if (!isPlainObject(value) || !Number.isSafeInteger(value.timestamp) ||
+        file !== `${Math.floor(value.timestamp / 1000)}.json`) return false;
+    if (value.timestamp < savedAt || value.timestamp > finishedAt ||
+        value.executor !== 'planspec' || value.agentId !== agentId ||
+        value.status !== run.finish.status || value.durationMs !== run.finish.durationMs) continue;
+    if (match) return false;
+    match = value;
+  }
+  return !!match && match.savedPath === path.resolve(dest);
 }
 
 /**
@@ -953,13 +988,16 @@ function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs, pipe
     // The run named its draft from the plan and .env as they were when its
     // process read them, which is before plan_start: `inputsAsOfMs` is the
     // launch's start (taken before the executor process existed). A plan or
-    // .env changed since then may name a different path; parseConfigEnv
-    // reads a missing or unreadable .env as empty (the default path). Each
-    // leaves the slot unverified. The .env matters only for a plan that uses
-    // the global output (resolveDraftDestination reads config only there).
+    // .env changed since then may name a different path. Check readability
+    // before parsing because parseConfigEnv treats an unreadable .env as
+    // empty. The resolver only uses .env for global output.
     const inputsWhy = draftInputsChangedOrUnreadable(paths.planFile, execPaths.envFile, inputsAsOfMs,
       !!(plan.output && plan.output.useGlobalOutput));
-    if (inputsWhy) {
+    const rewritten = inputsWhy === 'plan-changed' || inputsWhy === 'config-changed';
+    // A same-day recorded save can establish the slot despite a newer mtime.
+    // Runs without that evidence keep the original launch-time guard.
+    if (inputsWhy && (!rewritten || !pipelineId || !savedEvents.length ||
+        !run.finish || localDate(run.startMs) !== localDate(nowMs))) {
       out.unverifiedWhy = inputsWhy;
       return out;
     }
@@ -975,9 +1013,17 @@ function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs, pipe
     let definite = true;
     let allAbsent = true;
     let todayDest;
+    let savedSlotMatches = false;
     for (const day of writeDays(run.startMs, nowMs)) {
       const dest = executorModule.resolveDraftDestination(execPaths, plan, config, day).dest;
-      if (localDate(day.getTime()) === localDate(nowMs)) todayDest = dest;
+      if (localDate(day.getTime()) === localDate(nowMs)) {
+        todayDest = dest;
+        savedSlotMatches = auditMatchesSavedSlot(savedEvents, dest, run.startMs, nowMs);
+      }
+      if (rewritten && (!savedSlotMatches || !loggedDraftMatches(paths, agentId, run, savedEvents, dest, nowMs))) {
+        out.unverifiedWhy = inputsWhy;
+        return out;
+      }
       let st = null;
       try {
         st = fs.lstatSync(dest);
@@ -995,9 +1041,9 @@ function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs, pipe
     }
     out.verified = definite;
     if (!definite) out.unverifiedWhy = 'stat-error';
-    if (definite && allAbsent && out.delivery.delivered) {
+    if (definite && allAbsent && pipelineId && savedSlotMatches) {
       try {
-        if (postSaveQualityHeld(paths, savedEvents, pipelineId, todayDest, run.startMs, nowMs)) {
+        if (postSaveQualityHeld(paths, pipelineId, todayDest, nowMs)) {
           out.delivery.delivered = false;
           out.qualityHeld = true;
         }
@@ -1028,34 +1074,36 @@ function nameDependsOnTime(executorModule, execPaths, plan, config, dayMs) {
 }
 
 /**
- * 'plan-changed' | 'config-missing' | 'config-changed' | 'config-unreadable'
+ * 'plan-changed' | 'plan-unreadable' | 'config-missing' | 'config-changed' | 'config-unreadable'
  * | '' (plan, and .env when it is used, unchanged since asOfMs and readable).
  * A missing .env is not proof of the run's config (it may have been deleted
  * after the run read it), so a run that used it is unverified. Pure but for stat.
  */
 function draftInputsChangedOrUnreadable(planFile, envFile, asOfMs, usesConfig) {
-  if (!Number.isFinite(asOfMs)) return 'plan-changed';
+  if (!Number.isFinite(asOfMs)) return 'plan-unreadable';
   let planSt;
   try {
     planSt = fs.statSync(planFile);
   } catch (_) {
-    return 'plan-changed';
+    return 'plan-unreadable';
   }
-  if (!(planSt.mtimeMs < asOfMs)) return 'plan-changed';
-  if (!usesConfig) return '';
+  if (!planSt.isFile()) return 'plan-unreadable';
+  const planChanged = planSt.mtimeMs >= asOfMs;
+  if (!usesConfig) return planChanged ? 'plan-changed' : '';
   let envSt;
   try {
     envSt = fs.statSync(envFile);
   } catch (e) {
     return e && e.code === 'ENOENT' ? 'config-missing' : 'config-unreadable';
   }
-  if (!(envSt.mtimeMs < asOfMs)) return 'config-changed';
+  if (!envSt.isFile()) return 'config-unreadable';
   try {
     fs.readFileSync(envFile, 'utf8');
   } catch (_) {
     return 'config-unreadable';
   }
-  return '';
+  if (planChanged) return 'plan-changed';
+  return envSt.mtimeMs >= asOfMs ? 'config-changed' : '';
 }
 
 function loadExecutorModule(file) {
@@ -2258,7 +2306,7 @@ function opRefireRequest(opts) {
 function consumeRefireRequests(opts, agentId, ctx) {
   const paths = agentPaths(opts.home, agentId);
   const out = { refire: [], pending: 0 };
-  const all = readAllAuditRuns(paths);
+  const all = readAllAuditRuns(paths, { withEvents: true });
   if (!all.ok) return out;
   const runs = all.runs;
   const waiting = runs.filter((r) => r.refireRequested && !r.refirePending && !r.refireRequestClosed);
@@ -2312,6 +2360,16 @@ function consumeRefireRequests(opts, agentId, ctx) {
     }
     if (!launchMatch) launchMatch = matchLaunches(runs, readLaunches(paths, agentId));
     const launch = launchForRun(launchMatch, run);
+    // The hold and its destination must still be verifiable at dispatch.
+    if (rq.reason === 'held:post-save-quality') {
+      const { plan } = readPlan(paths);
+      const inputsAsOfMs = launch ? launch.startedAt : run.startMs - LAUNCH_MATCH_MS;
+      if (pipelineIdFor(opts.home, plan) !== rq.pipelineId ||
+          !deliveryFor(paths, plan, run, opts.nowMs, opts.executorModule, inputsAsOfMs, rq.pipelineId).qualityHeld) {
+        out.pending += 1;
+        continue;
+      }
+    }
     // The slot the re-fire's launch record carries: the scheduled occurrence
     // when the run was tied to one, else the run's own start (an ad-hoc run,
     // e.g. notification-triggered, has no occurrence; the service needs > 0).
