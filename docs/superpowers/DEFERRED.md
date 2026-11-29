@@ -144,6 +144,8 @@
 - **未確定の点（記録者の注記）**: テストの時間依存の揺れなのか、古いロックを複数の取得者が同時に奪う経路の競合の欠陥なのかは確かめていない。「勝者が 2 つ」は、チェーンロックの単一飛行（per-agent single-flight）が破れる形でも起きうるので、揺れと決めつけない。
 - **次の一手**: 該当テストを Linux で繰り返し実行して再現率を測り、古いロックの奪取（stale-lock takeover）の手順の原子性（rename／mkdir の順序、nonce の照合）を読む。欠陥なら修正し、揺れならテストの待ち方を直す。
 - **Why not now**: STEAM P3 とは無関係で、再実行で通ったため P3 の出荷は止めない（ハヤトの判断、2026-11-26）。
+- **2026-11-29 investigation**: Production run [46250781842](https://github.com/RYOITABASHI/Shelly/actions/runs/46250781842/job/141308298064) repeated the two-winner result on Ubuntu 26.04. Affected uutils `mkdir` versions can exit successfully on concurrent `EEXIST` ([upstream fix](https://github.com/uutils/coreutils/commit/bf423f3)). Injecting that exit behavior locally reproduced multiple winners. The shell test harness selects GNU `mkdir` when available.
+- **2026-11-29 follow-up (P2)**: With GNU `mkdir`, a gated local run observed exactly one winner and the correct on-disk seed, but left a `*.reaped-*` directory. A contender already bound to the retired directory can recreate its `reaping` marker after `rm -rf` removes the original marker and before it removes the directory. This race concerns retired-directory cleanup. The acquisition test exercises contention on the live marker and on the vacant canonical path in separate phases. Revisit retired-directory cleanup independently.
 
 ### ランチャー ingress（Piece A Phase 1）— 実装済み、Gradle・JVM テスト・実機未検証（2026-11-25、ブランチ `feat/launcher-ingress`、P1）
 

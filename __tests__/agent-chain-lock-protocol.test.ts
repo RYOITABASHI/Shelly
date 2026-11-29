@@ -36,7 +36,14 @@ let lib: string;
 beforeAll(() => {
   work = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'chain-lock-protocol-'));
   lib = path.join(work, 'lib.sh');
-  fs.writeFileSync(lib, CHAIN_LOCK_SHELL);
+  // Ubuntu 26.04's uutils mkdir can report success on a concurrent EEXIST
+  // (uutils/coreutils#13970). Exercise the protocol with GNU mkdir on that
+  // runner so mkdir's status reflects whether this process created the dir.
+  fs.writeFileSync(lib, `${CHAIN_LOCK_SHELL}
+if command -v gnumkdir >/dev/null 2>&1; then
+  mkdir() { command gnumkdir "$@"; }
+fi
+`);
 });
 afterAll(() => {
   fs.rmSync(work, { recursive: true, force: true });
@@ -357,21 +364,41 @@ for (const shell of ['bash', 'dash']) {
       expect(seedAt()).toBe('s3');
     });
 
-    it('many concurrent acquirers on one stale lock: exactly one wins, and the lock on disk is the winner\'s', async () => {
-      makeLock('dead', OLD(), OLD());
-      const N = 12;
-      const outs = await Promise.all(
-        Array.from({ length: N }, (_, k) => new Promise<string>((resolve, reject) => {
-          const child = spawn(shell, ['-c', `. ${q(lib)}\nshelly_chain_lock_acquire ${q(P)} w${k} ${nowSec()} ${STALE}`]);
-          let out = '';
-          child.stdout.on('data', (d) => { out += String(d); });
-          child.on('error', reject);
-          child.on('close', () => resolve(`${k}:${out.trim()}`));
-        })),
-      );
-      const winners = outs.filter((o) => o.endsWith('CHAIN_LOCK_OK'));
+    it('many concurrent acquirers on one stale lock: exactly one wins, and the lock on disk is the winner\'s', () => {
+      const now = nowSec();
+      const old = now - 3 * 3600;
+      makeLock('dead', old, old);
+      const results = fs.mkdtempSync(path.join(work, 'acquirers-'));
+      const acquire = (k: number): string => `shelly_chain_lock_acquire ${q(P)} w${k} ${now} ${STALE}`;
+      const wave = (first: number, count: number): string => {
+        const calls = Array.from({ length: count }, (_, i) => {
+          const k = first + i;
+          const script = `. ${q(lib)}\n${acquire(k)}`;
+          return `${shell} -c ${q(script)} > ${q(path.join(results, String(k)))} &`;
+        });
+        return [...calls, 'wait'].join('\n');
+      };
+      // Five contenders see the stale lock while w0 owns its reaping marker.
+      const hook = `if [ "$1" = marked ]; then\n${wave(1, 5)}\nfi`;
+      // Six more race on the vacant path after w0 removes the retired lock,
+      // while w0 itself is still inside acquire and has yet to retry mkdir.
+      const w0 = run(`rm() {
+  command rm "$@" || return
+  case "$2" in
+    ${q(P)}.reaped-*)
+      ${wave(6, 6)}
+      ;;
+  esac
+}
+${acquire(0)}`, hook);
+      const outs = [w0, ...Array.from({ length: 11 }, (_, i) =>
+        fs.readFileSync(path.join(results, String(i + 1)), 'utf8').trim(),
+      )];
+      const winners = outs.flatMap((out, k) => (out === 'CHAIN_LOCK_OK' ? [`w${k}`] : []));
       expect(winners).toHaveLength(1);
-      expect(seedAt()).toBe(`w${winners[0].split(':')[0]}`);
+      expect(seedAt()).toBe(winners[0]);
+      expect(outs.slice(0, 6)).toEqual(Array(6).fill('CHAIN_LOCK_BUSY'));
+      expect(outs.filter((out) => out === 'CHAIN_LOCK_BUSY')).toHaveLength(11);
       expect(leftovers()).toEqual([]);
     });
   });
