@@ -261,6 +261,45 @@ describe('finalize (driver terminal record) after an executor SIGKILL', () => {
     expect(readJsonl(auditFile(home)).some((l) => l.event === 'plan_refire')).toBe(false);
   });
 
+  it.each(['held', 'standing', 'no hold evidence'])('checks a saved draft during a sweep: %s', (scenario) => {
+    const home = makeHome();
+    const plan = articlePlan(home);
+    writePlan(home, plan);
+    writePipelines(home);
+    const startMs = SCHEDULED + 5_000;
+    seedSilentDeath(home, startMs);
+    const dest: string = executor.resolveDraftDestination(executor.runtimePaths(home, AGENT), plan, {}, new Date(startMs)).dest;
+    const folder = path.basename(path.dirname(dest));
+    const file = path.basename(dest);
+    const date = file.slice(0, 10);
+    fs.appendFileSync(auditFile(home), JSON.stringify({
+      ts: iso(startMs + 4 * MIN), kind: 'plan.executor', event: 'draft_saved', agentId: AGENT, folder, file,
+    }) + '\n');
+    if (scenario !== 'no hold evidence') {
+      const held = path.join(home, '.shelly/agents/held', date, folder, file);
+      fs.mkdirSync(path.dirname(held), { recursive: true });
+      fs.writeFileSync(held, '# Held draft');
+    }
+    if (scenario === 'standing') {
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, '# Delivered draft');
+    }
+    const out = run(home, { op: 'sweep', nowMs: startMs + 10 * MIN });
+    expect(out.refire).toHaveLength(scenario === 'held' ? 1 : 0);
+    if (scenario === 'held') {
+      refireStarted(home, out.refire[0], startMs + 11 * MIN);
+      const [feedback] = readJsonl(feedbackFile(home));
+      expect(feedback).toMatchObject({
+        artifacts: { draft: true, paths: [`${folder}/${file}`] },
+        delivery: { delivered: false, channel: 'draft' },
+        refire: { eligible: true, refired: true },
+      });
+      expect(readJsonl(auditFile(home)).find((line) => line.event === 'recovery_feedback')?.feedback).toEqual(feedback);
+    } else {
+      expect(readJsonl(auditFile(home)).find((line) => line.event === 'recovery_feedback')).toMatchObject({ refireSkipped: 'delivered' });
+    }
+  });
+
   it('does not re-fire outside the 2-hour window, an ad-hoc run, a re-fire, or under STOP-ALL', () => {
     const cases: Array<[string, (home: string, startMs: number) => void, Json, number]> = [
       ['window', (h, s) => seedSilentDeath(h, s), {}, 2 * 60 * MIN + 1],

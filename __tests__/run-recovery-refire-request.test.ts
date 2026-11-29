@@ -36,9 +36,10 @@ function iso(ms: number): string {
 function makeHome(): string {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-refire-request-'));
   for (const d of ['plans', 'locks', `logs/${AGENT}`]) fs.mkdirSync(path.join(home, '.shelly/agents', d), { recursive: true });
+  const outputFolder = path.join(home, 'vault/Dev');
   fs.writeFileSync(
     path.join(home, '.shelly/agents/article-pipelines.json'),
-    JSON.stringify({ pipelines: [{ id: PIPELINE, outputFolder: '/sdcard/Vault/devja' }] }),
+    JSON.stringify({ pipelines: [{ id: PIPELINE, outputFolder }] }),
   );
   const plan = {
     kind: 'shelly.agent.plan',
@@ -47,7 +48,7 @@ function makeHome(): string {
     prompt: 'Write the article',
     tool: { type: 'gemini-api' },
     action: { type: 'draft' },
-    output: { outputDir: '/sdcard/Vault/devja', outputNameTemplate: '{date}_{slug}', slug: 'devja', useGlobalOutput: false },
+    output: { outputDir: outputFolder, outputNameTemplate: '{date}_{slug}', slug: 'devja', useGlobalOutput: false },
     steps: {
       longform: true,
       list: [
@@ -134,6 +135,61 @@ describe('refire-request: acceptance (refireRequestDecision)', () => {
     const home = makeHome();
     heldRun(home, NOON - 30 * MIN, reason);
     expect(request(home, NOON).code).toBe('accepted');
+  });
+
+  it.each([
+    ['held copy', 'accepted'],
+    ['critique', 'accepted'],
+    ['both', 'accepted'],
+    ['no hold evidence', 'delivered'],
+    ['different file', 'delivered'],
+    ['different date', 'delivered'],
+    ['different pipeline', 'delivered'],
+    ['different critique date', 'delivered'],
+    ['standing destination', 'delivered'],
+    ['malformed critique with held copy', 'delivered'],
+    ['malformed held copy with critique', 'delivered'],
+    ['unreadable critique with held copy', 'delivered'],
+    ['draft_exists with hold evidence', 'delivered'],
+  ])('checks post-save hold evidence: %s', (scenario, code) => {
+    const home = makeHome();
+    const start = NOON - 30 * MIN;
+    const date = '2026-11-25';
+    const folder = 'Dev';
+    const file = `${date}_devja.md`;
+    finishedRun(home, start, 'success', [
+      { ts: iso(start + 1000), kind: 'plan.executor', event: scenario.startsWith('draft_exists') ? 'draft_exists' : 'draft_saved', agentId: AGENT, folder, file },
+    ]);
+    const agents = path.join(home, '.shelly/agents');
+    const heldDate = scenario === 'different date' ? '2026-11-24' : date;
+    const heldFile = scenario === 'different file' ? 'other.md' : file;
+    const held = path.join(agents, 'held', heldDate, folder, heldFile);
+    if (!['critique', 'no hold evidence', 'different pipeline', 'different critique date'].includes(scenario)) {
+      fs.mkdirSync(path.dirname(held), { recursive: true });
+      if (scenario === 'malformed held copy with critique') fs.mkdirSync(held);
+      else fs.writeFileSync(held, '# Held draft');
+    }
+    const feedback = path.join(agents, 'recovery-feedback.json');
+    if (['critique', 'both', 'different pipeline', 'different critique date', 'malformed held copy with critique'].includes(scenario)) {
+      fs.writeFileSync(feedback, JSON.stringify({ version: 1, entries: [{
+        pipelineId: scenario === 'different pipeline' ? 'other' : PIPELINE,
+        date: scenario === 'different critique date' ? '2026-11-24' : date,
+        attempt: 1, topic: 'Original topic', critique: { lint: ['HTML tag'] },
+      }] }));
+    }
+    if (scenario === 'malformed critique with held copy') fs.writeFileSync(feedback, '{"version":1,"entries":[{}]}');
+    if (scenario === 'unreadable critique with held copy') fs.mkdirSync(feedback);
+    if (scenario === 'standing destination') {
+      const destination = path.join(home, 'vault', folder, file);
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      fs.writeFileSync(destination, '# Delivered draft');
+    }
+    expect(request(home, NOON).code).toBe(code);
+    if (code === 'accepted') {
+      expect(recoveryLines(home, 'plan_refire_requested')[0].reason).toBe('held:post-save-quality');
+      expect(request(home, NOON + MIN).code).toBe('duplicate');
+      expect(sweep(home, NOON + 2 * MIN).refire).toHaveLength(1);
+    }
   });
 
   it('accepts a failed run and a run S5 closed as orphaned without re-firing it', () => {
