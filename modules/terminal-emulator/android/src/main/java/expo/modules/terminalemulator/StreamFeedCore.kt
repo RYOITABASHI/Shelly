@@ -1,5 +1,6 @@
 package expo.modules.terminalemulator
 
+import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
@@ -126,6 +127,7 @@ object StreamFeedCore {
         is Int -> v == FEED_VERSION
         is Long -> v == FEED_VERSION.toLong()
         is Double -> v == FEED_VERSION.toDouble()
+        is BigDecimal -> v.compareTo(BigDecimal.valueOf(FEED_VERSION.toLong())) == 0
         else -> false
     }
 

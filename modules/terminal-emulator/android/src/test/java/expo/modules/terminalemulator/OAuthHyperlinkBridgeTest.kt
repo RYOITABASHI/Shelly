@@ -28,7 +28,7 @@ class OAuthHyperlinkBridgeTest {
         // wrong client / redirect / duplicated params
         assertFalse(OAuthHyperlinkBridge.isAnthropicOAuthAuthorizeUrl(url.replace(cid, "00000000-0000-4000-8000-000000000000")))
         assertFalse(OAuthHyperlinkBridge.isAnthropicOAuthAuthorizeUrl(url.replace("platform.claude.com%2Foauth", "evil.example%2Foauth")))
-        assertFalse(OAuthHyperlinkBridge.isAnthropicOAuthAuthorizeUrl("$url&client_id=$cid"))
+        assertFalse(OAuthHyperlinkBridge.isAnthropicOAuthAuthorizeUrl(url.replace("#frag", "&client_id=$cid#frag")))
         assertFalse(OAuthHyperlinkBridge.isAnthropicOAuthAuthorizeUrl("https://claude.ai/oauth/authorize?a=1&b=2"))
         assertFalse(OAuthHyperlinkBridge.isAnthropicOAuthAuthorizeUrl(url.replace("https://", "http://")))
         assertFalse(OAuthHyperlinkBridge.isAnthropicOAuthAuthorizeUrl("https://claude.ai/settings"))
