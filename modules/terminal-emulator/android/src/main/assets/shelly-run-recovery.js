@@ -832,10 +832,89 @@ function writeDays(startMs, nowMs) {
   return out;
 }
 
+// Missing evidence is normal. Other filesystem errors must preserve the guard.
+function evidenceStat(file) {
+  try {
+    return fs.lstatSync(file);
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+function heldCopyExists(agentsDir, date, folder, file) {
+  let dir = agentsDir;
+  for (const part of ['held', date, folder]) {
+    dir = path.join(dir, part);
+    const st = evidenceStat(dir);
+    if (!st) return false;
+    if (!st.isDirectory()) throw new Error('held-directory');
+  }
+  const held = path.join(dir, file);
+  const st = evidenceStat(held);
+  if (!st) return false;
+  if (!st.isFile() || st.size === 0) throw new Error('held-file');
+  fs.accessSync(held, fs.constants.R_OK);
+  return true;
+}
+
+function qualityFeedbackExists(agentsDir, pipelineId, date) {
+  const file = path.join(agentsDir, 'recovery-feedback.json');
+  const st = evidenceStat(file);
+  if (!st) return false;
+  if (!st.isFile() || st.nlink !== 1) throw new Error('feedback-file');
+  // The v64 critique store, distinct from S5's recovery-feedback.jsonl.
+  const { value } = readJsonFile(file, 256 * 1024);
+  if (!isPlainObject(value) || value.version !== 1 || !Array.isArray(value.entries) || value.entries.length > 200) {
+    throw new Error('feedback-store');
+  }
+  let attempt = 0;
+  let tied = false;
+  for (const entry of value.entries) {
+    if (!isPlainObject(entry) || typeof entry.pipelineId !== 'string' || !PIPELINE_ID_RE.test(entry.pipelineId) ||
+        typeof entry.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(entry.date) ||
+        ![1, 2].includes(entry.attempt) || typeof entry.topic !== 'string' || !entry.topic.trim() || entry.topic.length > 3000 ||
+        !isPlainObject(entry.critique)) throw new Error('feedback-entry');
+    const { reviewNote, qualityNote, lint } = entry.critique;
+    if ([reviewNote, qualityNote].some((note) => note != null && typeof note !== 'string') ||
+        (lint != null && (!Array.isArray(lint) || lint.some((line) => typeof line !== 'string'))) ||
+        ![reviewNote, qualityNote, ...(lint || [])].some((text) => text && text.trim())) throw new Error('feedback-critique');
+    if (entry.pipelineId !== pipelineId || entry.date !== date || entry.attempt < attempt) continue;
+    tied = entry.attempt === attempt;
+    attempt = entry.attempt;
+  }
+  if (tied) throw new Error('feedback-tie');
+  return attempt > 0;
+}
+
+/** Match today's saved slot before considering either post-save hold source. */
+function postSaveQualityHeld(paths, savedEvents, pipelineId, todayDest, startMs, nowMs) {
+  if (!savedEvents.length || !pipelineId || !todayDest) return false;
+  const folder = path.basename(path.dirname(todayDest));
+  const file = path.basename(todayDest);
+  const safePart = (part) => part !== '.' && part !== '..' && /^[^\u0000-\u001f/\\]{1,255}$/.test(part);
+  if (!safePart(folder) || !safePart(file)) return false;
+  const today = localDate(nowMs);
+  if (!savedEvents.every((e) => {
+    const savedAt = Date.parse(e.ts);
+    return e.event === 'draft_saved' && e.folder === folder && e.file === file &&
+      savedAt >= startMs && savedAt <= nowMs && localDate(savedAt) === today;
+  })) return false;
+  const date = today.split('-').map((part) => part.padStart(2, '0')).join('-');
+  const shellyDir = path.join(paths.home, '.shelly');
+  const agentsDir = path.join(shellyDir, 'agents');
+  if (!fs.lstatSync(shellyDir).isDirectory() || !fs.lstatSync(agentsDir).isDirectory()) throw new Error('hold-root');
+  // Check both sources even when one already shows a hold.
+  const held = heldCopyExists(agentsDir, date, folder, file);
+  const feedback = qualityFeedbackExists(agentsDir, pipelineId, date);
+  return held || feedback;
+}
+
 /**
  * What the run left and whether its slot is delivered.
- *   artifacts: {draft, paths}
+ *   artifacts: {draft, paths}, including any historical save from the audit
  *   delivery:  {delivered, channel}
+ *   qualityHeld: true when the audit save was followed by a verified quality hold
  *   verified:  true only when the slot could be checked the way the executor
  *              checks it, and every check gave a definite answer. A re-fire
  *              needs verified && !delivered.
@@ -849,7 +928,7 @@ function writeDays(startMs, nowMs) {
  * resolving it at two times of one day) cannot be found again: unverified.
  * Only ENOENT proves absence; any other error is unverified (fail closed).
  */
-function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs) {
+function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs, pipelineId) {
   // draft_saved: written by this run. draft_exists: the executor found the slot's draft already there.
   const savedEvents = run.events.filter((e) => e.event === 'draft_saved' || e.event === 'draft_exists');
   const savedPaths = savedEvents
@@ -860,6 +939,7 @@ function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs) {
     artifacts: { draft: savedEvents.length > 0, paths: savedPaths.slice(0, 5) },
     delivery: { delivered: savedEvents.length > 0, channel: actionType },
     verified: false,
+    qualityHeld: false,
   };
   if (!isLongformPlan(plan) || isDigestPlan(plan) || actionType !== 'draft') return out;
   // Loaded only here (a long-form draft run to check): the executor is large.
@@ -893,8 +973,11 @@ function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs) {
       return out;
     }
     let definite = true;
+    let allAbsent = true;
+    let todayDest;
     for (const day of writeDays(run.startMs, nowMs)) {
       const dest = executorModule.resolveDraftDestination(execPaths, plan, config, day).dest;
+      if (localDate(day.getTime()) === localDate(nowMs)) todayDest = dest;
       let st = null;
       try {
         st = fs.lstatSync(dest);
@@ -902,6 +985,7 @@ function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs) {
         if (!e || e.code !== 'ENOENT') definite = false;
         continue;
       }
+      allAbsent = false;
       // The executor's rule: an empty file is a crashed write, not a draft.
       if (st.size > 0) {
         out.artifacts.draft = true;
@@ -911,6 +995,17 @@ function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs) {
     }
     out.verified = definite;
     if (!definite) out.unverifiedWhy = 'stat-error';
+    if (definite && allAbsent && out.delivery.delivered) {
+      try {
+        if (postSaveQualityHeld(paths, savedEvents, pipelineId, todayDest, run.startMs, nowMs)) {
+          out.delivery.delivered = false;
+          out.qualityHeld = true;
+        }
+      } catch (_) {
+        out.verified = false;
+        out.unverifiedWhy = 'hold-evidence';
+      }
+    }
   } catch (_) {
     out.verified = false;
     out.unverifiedWhy = 'resolve-error';
@@ -1028,7 +1123,9 @@ function refireDecision(input) {
   // this plan's folder): anything else cannot be checked the way the bridge reads it.
   if (!input.pipelineId) return { eligible: false, why: 'no-pipeline' };
   if (!delivery.verified) return { eligible: false, why: 'delivery-unverified' };
-  if (delivery.delivery.delivered || delivery.artifacts.draft) return { eligible: false, why: 'delivered' };
+  if (delivery.delivery.delivered || (delivery.artifacts.draft && !delivery.qualityHeld)) {
+    return { eligible: false, why: 'delivered' };
+  }
   if (halted) return { eligible: false, why: 'halted' };
   if (alreadyRefired(feedbackLines, agentId, runId, isoOrNull(launch.scheduledAt), input.auditRuns, input.launchStarts)) return { eligible: false, why: 'already-refired' };
   return { eligible: true, why: '' };
@@ -1081,9 +1178,9 @@ function closeRun(ctx, run, launchMatch, planInfo) {
   // The plan and .env the run used are those of its launch's start (no
   // matched launch: LAUNCH_MATCH_MS before plan_start, the widest a launch can be).
   const inputsAsOfMs = launch ? launch.startedAt : run.startMs - LAUNCH_MATCH_MS;
-  const delivery = deliveryFor(paths, plan, run, nowMs, ctx.executorModule, inputsAsOfMs);
-  const halted = fs.existsSync(paths.haltSentinel);
   const pipelineId = pipelineIdFor(paths.home, plan);
+  const delivery = deliveryFor(paths, plan, run, nowMs, ctx.executorModule, inputsAsOfMs, pipelineId);
+  const halted = fs.existsSync(paths.haltSentinel);
   const decision = refireDecision({
     reason, launch, nowMs, plan, delivery, halted, feedbackLines: ctx.feedbackLines, runId, agentId,
     startUnattended: run.start.unattended === true, pipelineId, auditRuns: ctx.auditRuns,
@@ -2058,26 +2155,28 @@ function recoveryRunIdFor(paths, agentId, run, launchMatch) {
 }
 
 /**
- * Why the newest run of today may (or may not) be re-run on request. Pure.
+ * Why the newest run of today may (or may not) be re-run on request.
  * Returns {code, reason?, run?}: code 'ok' or a refusal code.
  *   no_run_today      no run of this agent started today (local day)
  *   run_active        today's newest run has not ended
- *   delivered         today's newest run saved its draft (or found it saved)
+ *   delivered         today's newest run has delivery evidence without a verified quality hold
  *   not_recoverable   it ended any other way (success, a skip that is not held)
  *   duplicate         it already has a re-run requested or decided (S5 or MCP)
  *   daily_limit       REFIRE_REQUEST_DAILY_MAX requests were accepted today
  */
-function refireRequestDecision(runs, nowMs) {
+function refireRequestDecision(runs, nowMs, qualityHeldFor = () => false) {
   const today = localDate(nowMs);
   const todays = runs.filter((r) => localDate(r.startMs) === today && r.startMs <= nowMs);
   if (!todays.length) return { code: 'no_run_today' };
   const run = todays[todays.length - 1];
   if (isOpenRun(run)) return { code: 'run_active', run };
-  if (run.events.some((e) => e.event === 'draft_saved' || e.event === 'draft_exists')) return { code: 'delivered', run };
+  const saved = run.events.some((e) => e.event === 'draft_saved' || e.event === 'draft_exists');
+  if (saved && !qualityHeldFor(run)) return { code: 'delivered', run };
   if (run.refireRequested || run.refirePending) return { code: 'duplicate', run };
   const held = run.events.filter((e) => e.event === 'article_held').slice(-1)[0];
   let reason = null;
-  if (held && REFIRE_REQUEST_HELD_REASONS.has(held.reason)) reason = `held:${held.reason}`;
+  if (saved) reason = 'held:post-save-quality';
+  else if (held && REFIRE_REQUEST_HELD_REASONS.has(held.reason)) reason = `held:${held.reason}`;
   else if (run.recoveryClose) reason = run.recoveryClose.event === 'plan_hung' ? REASON_HUNG : REASON_ORPHANED;
   else if (run.finish && run.finish.status === 'error') reason = 'failed';
   if (!reason) return { code: 'not_recoverable', run };
@@ -2108,14 +2207,21 @@ function opRefireRequest(opts) {
   if (!planInfo.plan || pipelineIdFor(opts.home, planInfo.plan) !== opts.pipelineId) return answer('unknown_pipeline');
   const all = readAllAuditRuns(paths, { withEvents: true });
   if (!all.ok) return answer('audit_unreadable');
-  const decision = refireRequestDecision(all.runs, opts.nowMs);
+  let launchMatch;
+  const match = () => (launchMatch ??= matchLaunches(all.runs, readLaunches(paths, opts.agentId)));
+  const decision = refireRequestDecision(all.runs, opts.nowMs, (run) => {
+    const launch = launchForRun(match(), run);
+    const inputsAsOfMs = launch ? launch.startedAt : run.startMs - LAUNCH_MATCH_MS;
+    const delivery = deliveryFor(paths, planInfo.plan, run, opts.nowMs, opts.executorModule, inputsAsOfMs, opts.pipelineId);
+    return delivery.qualityHeld;
+  });
   if (decision.code === 'duplicate') {
     const prior = decision.run.refireRequested;
     return answer('duplicate', prior && typeof prior.requestId === 'string' ? { requestId: prior.requestId } : {});
   }
   if (decision.code !== 'ok') return answer(decision.code);
   const run = decision.run;
-  const runId = recoveryRunIdFor(paths, opts.agentId, run, matchLaunches(all.runs, readLaunches(paths, opts.agentId)));
+  const runId = recoveryRunIdFor(paths, opts.agentId, run, match());
   const requestId = `rq-${opts.nowMs}-${crypto.randomBytes(4).toString('hex')}`;
   try {
     appendLine(paths.auditFile, {
