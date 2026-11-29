@@ -492,6 +492,22 @@ class ManagedServicesTest {
     }
 
     @Test
+    fun reconcileAfterStopAllResumesOnlyHaltStoppedServices() {
+        val stopped = st(ManagedServices.State.STOPPED)
+        val survivor = st(ManagedServices.State.RUNNING, 6293)
+        val userStop = rec(stoppedAt = now)
+        val haltStop = userStop.copy(haltStop = true)
+
+        for (spec in listOf(delivery, facade.copy(launch = launch))) {
+            assertEquals(ManagedServices.ReconcileAction.NONE, ManagedServices.reconcileAction(spec, userStop, stopped, true))
+            assertEquals(ManagedServices.ReconcileAction.NONE, ManagedServices.reconcileAction(spec, userStop, stopped, false))
+            assertEquals(ManagedServices.ReconcileAction.HALTED, ManagedServices.reconcileAction(spec, haltStop, stopped, true))
+            assertEquals(ManagedServices.ReconcileAction.START, ManagedServices.reconcileAction(spec, haltStop, stopped, false))
+            assertEquals(ManagedServices.ReconcileAction.ADOPT, ManagedServices.reconcileAction(spec, haltStop, survivor, false))
+        }
+    }
+
+    @Test
     fun autoCodesFitTheAuditCodeShape() {
         val re = Regex("^[a-z_]{1,32}$")
         for (p in listOf("restart", "reconcile", "adopt", "halt")) {

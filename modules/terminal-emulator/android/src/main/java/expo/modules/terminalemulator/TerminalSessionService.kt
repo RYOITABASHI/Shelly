@@ -52,6 +52,7 @@ class TerminalSessionService : Service() {
         const val ACTION_CODEX_REMOTE_DISCONNECT = "expo.modules.terminalemulator.CODEX_REMOTE_DISCONNECT"
         // MCP service_control (ManagedServiceSupervisor.kt): a supervised service started; stay foreground while it runs.
         const val ACTION_MANAGED_SERVICE_KEEPALIVE = "expo.modules.terminalemulator.MANAGED_SERVICE_KEEPALIVE"
+        const val ACTION_MANAGED_SERVICE_RESUME = "expo.modules.terminalemulator.MANAGED_SERVICE_RESUME"
         /** The live service, so CodexRemoteHost can refresh the notification / stop an idle service. */
         @Volatile var instance: TerminalSessionService? = null
         const val EXTRA_AGENT_ID = "agent_id"
@@ -240,8 +241,12 @@ class TerminalSessionService : Service() {
                 }
                 return START_STICKY
             }
-            ACTION_MANAGED_SERVICE_KEEPALIVE -> {
+            ACTION_MANAGED_SERVICE_KEEPALIVE, ACTION_MANAGED_SERVICE_RESUME -> {
                 startForegroundWithNotification(null)
+                if (intent.action == ACTION_MANAGED_SERVICE_RESUME) {
+                    runCatching { ManagedServiceSupervisor.reconcileInBackground(applicationContext, "resume") }
+                        .onFailure { Log.e(TAG, "Service reconcile (resume) failed to start", it) }
+                }
                 if (!hasProtectedWork()) {
                     stopForegroundAndMark()
                     stopSelf(startId)
