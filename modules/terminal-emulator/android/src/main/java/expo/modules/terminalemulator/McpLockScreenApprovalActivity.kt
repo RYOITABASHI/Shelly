@@ -29,7 +29,8 @@ import android.widget.TextView
  *    decision (audited `lock_screen_auth_failed`), the prompt stays.
  * After an approval Shelly's own activity is started (so RN comes up and runs
  * the request without a second tap). The consumer owns everything else
- * (audit of the outcome, the token, the handoff, the answer).
+ * (audit of the outcome, the token, the handoff, the answer). Launcher
+ * ingress uses the same prompt to unlock and open its RN review modal.
  *
  * Not exported; its own empty task affinity, excluded from recents.
  */
@@ -45,6 +46,12 @@ class McpLockScreenApprovalActivity : Activity() {
         super.onCreate(savedInstanceState)
         val e = McpLockScreenPrompt.get(intent?.getStringExtra(McpLockScreenPrompt.EXTRA_HANDLE))
         if (e == null || e.closed) {
+            finish()
+            return
+        }
+        if (e.launcherSubmissionId != null &&
+            e.machine.state(System.currentTimeMillis()) == McpLockScreenApproval.State.EXPIRED
+        ) {
             finish()
             return
         }
@@ -85,14 +92,19 @@ class McpLockScreenApprovalActivity : Activity() {
         if (km == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             // No way to authenticate: never an approval.
             e.machine.dismissFailed(System.currentTimeMillis())
-            McpLockScreenPrompt.auditLine(this, e, "lock_screen_auth_failed")
+            if (e.launcherSubmissionId == null) McpLockScreenPrompt.auditLine(this, e, "lock_screen_auth_failed")
             return
         }
         km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() {
                 if (e.machine.dismissSucceeded(System.currentTimeMillis())) {
-                    Log.i(TAG, "${e.tool} approved on the lock screen")
+                    if (e.launcherSubmissionId == null) {
+                        Log.i(TAG, "${e.tool} approved on the lock screen")
+                    }
                     openShelly()
+                    if (e.launcherSubmissionId != null) {
+                        McpLockScreenPrompt.close(this@McpLockScreenApprovalActivity, e)
+                    }
                 }
                 finish()
             }
@@ -105,11 +117,11 @@ class McpLockScreenApprovalActivity : Activity() {
 
     private fun authFailed(e: McpLockScreenPrompt.Entry) {
         if (e.machine.dismissFailed(System.currentTimeMillis())) {
-            McpLockScreenPrompt.auditLine(this, e, "lock_screen_auth_failed")
+            if (e.launcherSubmissionId == null) McpLockScreenPrompt.auditLine(this, e, "lock_screen_auth_failed")
         }
     }
 
-    /** Unlocked now: bring Shelly up so RN runs the handed-off request (no second tap). */
+    /** Bring the main Shelly activity to the front after unlocking. */
     private fun openShelly() {
         try {
             val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return
@@ -141,8 +153,10 @@ class McpLockScreenApprovalActivity : Activity() {
         column.addView(text(getString(R.string.mcp_approval_foreground_overlay), 14f, dim))
         column.addView(text(e.summary, 20f, fg, bold = true))
         column.addView(text(e.detail, 15f, fg).apply { setTextIsSelectable(true) })
-        column.addView(text(getString(R.string.mcp_lock_origin), 14f, warn))
-        column.addView(text(getString(R.string.mcp_lock_principal, e.principal), 14f, dim))
+        if (e.launcherSubmissionId == null) {
+            column.addView(text(getString(R.string.mcp_lock_origin), 14f, warn))
+            column.addView(text(getString(R.string.mcp_lock_principal, e.principal), 14f, dim))
+        }
         column.addView(text(getString(R.string.mcp_lock_auth_note), 13f, dim))
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -150,11 +164,18 @@ class McpLockScreenApprovalActivity : Activity() {
             setPadding(0, dp(16f), 0, 0)
         }
         buttons.addView(Button(this).apply {
-            text = getString(R.string.mcp_lock_deny)
-            setOnClickListener { deny(e) }
+            if (e.launcherSubmissionId == null) {
+                text = getString(R.string.mcp_lock_deny)
+                setOnClickListener { deny(e) }
+            } else {
+                text = getString(android.R.string.cancel)
+                setOnClickListener { finish() }
+            }
         })
         buttons.addView(Button(this).apply {
-            text = getString(R.string.mcp_lock_approve)
+            text = getString(
+                if (e.launcherSubmissionId == null) R.string.mcp_lock_approve else R.string.launcher_review_unlock,
+            )
             setOnClickListener { approve(e) }
         })
         column.addView(buttons)

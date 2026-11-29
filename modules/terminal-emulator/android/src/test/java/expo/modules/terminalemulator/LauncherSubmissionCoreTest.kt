@@ -34,6 +34,17 @@ class LauncherSubmissionCoreTest {
         TrustedCallerStore.Entry(IngressOrigin.LAUNCHER, "com.example.launcher", pins, enabled, null, 0L)
 
     @Test
+    fun lockScreenHandoffUsesTheOriginalTenMinuteDeadline() {
+        val deadline = LauncherSubmissionCore.expiresAt(sub())
+        assertEquals(now + 600_000L, deadline)
+        val handoff = McpLockScreenApproval.Machine(deadline)
+        assertTrue(handoff.approveTapped(now + 300_000L))
+        assertEquals(McpLockScreenApproval.State.AUTHENTICATING, handoff.state(deadline - 1))
+        assertFalse(handoff.dismissSucceeded(deadline))
+        assertEquals(McpLockScreenApproval.State.EXPIRED, handoff.state(deadline))
+    }
+
+    @Test
     fun staleIsDerivedFromTheApprovalTimeAndNeverStored() {
         val approved = sub(state = McpRunTickets.SUB_APPROVED, decidedAt = now, via = "user")
         assertEquals(McpRunTickets.SUB_APPROVED, LauncherSubmissionCore.viewState(approved, now + LauncherIngressLimits.STALE_AFTER_MS))

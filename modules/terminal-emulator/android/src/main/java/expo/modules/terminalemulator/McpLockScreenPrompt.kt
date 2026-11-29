@@ -37,6 +37,7 @@ internal object McpLockScreenPrompt {
         val detail: String,
         val machine: McpLockScreenApproval.Machine,
         val notificationId: Int,
+        val launcherSubmissionId: String? = null,
     ) {
         @Volatile var closed = false
             internal set
@@ -63,11 +64,31 @@ internal object McpLockScreenPrompt {
     /** Registers the prompt and posts its full-screen notification. Null when posting failed (nothing left behind). */
     fun open(context: Context, request: McpTypedOpDecision.Request, expiresAtMs: Long): Entry? {
         val app = context.applicationContext
+        return open(app, request.callId, request.tool, request.principal,
+            summary(app, request.tool), detail(app, request.tool, request.args), expiresAtMs)
+    }
+
+    /** A launcher handoff keeps instruction text inside the RN review modal. */
+    fun openLauncher(app: Context, id: String, expiresAtMs: Long): Entry? =
+        open(app, id, IngressDecision.OP_SUBMIT_INSTRUCTION, "",
+            app.getString(R.string.launcher_review_notification_title),
+            app.getString(R.string.launcher_review_notification_body), expiresAtMs, launcherSubmissionId = id)
+
+    private fun open(
+        app: Context,
+        callId: String,
+        tool: String,
+        principal: String,
+        summary: String,
+        detail: String,
+        expiresAtMs: Long,
+        launcherSubmissionId: String? = null,
+    ): Entry? {
         val handle = ByteArray(16).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val entry = Entry(
-            handle, request.callId, request.tool, request.principal,
-            summary(app, request.tool), detail(app, request.tool, request.args),
+            handle, callId, tool, principal, summary, detail,
             McpLockScreenApproval.Machine(expiresAtMs), NOTIFICATION_BASE + (nextId.getAndIncrement() and 0xFFFF),
+            launcherSubmissionId,
         )
         entries[handle] = entry
         return try {

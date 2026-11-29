@@ -222,15 +222,20 @@ describe('D8: no new approval store, decision kind or rule format', () => {
 describe('background notification (P2-A1 (b))', () => {
   it('the Provider hands a pending submission to the notifier, which posts off the Binder thread and carries no text', () => {
     const provider = kt('LauncherIngressProvider.kt');
-    expect(provider).toContain('if (answer.s.state == McpRunTickets.SUB_PENDING) LauncherApprovalNotifier.onPending(ctx)');
+    expect(provider).toContain('if (answer.s.state == McpRunTickets.SUB_PENDING) LauncherApprovalNotifier.onPending(ctx, answer.s)');
     const n = kt('LauncherApprovalNotifier.kt');
-    expect(n).toContain('Executors.newSingleThreadExecutor');
-    expect(n).toMatch(/fun onPending\(context: Context\) \{[\s\S]*executor\.execute \{[\s\S]*if \(!AgentAddHandoff\.isForeground\(\)\) post\(app\)/);
-    expect(n).toContain('setTimeoutAfter(LauncherIngressLimits.APPROVAL_WINDOW_MS)');
+    expect(n).toContain('Executors.newSingleThreadScheduledExecutor');
+    expect(n).toMatch(/fun onPending\(context: Context, submission: McpRunTickets\.Submission\) \{[\s\S]*executor\.execute \{[\s\S]*if \(!AgentAddHandoff\.isForeground\(\)\) post\(app, remaining\)/);
+    // The notification times out with the remainder of the submission's own approval window.
+    expect(n).toContain('LauncherSubmissionCore.expiresAt(submission)');
+    expect(n).toContain('setTimeoutAfter(remainingMs)');
     expect(n).toContain('.setVisibility(Notification.VISIBILITY_PRIVATE)');
-    expect(n).not.toMatch(/Submission|submissionText|readSubmission|\.text\b/);
+    // The Submission record carries no instruction text (hash + code-point count only);
+    // the notifier must never reach for a text-bearing field either.
+    expect(n).not.toMatch(/submissionText|readSubmission|\.text\b/);
     // Cancelled when nothing is pending (after a decision or an expiry).
-    expect(n).toContain('if (McpRunTickets.pendingTotal(app) == 0) cancel(app)');
+    expect(n).toContain('val pending = McpRunTickets.pendingSubmissionIds(app)');
+    expect(n).toContain('if (pending.isNullOrEmpty()) cancel(app)');
   });
 
   it('the review strings exist in English and Japanese', () => {

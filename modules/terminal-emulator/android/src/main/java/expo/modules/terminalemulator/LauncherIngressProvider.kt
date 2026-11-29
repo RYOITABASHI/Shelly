@@ -37,9 +37,8 @@ import java.security.SecureRandom
  *
  * Phase 2 (C6): a pending submission is decided later by the owner, in
  * Shelly (LauncherSubmissions.decide, from the existing approval modal) within
- * the approval window (10 min), or it expires. This call only hands the
- * "please review" notification to LauncherApprovalNotifier's own thread after
- * the answer is built (never waits for it).
+ * the approval window (10 min), or it expires. After parking, the provider
+ * queues the review notification and foreground handoff without waiting.
  */
 class LauncherIngressProvider : ContentProvider() {
     companion object {
@@ -280,8 +279,8 @@ class LauncherIngressProvider : ContentProvider() {
 
             when (answer) {
                 is Answer.Written -> {
-                    // Phase 2 P2-A1 (b): background notification, posted off this thread.
-                    if (answer.s.state == McpRunTickets.SUB_PENDING) LauncherApprovalNotifier.onPending(ctx)
+                    // Presentation runs off the Binder thread after a successful park.
+                    if (answer.s.state == McpRunTickets.SUB_PENDING) LauncherApprovalNotifier.onPending(ctx, answer.s)
                     toBundle(
                         LauncherIngressCore.accepted(answer.s.id, answer.s.state == McpRunTickets.SUB_APPROVED, answer.s.untrusted, answer.kind, corr, false),
                     )
