@@ -810,6 +810,10 @@ jobs:
           ls -lh "${OUT}"
           file "${OUT}"
 
+      - name: Run terminal-emulator JVM unit tests
+        working-directory: android
+        run: bash ./gradlew :terminal-emulator:testDebugUnitTest --build-cache
+
       - name: Resolve APK signing key
         env:
           SHELLY_RELEASE_KEYSTORE_B64: ${{ secrets.SHELLY_RELEASE_KEYSTORE_B64 }}
