@@ -4325,8 +4325,9 @@ export async function resumeAllAgents(
   store.setHalted(false);
   try {
     await runCommand(`rm -f ${shellQuote(haltSentinelPath())}`);
-  } catch {
-    // ignore
+    await TerminalEmulator.reconcileManagedServicesAfterResume?.();
+  } catch (error) {
+    logWarn('AgentManager', 'STOP-ALL resume could not clear the halt or request service reconcile', error);
   }
   // Resuming agents never turns Keep ChatGPT connected back on (STOP-ALL
   // turned it off); this only refreshes the supervisor's view.

@@ -102,6 +102,8 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   >;
   /** Re-run the Codex remote-control supervisor now (STOP-ALL / resume). */
   wakeCodexRemoteHost(): Promise<void>;
+  /** Reconcile supervised services after Resume clears STOP-ALL. */
+  reconcileManagedServicesAfterResume?(): Promise<void>;
   /**
    * "MCP: Run without approval" (McpSkipApprovalStore.kt): the Keystore-HMAC'd
    * native switch behind settings.mcpSkipApproval. Optional so an older native

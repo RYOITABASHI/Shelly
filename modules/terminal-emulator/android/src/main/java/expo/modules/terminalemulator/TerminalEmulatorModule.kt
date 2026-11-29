@@ -214,8 +214,9 @@ class TerminalEmulatorModule : Module() {
         return if (context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null) intent else null
     }
 
-    private fun startTerminalSessionService(context: Context, info: String? = null) {
+    private fun startTerminalSessionService(context: Context, info: String? = null, serviceAction: String? = null) {
         val intent = Intent(context, TerminalSessionService::class.java).apply {
+            action = serviceAction
             if (info != null) {
                 action = TerminalSessionService.ACTION_UPDATE_NOTIFICATION
                 putExtra("session_info", info)
@@ -1562,6 +1563,12 @@ class TerminalEmulatorModule : Module() {
         // its next 5s poll.
         AsyncFunction("wakeCodexRemoteHost") {
             CodexRemoteHost.wake()
+            null
+        }
+
+        AsyncFunction("reconcileManagedServicesAfterResume") {
+            val context = requireReactContext()
+            startTerminalSessionService(context, serviceAction = TerminalSessionService.ACTION_MANAGED_SERVICE_RESUME)
             null
         }
 
