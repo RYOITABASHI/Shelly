@@ -1,0 +1,4 @@
+<resources>
+  <string name="mcp_presentation_probe_title">MCP 提示テスト</string>
+  <string name="mcp_presentation_probe_close">テストを閉じる</string>
+</resources>
