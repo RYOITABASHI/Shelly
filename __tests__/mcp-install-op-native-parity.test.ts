@@ -73,7 +73,12 @@ const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'mcp
 };
 const KT_DIR = path.join(__dirname, '..', 'modules', 'terminal-emulator', 'android', 'src', 'main', 'java', 'expo', 'modules', 'terminalemulator');
 const kt = (name: string) => fs.readFileSync(path.join(KT_DIR, name), 'utf8');
-const bridgeSrc = fs.readFileSync(path.join(__dirname, '..', 'lib', 'mcp-server-bridge.ts'), 'utf8');
+// The pipeline-config literals moved to lib/mcp-pipeline-config-prepare.ts in
+// bundle 2g; the parity assertions below cover both TS sources.
+const bridgeSrc = [
+  fs.readFileSync(path.join(__dirname, '..', 'lib', 'mcp-server-bridge.ts'), 'utf8'),
+  fs.readFileSync(path.join(__dirname, '..', 'lib', 'mcp-pipeline-config-prepare.ts'), 'utf8'),
+].join('\n');
 const exec = jest.mocked(execCommand);
 const current = () => useMcpApprovalStore.getState().current;
 const CONFIG_TEXT = JSON.stringify({ version: 1, pipelines: [EXAMPLE_CONFIGS['example-a']] });

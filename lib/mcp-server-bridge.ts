@@ -68,7 +68,7 @@ import { t } from '@/lib/i18n';
 import { logError, logInfo } from '@/lib/debug-logger';
 import { getDebugLogEntries } from '@/lib/debug-log-buffer';
 import { redactSecretsText } from '@/lib/redact-secrets';
-import { canonicalJson, recordMcpHandoffConsumed, recordMcpLockApprovalConsumed, verifyMcpHandoffToken, verifyMcpLockApproval, verifyMcpRequest, type McpVerifiedRequest } from '@/lib/mcp-request-auth';
+import { recordMcpHandoffConsumed, recordMcpLockApprovalConsumed, verifyMcpHandoffToken, verifyMcpLockApproval, verifyMcpRequest, type McpVerifiedRequest } from '@/lib/mcp-request-auth';
 import {
   addMcpAlwaysAllowRule,
   findAlwaysAllowMatch,
@@ -98,7 +98,7 @@ import {
   type TypedOpErrorCode,
   type TypedOpRefusal,
 } from '@/lib/mcp-typed-ops';
-import { ARTICLE_PIPELINE_FILE_MAX_BYTES, articleOutputRoots } from '@/lib/agent-article-pipeline-file';
+import { ARTICLE_PIPELINE_FILE_MAX_BYTES } from '@/lib/agent-article-pipeline-file';
 import {
   parseStreamFeedStoreResult, STREAM_FEED_OP, STREAM_FEED_TARGET, validateStreamFeedArgs,
   type StreamFeedStoreFailureCode,
@@ -109,13 +109,13 @@ import {
 } from '@/lib/mcp-service-control';
 import { prepareInstallExecution, type InstallExecutionGate } from '@/lib/mcp-install-execution';
 import {
+  AUDIT_AGENT_ID_RE, PIPELINE_CONFIG_ERRORS, PIPELINE_CONFIG_NATIVE_ERROR, preparePipelineConfig,
+  type PipelineConfigErrorCode, type PipelineConfigRead,
+} from '@/lib/mcp-pipeline-config-prepare';
+import {
   isPipelineRefireAccepted, parsePipelineRefireResult, pipelineRefireRuleBind, pipelineRefireRuleLabel,
   pipelineRefireRuleTarget, validatePipelineRefireArgs, type PipelineRefireErrorCode,
 } from '@/lib/mcp-pipeline-refire';
-import {
-  articleOutputFolderError, buildArticleDigestPipeline, buildArticlePipeline, parseArticlePipelineFile,
-  type ArticlePipelineFile, type PipelinePreset,
-} from '@/lib/agent-pipeline-presets';
 import type { Agent } from '@/store/types';
 import { beginMcpExecWindow, endMcpExecWindow, MCP_SHELLY_LAZY_FN, mcpIngressEnvPrefix, noteRequestSeenInWindow } from '@/lib/mcp-ingress-origin';
 import { turnOffMcpSkipApproval } from '@/lib/mcp-skip-approval';
@@ -420,7 +420,6 @@ export const AUDIT_DEFAULT_BYTES = 32 * 1024;
 const AUDIT_MIN_BYTES = 256;
 export const AUDIT_MAX_BYTES = 64 * 1024;
 export const ARTICLE_HISTORY_READ_MAX_BYTES = 64 * 1024;
-const AUDIT_AGENT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const ARTICLE_HISTORY_STREAM_RE = /^[a-z0-9-]{1,40}$/;
 const AGENT_LOGS_PARTS = ['.shelly', 'agents', 'logs'];
 const AGENT_LOG_READ_TIMEOUT_MS = 10_000;
@@ -675,15 +674,10 @@ async function userPolicy(): Promise<LoadedUserPolicy | null> {
   }
 }
 
-/** `code` (typed ops only) is shown by the server as `Error: [<code>] <message>`. */
-type PipelineConfigErrorCode = 'invalid_path' | 'invalid_digest' | 'invalid_size' | 'invalid_rebuild'
-  | 'invalid_config' | 'invalid_current' | 'current_changed' | 'staged_missing' | 'size_mismatch' | 'digest_mismatch'
-  | 'node_unavailable' | 'verify_failed' | 'syntax_error' | 'backup_failed'
-  | 'denied' | 'native_error' | 'disabled' | 'revoked' | 'timeout' | 'halted';
-
 type StreamFeedErrorCode = StreamFeedStoreFailureCode
   | 'disabled' | 'revoked' | 'denied' | 'not_attended' | 'timeout' | 'native_error' | 'target_changed';
 
+/** `code` (typed ops only) is shown by the server as `Error: [<code>] <message>`. */
 type ToolResult = { ok: true; data: unknown } | { ok: false; error: string; code?: TypedOpErrorCode | 'digest_changed' | 'read_failed' | DeliveryScriptErrorCode | PipelineConfigErrorCode | ServiceControlErrorCode | PipelineRefireErrorCode | StreamFeedErrorCode };
 
 const DEFAULT_APPROVAL_TIMEOUT_MS = 90_000;
@@ -1899,7 +1893,6 @@ async function streamFeedTool(
   }
 }
 
-const PIPELINE_CONFIG_NAME = 'article-pipelines.json';
 const PIPELINE_CONFIG_AUDIT = 'mcp_update_pipeline_config';
 // The approval deadline (from receipt) of update_pipeline_config /
 // update_delivery_script / stage_install: the tap (RN's dialog, or the
@@ -1927,12 +1920,6 @@ type PipelineConfigAuditCounts = PipelineConfigAuditSwap & {
   failedAgentIds: string[];
   failedReasonCodes: PipelineConfigFailureCode[];
 };
-
-function pipelineConfigsById(file?: ArticlePipelineFile): Map<string, unknown> {
-  const configs = new Map<string, unknown>(file?.pipelines.map((pipeline) => [pipeline.id, pipeline]));
-  if (file?.digest) configs.set('digest', file.digest);
-  return configs;
-}
 
 // Bind the bytes sent to the parser to the measured digest, even if the
 // Downloads file changes during this read. ASCII output survives the JNI
@@ -1976,8 +1963,6 @@ try {
 console.log(JSON.stringify(result).replace(/[^\x00-\x7f]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')));
 `;
 
-type PipelineConfigRead = { error: string; sha256?: string } | { sha256: string; text: string } | { sha256: null; text: null };
-
 function pipelineShellOutcome(stdout: string): unknown {
   // Native shells can print startup text before the response.
   return JSON.parse(stdout.trimEnd().split('\n').at(-1) ?? '');
@@ -2007,20 +1992,6 @@ printf '%s\\n' "\${digest%% *}"
   const digest = result.stdout.trimEnd().split('\n').at(-1) ?? '';
   if (result.exitCode === 0 && /^[0-9a-f]{64}$/.test(digest)) return digest;
 }
-
-const PIPELINE_CONFIG_ERRORS: Record<string, string> = {
-  staged_missing: 'staged config is missing or is not a regular, non-symlink file',
-  size_mismatch: 'staged config size does not match expectedBytes',
-  digest_mismatch: 'staged config digest does not match expectedSha256',
-  invalid_config: 'staged config is invalid',
-  invalid_current: 'current config could not be read or parsed',
-  current_changed: 'current config changed while waiting for approval',
-  node_unavailable: 'Node.js is unavailable',
-  verify_failed: 'could not verify the config paths or temporary copy',
-  syntax_error: 'temporary config failed the JSON syntax check',
-  backup_failed: 'could not back up the previous config',
-  timeout: 'timed out: the result window expired before the update could be applied',
-};
 
 // These script outcomes affirm that the target rename did not happen.
 const PIPELINE_CONFIG_SWAP_ERRORS = new Set([
@@ -2128,15 +2099,20 @@ async function updatePipelineConfigTool(
     await audit(code);
     return epoch !== queueEpoch ? revokedResult : { ok: false, error, code };
   };
-  const timeout = async (counts?: PipelineConfigAuditCounts): Promise<ToolResult> => {
-    if (epoch !== queueEpoch) return revoked();
+  const timeout = async (counts?: PipelineConfigAuditCounts, opts?: { expiryJudged?: boolean }): Promise<ToolResult> => {
+    // With expiryJudged, prepare already decided the expiry; the base flow
+    // reached timeout() in the same continuation as that decision, so no
+    // epoch change could land before the audit. Keep that parity: an epoch
+    // change after prepare's judgment must not rewrite the audit code to
+    // 'revoked' (the response below still follows the epoch, as before).
+    if (!opts?.expiryJudged && epoch !== queueEpoch) return revoked();
     await audit('timeout', counts);
     const error = counts
       ? 'timed out: the config swap committed. See the audit record for rebuild outcomes'
       : PIPELINE_CONFIG_ERRORS.timeout;
     return epoch !== queueEpoch ? revokedResult : { ok: false, error, code: 'timeout' };
   };
-  const nativeError = 'could not update the article pipeline config';
+  const nativeError = PIPELINE_CONFIG_NATIVE_ERROR;
   const shellRefusal = (code: string) => {
     if (!Object.prototype.hasOwnProperty.call(PIPELINE_CONFIG_ERRORS, code)) return refuseConfig('native_error', nativeError);
     return refuseConfig(code as PipelineConfigErrorCode, PIPELINE_CONFIG_ERRORS[code]);
@@ -2144,74 +2120,35 @@ async function updatePipelineConfigTool(
 
   if (epoch !== queueEpoch) return revoked();
   if (!execEnabled()) return refuseConfig('disabled', EXEC_DISABLED_ERROR);
-  const { stagedPath, expectedSha256, expectedBytes, rebuild } = args;
-  if (typeof stagedPath !== 'string' || !/^\/sdcard\/Download\/[A-Za-z0-9][A-Za-z0-9._-]*\.json$/.test(stagedPath)
-    || stagedPath.includes('..') || /[\x00-\x1f\x7f]/.test(stagedPath)) {
-    return refuseConfig('invalid_path', 'stagedPath must name a .json file directly under /sdcard/Download');
-  }
-  if (typeof expectedSha256 !== 'string' || expectedSha256.length !== 64 || !/^[0-9a-f]{64}$/.test(expectedSha256)) {
-    return refuseConfig('invalid_digest', 'expectedSha256 must be 64 lowercase hex digits');
-  }
-  if (typeof expectedBytes !== 'number' || !Number.isInteger(expectedBytes) || expectedBytes < 1
-    || expectedBytes > ARTICLE_PIPELINE_FILE_MAX_BYTES) {
-    return refuseConfig('invalid_size', `expectedBytes must be an integer from 1 to ${ARTICLE_PIPELINE_FILE_MAX_BYTES}`);
-  }
-  if (!Array.isArray(rebuild)) return refuseConfig('invalid_rebuild', 'rebuild must be an array of agentId and pipelineId pairs');
-  // Native audit caps each outcome ID array at 33. Rebuilt and failed agents
-  // are disjoint subsets of the pairs, so this keeps every terminal audit valid.
-  if (rebuild.length > 33) return refuseConfig('invalid_rebuild', 'rebuild must contain at most 33 pairs');
 
   try {
-    if (Date.now() >= deadlineMs) return timeout();
-    const staged = await readPipelineConfig(stagedPath, '[ -L /sdcard/Download ]', { bytes: expectedBytes, sha256: expectedSha256 });
-    if (epoch !== queueEpoch) return revoked();
-    if (Date.now() >= deadlineMs) return timeout();
-    if ('error' in staged) return shellRefusal(staged.error);
-    if (staged.sha256 !== expectedSha256) return refuseConfig('native_error', nativeError);
-
-    const parsed = parseArticlePipelineFile(staged.text);
-    if ('error' in parsed) return refuseConfig('invalid_config', PIPELINE_CONFIG_ERRORS.invalid_config);
-    const nextConfigs = pipelineConfigsById(parsed.file);
-    const roots = articleOutputRoots(useSettingsStore.getState().settings, homeDir());
-    const rebuilds: { agentId: string; preset: PipelinePreset }[] = [];
-    // The normalized rebuild pairs themselves, kept alongside the presets
-    // built from them: the execution binding and the sealed snapshot carry
-    // the pairs, not just their derived execution inputs.
-    const rebuildPairs: { agentId: string; pipelineId: string }[] = [];
-    for (const pair of rebuild) {
-      if (typeof pair?.agentId !== 'string' || !AUDIT_AGENT_ID_RE.test(pair.agentId) || /\s/.test(pair.agentId)
-        || typeof pair.pipelineId !== 'string' || !nextConfigs.has(pair.pipelineId)) {
-        return refuseConfig('invalid_rebuild', 'each rebuild must pair a valid agent id with a pipeline or digest in the new config');
-      }
-      const pipeline = parsed.file.pipelines.find((p) => p.id === pair.pipelineId);
-      const config = pipeline ?? parsed.file.digest!;
-      if (articleOutputFolderError(config.outputFolder, roots, pipeline ? pipeline.queue === true : true)) {
-        return refuseConfig('invalid_rebuild', 'the requested pipeline output folder is outside the configured roots');
-      }
-      const preset = pipeline ? buildArticlePipeline(pipeline) : buildArticleDigestPipeline(parsed.file.digest!);
-      rebuilds.push({ agentId: pair.agentId, preset });
-      rebuildPairs.push({ agentId: pair.agentId, pipelineId: pair.pipelineId });
+    // Argument validation, the staged config's validation, the rebuild
+    // pairs and presets, and the diff against the current config live in
+    // the UI-independent prepare (lib/mcp-pipeline-config-prepare.ts);
+    // this ladder keeps the audit, the approval and the execution. The
+    // settings are read at prepare's rebuild-validation point, exactly
+    // where this flow used to read the store.
+    const preparedConfig = await preparePipelineConfig({
+      args,
+      home: homeDir(),
+      resultDeadlineMs,
+      readConfig: readPipelineConfig,
+      getSettings: () => {
+        const { agentVaultPath, agentCustomPath } = useSettingsStore.getState().settings;
+        return { agentVaultPath, agentCustomPath };
+      },
+      checks: {
+        isRevoked: () => epoch !== queueEpoch,
+        isExpired: () => Date.now() >= deadlineMs,
+      },
+    });
+    if ('interruption' in preparedConfig) {
+      return preparedConfig.interruption === 'revoked' ? revoked() : timeout(undefined, { expiryJudged: true });
     }
-
-    const shellyDir = `${homeDir()}/.shelly`;
-    const agentsDir = `${shellyDir}/agents`;
-    const target = `${agentsDir}/${PIPELINE_CONFIG_NAME}`;
-    const targetCheck = [shellyDir, agentsDir, target, target + '.new', target + '.bak']
-      .map((path) => `[ -L ${shellQuote(path)} ]`).join(' || ');
-    const old = await readPipelineConfig(target, targetCheck);
-    if (epoch !== queueEpoch) return revoked();
-    if (Date.now() >= deadlineMs) return timeout();
-    if ('error' in old) return shellRefusal(old.error);
-    const previousSha256 = old.sha256;
-    let previousFile: ArticlePipelineFile | undefined;
-    if (old.text !== null) {
-      const previous = parseArticlePipelineFile(old.text);
-      if ('error' in previous) return refuseConfig('invalid_current', PIPELINE_CONFIG_ERRORS.invalid_current);
-      previousFile = previous.file;
+    if (preparedConfig.ok === false) {
+      return refuseConfig(preparedConfig.code, preparedConfig.error);
     }
-    const oldConfigs = pipelineConfigsById(previousFile);
-    const changedPipelineIds = [...new Set([...nextConfigs.keys(), ...oldConfigs.keys()])]
-      .filter((id) => canonicalJson(nextConfigs.get(id)) !== canonicalJson(oldConfigs.get(id)));
+    const { stagedPath, expectedSha256, expectedBytes, target, changedPipelineIds, rebuilds } = preparedConfig.snapshot;
 
     // Seal everything the swap and the rebuilds may act on for the shared
     // execution boundary. The exec gate keeps its existing check point
@@ -2223,13 +2160,11 @@ async function updatePipelineConfigTool(
       principal: ingress.principal,
       operation: 'update_pipeline_config',
       target,
-      normalizedArgs: { stagedPath, expectedSha256, expectedBytes, rebuild: rebuildPairs },
+      normalizedArgs: { stagedPath, expectedSha256, expectedBytes, rebuild: preparedConfig.snapshot.rebuildPairs },
       approvalDeadlineMs: deadlineMs,
     };
-    const prepared = prepareInstallExecution(installExecutionGate(epoch), executionBinding, expectedSha256, {
-      stagedPath, expectedSha256, expectedBytes, target, targetCheck, previousSha256,
-      changedPipelineIds, rebuildPairs, rebuilds, resultDeadlineMs,
-    }, { deferExecGate: true });
+    const prepared = prepareInstallExecution(installExecutionGate(epoch), executionBinding, expectedSha256,
+      preparedConfig.snapshot, { deferExecGate: true });
 
     await audit('approval_requested');
     if (epoch !== queueEpoch) return revoked();
