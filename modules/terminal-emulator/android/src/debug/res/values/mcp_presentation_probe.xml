@@ -1,0 +1,4 @@
+<resources>
+  <string name="mcp_presentation_probe_title">MCP presentation test</string>
+  <string name="mcp_presentation_probe_close">Close test</string>
+</resources>
