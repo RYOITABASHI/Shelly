@@ -46,11 +46,11 @@ describe('OPTIONAL_PACKS manifest', () => {
     }
   });
 
-  it('together the packs cover exactly the 11 tools flagged as movable out of the default bundle', () => {
+  it('together the packs cover the bundled tools plus the optional Tailcat tool', () => {
     const allTools = Object.values(OPTIONAL_PACKS)
       .flatMap((pack) => pack.tools)
       .sort();
-    const expected = ['gh', 'jq', 'less', 'make', 'nano', 'python3', 'rg', 'sqlite3', 'tmux', 'unzip', 'vim'].sort();
+    const expected = ['gh', 'jq', 'less', 'make', 'nano', 'python3', 'rg', 'sqlite3', 'tmux', 'unzip', 'vim', 'tailcat'].sort();
     expect(allTools).toEqual(expected);
   });
 
