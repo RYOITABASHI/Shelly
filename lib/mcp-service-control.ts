@@ -23,7 +23,7 @@ export type ServiceControlAction = (typeof SERVICE_CONTROL_ACTIONS)[number];
  * spec lives on the device (~/.shelly/services/council-facade/) and is wired
  * in a later stage, so native answers `not_configured` for it today.
  */
-export const SERVICE_IDS = ['article-delivery', 'council-facade'] as const;
+export const SERVICE_IDS = ['article-delivery', 'council-facade', 'council-executor'] as const;
 export type ServiceId = (typeof SERVICE_IDS)[number];
 
 /** Keep in step with ManagedServices.State (Kotlin). */
@@ -157,7 +157,7 @@ export const SERVICE_FAILURE_CODES: ReadonlySet<ServiceResultCode> = new Set([
 // STOP-ALL); a rule never rescues a STOP-ALL refusal. A rule names ONE
 // service and ONE action (a `status` rule never covers `start`).
 
-export const SERVICE_CONTROL_TARGET_RE = /^service:(article-delivery|council-facade):(start|status|stop)$/;
+export const SERVICE_CONTROL_TARGET_RE = /^service:(article-delivery|council-facade|council-executor):(start|status|stop)$/;
 
 /** The canonical always-allow target for these arguments: `service:<id>:<action>`. */
 export function serviceControlRuleTarget(args: ServiceControlArgs): string {

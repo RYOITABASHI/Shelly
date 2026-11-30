@@ -210,6 +210,10 @@ service_control を run_agent と同じ承認ラダー（always-allow ルール�
 - (P3) MCP サーバーのツール説明・Settings の規則一覧表示（既存の run_agent 由来の文言差分）は上の service_control 承認ラダー項目のまま未対応。
 - (P3) CLAUDE.md の巨大な Architecture Decisions 表には今回の変更を反映していない（既存記述が長大なため、オーナー/ハヤトのゲート時にまとめて追記する想定）。
 
+### council-executor supervisor verification (2026-11-30, P1)
+
+- Verify start, health, stop, STOP-ALL and autostart reconcile on device with a provisioned executor launch spec and token file (bundle-4 device slot). Include recovery after editing or removing the launch spec while the executor is running.
+
 ### ペイロード鮮度 — 状況更新と workflow フォローアップ（2026-11-25、P2）
 
 PR #206 で main 着地、ブランチ CI（run 45540550674）で Gradle ビルド＋全ユニットテスト通過を検証済み（下の 2026-11-24 の項目の「Gradle 未検証」は解消）。残件：(1) A5 実機検証（下の項目の列挙どおり）。(2) build-android.yml の「Embed JS bundle fingerprint」ステップは hayato-ops トークンに Workflows スコープが無いため同梱できなかった。workflows 権限のある経路で別途入稿すること。それまでは A3 の fingerprint は source "dev" を報告する（劣化であって故障ではない）。(3) `PayloadHygieneTest.kt` の CI 配線（`testDebugUnitTest`）は未実施。

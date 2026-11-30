@@ -104,11 +104,11 @@ object ManagedServices {
 
     /**
      * [launch] null = registered by shape only (answers `not_configured`).
-     * [health] is set only for a resolved council-facade Spec (never on the
+     * [health] is set only for a resolved external Spec (never on the
      * static REGISTRY entry): ManagedServiceSupervisor builds that copy from
      * the on-device file, REGISTRY itself never changes.
      * [stopOnly]: a Spec recovered from state.json while the launch-spec file
-     * is unusable (ManagedServiceSupervisor.recoveredFacadeSpec). It carries
+     * is unusable (ManagedServiceSupervisor.recoveredExternalSpec). It carries
      * only enough identity to verify and stop the running process; a start
      * under it is refused (its env would be incomplete).
      * [autostart] (stage S2): the supervisor brings the service back after the
@@ -129,9 +129,7 @@ object ManagedServices {
     // heartbeat is written each round; the script's own staleness rule is
     // 2 * 5 min + 1 min (LOOP_BEAT_STALE_MS), used here unchanged.
     //
-    // council-facade: shape only. Its launch spec stays on the device under
-    // ~/.shelly/services/council-facade/ (owner-specific paths stay out of this
-    // public repository) and is wired in a later stage.
+    // Council services are registered by shape; their launch specs live on device.
     val REGISTRY: Map<String, Spec> = linkedMapOf(
         "article-delivery" to Spec(
             id = "article-delivery",
@@ -140,6 +138,7 @@ object ManagedServices {
             autostart = true,
         ),
         "council-facade" to Spec(id = "council-facade", launch = null, heartbeat = null, autostart = true),
+        "council-executor" to Spec(id = "council-executor", launch = null, heartbeat = null, autostart = true),
     )
 
     fun spec(id: String?): Spec? = if (id != null && ID_RE.matches(id)) REGISTRY[id] else null
@@ -335,8 +334,8 @@ object ManagedServices {
         val exitedAt: Long? = null,
         val exitCode: Int? = null,
         /**
-         * council-facade only: the home-relative script it was launched with
-         * (ExternalSpec's `<root>/dist/http/server.js`), so a running facade
+         * External services only: the home-relative script used at launch
+         * (validated against its fixed entry point), so a running service
          * stays verifiable and stoppable from this record alone when the
          * launch-spec file is later deleted or broken. Null for article-delivery.
          */
@@ -367,14 +366,14 @@ object ManagedServices {
     )
 
     /** The only script value a Record may carry (ExternalSpec's fixed entry under a single-segment root). */
-    val RECORD_SCRIPT_RE = Regex("^[A-Za-z0-9_-]{1,64}/dist/http/server\\.js$")
+    fun isExternalScript(script: String): Boolean = ExternalSpec.Service.entries.any { it.matchesScript(script) }
 
     fun encodeRecord(r: Record): String {
         val o = JSONObject().put("v", 1).put("pid", r.pid).put("startTime", r.startTime).put("startedAt", r.startedAt)
         r.stoppedAt?.let { o.put("stoppedAt", it) }
         r.exitedAt?.let { o.put("exitedAt", it) }
         r.exitCode?.let { o.put("exitCode", it) }
-        r.script?.takeIf { RECORD_SCRIPT_RE.matches(it) }?.let { o.put("script", it) }
+        r.script?.takeIf { isExternalScript(it) }?.let { o.put("script", it) }
         // Still v 1: these are optional, an older build ignores them, and a
         // record without them reads as zero restarts.
         if (r.restarts in 1..RESTART_COUNT_MAX) o.put("restarts", r.restarts)
@@ -401,7 +400,7 @@ object ManagedServices {
                 exitCode = if (o.has("exitCode")) o.getInt("exitCode") else null,
                 // An unexpected value is dropped, never the record: the record
                 // still answers dead/stopped; only the recovery path loses it.
-                script = (o.opt("script") as? String)?.takeIf { RECORD_SCRIPT_RE.matches(it) },
+                script = (o.opt("script") as? String)?.takeIf { isExternalScript(it) },
                 // Restart accounting: a value out of shape is dropped (reads as
                 // none), never the record, so the dead/stopped answer and the
                 // bring-back decision still have it.
@@ -644,7 +643,7 @@ object ManagedServices {
         val hbAt = beat?.at
         if (live != null) {
             // staleMs is the file heartbeat's for article-delivery, the HTTP
-            // health check's for a resolved council-facade Spec (its "beat" is
+            // health check's for a resolved external Spec (its "beat" is
             // synthesized from the poll result, not read from a file) — decide()
             // itself does not care which.
             val staleMs = spec.heartbeat?.staleMs ?: spec.health?.staleMs
@@ -667,21 +666,9 @@ object ManagedServices {
 }
 
 /**
- * Parses council-facade's on-device launch spec
- * (`<home>/.shelly/services/council-facade/launch-spec.json`, ManagedServices.
- * ExternalSpec.FILE) into a ManagedServices.Launch + HealthCheck, or refuses
- * with a short, closed [Result.reason] — never a Launch/HealthCheck built
- * from a half-valid file. Pure (no Android imports, no I/O): the caller reads
- * the file (symlink/size-checked, as the rest of ManagedServices) and passes
- * its text here.
- *
- * Closed by construction: every top-level and env key is from a fixed set;
- * `root` / `script` / `COUNCIL_HOME` are single safe path segments (no `.`,
- * no `/`, no `..`); COUNCIL_CODEX_COMMAND / COUNCIL_CODEX_ARGS / COUNCIL_CLAUDE_COMMAND are fixed
- * constants this object sets, never read from the file (so the file cannot
- * steer what codex or claude command the facade shells out to); the one secret key
- * (COUNCIL_HTTP_TOKEN) accepts only the literal marker `{"fromFile":true}` —
- * a literal string value for it is refused, never read into a Kotlin string.
+ * Parses the closed on-device launch specs. Only fixed entry points and
+ * allowlisted environment values are accepted. Tokens must use the exact
+ * file-reference marker; the launch shell reads them at runtime.
  */
 object ExternalSpec {
     const val FILE = "launch-spec.json"
@@ -695,7 +682,6 @@ object ExternalSpec {
     /** Printable ASCII only, bounded: COUNCIL_PRINCIPAL / COUNCIL_HUMAN_PRINCIPALS. */
     private val SAFE_VALUE_RE = Regex("^[\\x20-\\x7e]{1,200}$")
 
-    private const val DEFAULT_PORT = 8790
     private const val DEFAULT_PRINCIPAL = "host:operator"
     private const val TOKEN_FILE_NAME = ".http-token"
     /** A GET to /health is expected to answer at once; bounds a stuck or absent server. */
@@ -703,13 +689,53 @@ object ExternalSpec {
     /** One minute to bind the port and answer /health after the process starts. */
     const val HEALTH_STALE_MS = 60_000L
 
-    /** Owner-settable keys. COUNCIL_CODEX_COMMAND / COUNCIL_CODEX_ARGS / COUNCIL_CLAUDE_COMMAND are not here: fixed, never from the file. */
-    private val ENV_KEYS: Set<String> = setOf(
-        "COUNCIL_HTTP_TOKEN", "COUNCIL_PRINCIPAL", "COUNCIL_HUMAN_PRINCIPALS",
-        "COUNCIL_HOME", "COUNCIL_HTTP_PORT", "COUNCIL_PAIRING_ARM",
+    enum class Service(
+        val id: String,
+        val script: String,
+        val portKey: String,
+        val defaultPort: Int,
+        val pairingKey: String,
+        val tokenKey: String,
+        val requiredEnv: Set<String>,
+        val optionalEnv: Set<String>,
+    ) {
+        FACADE(
+            "council-facade", SCRIPT, "COUNCIL_HTTP_PORT", 8790, "COUNCIL_PAIRING_ARM",
+            "COUNCIL_HTTP_TOKEN", setOf("COUNCIL_HOME", "COUNCIL_PAIRING_ARM"),
+            setOf("COUNCIL_PRINCIPAL", "COUNCIL_HUMAN_PRINCIPALS"),
+        ),
+        EXECUTOR(
+            "council-executor", "dist/executor/server.js", "COUNCIL_EXECUTOR_PORT", 8791,
+            "COUNCIL_EXECUTOR_PAIRING_ARM", "COUNCIL_EXECUTOR_TOKEN", emptySet(),
+            setOf("COUNCIL_EXECUTION_TIMEOUT_MS", "COUNCIL_EXECUTION_OUTPUT_LIMIT_BYTES"),
+        ),
+        ;
+
+        val envKeys = requiredEnv + optionalEnv + setOf(portKey, pairingKey, tokenKey, "COUNCIL_HOME")
+
+        fun matchesScript(path: String): Boolean =
+            SEGMENT_RE.matches(path.substringBefore('/')) && path.substringAfter('/', "") == script
+    }
+
+    private val LIMIT_RE = Regex("^[0-9]{1,8}$")
+    private val EXECUTOR_LIMITS = mapOf(
+        "COUNCIL_EXECUTION_TIMEOUT_MS" to 3_600_000,
+        "COUNCIL_EXECUTION_OUTPUT_LIMIT_BYTES" to 16 * 1024 * 1024,
     )
-    /** No default: the file must set these explicitly. */
-    private val REQUIRED_ENV_KEYS: Set<String> = setOf("COUNCIL_HTTP_TOKEN", "COUNCIL_HOME", "COUNCIL_PAIRING_ARM")
+
+    private val COMMAND_ENV = listOf(
+        ManagedServices.EnvVar.Literal("COUNCIL_CODEX_COMMAND", "codex_exec"),
+        ManagedServices.EnvVar.Literal("COUNCIL_CODEX_ARGS", "--skip-git-repo-check -"),
+        ManagedServices.EnvVar.Literal("COUNCIL_CLAUDE_COMMAND", "claude_exec"),
+    )
+
+    /** Uses the supervisor's bounded file reader and retains the text for auditing successful resolutions. */
+    fun read(service: Service, home: File, readSmall: (File, Long) -> String?): Pair<String?, Result> {
+        val file = File(home, "${ManagedServices.serviceDir(service.id)}/$FILE")
+        val text = readSmall(file, MAX_BYTES)
+        return text to parse(text, home.absolutePath, service)
+    }
+
     private val TOP_KEYS: Set<String> = setOf("v", "root", "script", "env")
 
     data class Result(val launch: ManagedServices.Launch?, val health: ManagedServices.HealthCheck?, val reason: String)
@@ -725,12 +751,7 @@ object ExternalSpec {
         return keys == setOf("fromFile") && (v.opt("fromFile") as? Boolean) == true
     }
 
-    /**
-     * [homePath]: absolute, used to resolve `root` (the clone's cwd) and
-     * `COUNCIL_HOME` (and, under it, the fixed token file name) to absolute
-     * paths; `script` stays home-relative (ManagedServices.Launch.script).
-     */
-    fun parse(text: String?, homePath: String): Result {
+    fun parse(text: String?, homePath: String, service: Service = Service.FACADE): Result {
         if (text == null) return refuse("missing")
         if (text.length > MAX_BYTES) return refuse("too_large")
         val o = try { JSONObject(text) } catch (e: Exception) { return refuse("bad_json") }
@@ -741,55 +762,61 @@ object ExternalSpec {
         val root = o.opt("root") as? String ?: return refuse("bad_root")
         if (!SEGMENT_RE.matches(root)) return refuse("bad_root")
         val script = o.opt("script") as? String ?: return refuse("bad_script")
-        if (script != SCRIPT) return refuse("bad_script")
+        if (script != service.script) return refuse("bad_script")
         val envObj = o.opt("env") as? JSONObject ?: return refuse("bad_env")
         val envKeys = HashSet<String>()
         run { val it = envObj.keys(); while (it.hasNext()) envKeys.add(it.next()) }
-        if (!ENV_KEYS.containsAll(envKeys)) return refuse("unknown_env_key")
-        if (!REQUIRED_ENV_KEYS.all { it in envKeys }) return refuse("missing_env_key")
+        if (!service.envKeys.containsAll(envKeys)) return refuse("unknown_env_key")
+        if (service.tokenKey !in envKeys || !envKeys.containsAll(service.requiredEnv)) return refuse("missing_env_key")
 
-        if (!isFromFileMarker(envObj.opt("COUNCIL_HTTP_TOKEN"))) return refuse("secret_not_reference")
+        if (!isFromFileMarker(envObj.opt(service.tokenKey))) return refuse("secret_not_reference")
 
-        val councilHome = envObj.opt("COUNCIL_HOME") as? String ?: return refuse("bad_env_value")
-        if (!SEGMENT_RE.matches(councilHome)) return refuse("bad_env_value")
+        var councilHomeAbs: String? = null
+        if ("COUNCIL_HOME" in envKeys) {
+            val councilHome = envObj.opt("COUNCIL_HOME") as? String ?: return refuse("bad_env_value")
+            if (!SEGMENT_RE.matches(councilHome)) return refuse("bad_env_value")
+            councilHomeAbs = "$homePath/$councilHome"
+        }
+        val pairingArmed = service.pairingKey in envKeys
+        if (pairingArmed && envObj.opt(service.pairingKey) != "1") return refuse("bad_env_value")
 
-        val pairingArm = envObj.opt("COUNCIL_PAIRING_ARM") as? String ?: return refuse("bad_env_value")
-        if (pairingArm != "1") return refuse("bad_env_value")
-
-        var port = DEFAULT_PORT
-        if ("COUNCIL_HTTP_PORT" in envKeys) {
-            val raw = envObj.opt("COUNCIL_HTTP_PORT") as? String ?: return refuse("bad_env_value")
+        var port = service.defaultPort
+        if (service.portKey in envKeys) {
+            val raw = envObj.opt(service.portKey) as? String ?: return refuse("bad_env_value")
             if (!PORT_RE.matches(raw)) return refuse("bad_env_value")
             port = raw.toIntOrNull()?.takeIf { it in 1..65535 } ?: return refuse("bad_env_value")
         }
-        fun principalOrDefault(key: String): String {
-            if (key !in envKeys) return DEFAULT_PRINCIPAL
-            val v = envObj.opt(key) as? String ?: return ""
-            return if (SAFE_VALUE_RE.matches(v)) v else ""
-        }
-        val principal = principalOrDefault("COUNCIL_PRINCIPAL")
-        if (principal.isEmpty()) return refuse("bad_env_value")
-        val humanPrincipals = principalOrDefault("COUNCIL_HUMAN_PRINCIPALS")
-        if (humanPrincipals.isEmpty()) return refuse("bad_env_value")
 
-        val councilHomeAbs = "$homePath/$councilHome"
-        val extraEnv = listOf(
-            ManagedServices.EnvVar.Literal("COUNCIL_HOME", councilHomeAbs),
-            ManagedServices.EnvVar.Literal("COUNCIL_PRINCIPAL", principal),
-            ManagedServices.EnvVar.Literal("COUNCIL_HUMAN_PRINCIPALS", humanPrincipals),
-            ManagedServices.EnvVar.Literal("COUNCIL_HTTP_PORT", port.toString()),
-            ManagedServices.EnvVar.Literal("COUNCIL_PAIRING_ARM", "1"),
-            // Fixed, never from the file: the file cannot steer what codex command runs.
-            ManagedServices.EnvVar.Literal("COUNCIL_CODEX_COMMAND", "codex_exec"),
-            ManagedServices.EnvVar.Literal("COUNCIL_CODEX_ARGS", "--skip-git-repo-check -"),
-            // The claude seat (#6 Step 3), fixed the same way: claude_exec runs the
-            // musl Claude Code through ~/.shelly-claude-musl-run.sh, which loads the
-            // subscription token itself (~/.claude-token.env, inside the subshell
-            // that starts claude). No token in this env; council-tool's preset adds -p.
-            ManagedServices.EnvVar.Literal("COUNCIL_CLAUDE_COMMAND", "claude_exec"),
-            // The secret: read by the shell at run time, never a literal here.
-            ManagedServices.EnvVar.FromFile("COUNCIL_HTTP_TOKEN", "$councilHomeAbs/$TOKEN_FILE_NAME"),
-        )
+        val extraEnv = mutableListOf<ManagedServices.EnvVar>()
+        if (councilHomeAbs != null) extraEnv.add(ManagedServices.EnvVar.Literal("COUNCIL_HOME", councilHomeAbs))
+        when (service) {
+            Service.FACADE -> {
+                for (key in listOf("COUNCIL_PRINCIPAL", "COUNCIL_HUMAN_PRINCIPALS")) {
+                    val value = if (key in envKeys) {
+                        envObj.opt(key) as? String ?: return refuse("bad_env_value")
+                    } else DEFAULT_PRINCIPAL
+                    if (!SAFE_VALUE_RE.matches(value)) return refuse("bad_env_value")
+                    extraEnv.add(ManagedServices.EnvVar.Literal(key, value))
+                }
+            }
+            Service.EXECUTOR -> {
+                for ((key, max) in EXECUTOR_LIMITS) {
+                    if (key !in envKeys) continue
+                    val raw = envObj.opt(key) as? String ?: return refuse("bad_env_value")
+                    if (!LIMIT_RE.matches(raw)) return refuse("bad_env_value")
+                    val value = raw.toIntOrNull()?.takeIf { it in 1..max } ?: return refuse("bad_env_value")
+                    extraEnv.add(ManagedServices.EnvVar.Literal(key, value.toString()))
+                }
+            }
+        }
+        extraEnv.add(ManagedServices.EnvVar.Literal(service.portKey, port.toString()))
+        if (pairingArmed) extraEnv.add(ManagedServices.EnvVar.Literal(service.pairingKey, "1"))
+        extraEnv.addAll(COMMAND_ENV)
+        val tokenPath = when (service) {
+            Service.FACADE -> "$councilHomeAbs/$TOKEN_FILE_NAME"
+            Service.EXECUTOR -> "$homePath/${ManagedServices.serviceDir(service.id)}/.executor-token"
+        }
+        extraEnv.add(ManagedServices.EnvVar.FromFile(service.tokenKey, tokenPath))
         val launch = ManagedServices.Launch(
             script = "$root/$script",
             args = emptyList(),

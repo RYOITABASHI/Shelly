@@ -128,92 +128,82 @@ object ManagedServiceSupervisor {
         }
     }
 
-    // ── council-facade: on-device launch spec resolution ────────────────────
-    //
-    // REGISTRY's own "council-facade" entry never changes (launch = null,
-    // shape only); every caller here that needs its launch asks resolvedSpec
-    // for a copy with launch/health filled in from the on-device file
-    // (ExternalSpec), or the same launch=null Spec back when the file is
-    // absent or invalid. Re-validated on every call, except while a process
-    // this supervisor spawned is alive: then the Spec it was started from is
-    // returned (Running.spec), so stop / STOP-ALL / status keep describing that
-    // process even if the file is deleted, broken or edited meanwhile; a file
-    // change takes effect at the next start.
+    // ── On-device launch spec resolution ──────────────────────────────────────
 
-    private const val FACADE_ID = "council-facade"
-    @Volatile private var lastFacadeAudit: Triple<Boolean, String, String?>? = null
+    private val externalServices = ExternalSpec.Service.entries.associateBy { it.id }
+    private val specAuditLock = Any()
+    private val lastSpecAudit = mutableMapOf<String, Triple<Boolean, String, String?>>()
 
     private fun resolvedSpec(context: Context, base: ManagedServices.Spec): ManagedServices.Spec {
-        if (base.launch != null || base.id != FACADE_ID) return base
+        val service = externalServices[base.id] ?: return base
         val live = synchronized(lock) { running[base.id] }
         if (live != null && startOf(live.pid) == live.startTime) return live.spec
-        val fromFile = resolveFacadeSpec(context, base)
-        // A live facade named by state.json outranks the file: the file may have
+        val fromFile = resolveExternalSpec(context, base, service)
+        // A live service named by state.json outranks the file: the file may have
         // been deleted, broken or changed since that process was launched, and
         // only its launch-time identity still verifies (and so stops) it. The
         // file's full Spec is used only when it launches that same script.
-        val persisted = recoveredFacadeSpec(context, base) ?: return fromFile
+        val persisted = recoveredExternalSpec(context, base, service) ?: return fromFile
         if (fromFile.launch != null && fromFile.launch.script == persisted.launch?.script) return fromFile
-        Log.w(TAG, "council-facade: using the launch-time identity from state.json (pid live, spec file unusable or changed)")
+        Log.w(TAG, "${base.id}: using the launch-time identity from state.json (pid live, spec file unusable or changed)")
         return persisted
     }
 
-    /**
-     * A persisted live facade this process did not spawn (it survived an app
-     * restart), as a stop-only Spec, or null. Used by the Exit sweep and the
-     * STOP-ALL watcher, which otherwise only know [running].
-     */
-    private fun persistedOrphan(context: Context): ManagedServices.Spec? {
-        val base = ManagedServices.spec(FACADE_ID) ?: return null
+    /** A verified survivor from an earlier app process, outside [running]. */
+    private fun persistedOrphan(context: Context, service: ExternalSpec.Service): ManagedServices.Spec? {
+        val base = ManagedServices.spec(service.id) ?: return null
         val live = synchronized(lock) { running[base.id] }
         if (live != null && startOf(live.pid) == live.startTime) return null
-        return recoveredFacadeSpec(context, base)
+        return recoveredExternalSpec(context, base, service)
     }
 
     /**
      * Called when the app's service starts (TerminalSessionService.onCreate):
-     * if a facade from before an app restart is still alive, the STOP-ALL
+     * if a service from before an app restart is still alive, the STOP-ALL
      * watcher watches it too. Runs its /proc checks off the caller's thread.
      */
     fun adoptPersisted(context: Context) {
         val app = context.applicationContext
         Thread({
-            runCatching { if (persistedOrphan(app) != null) ensureHaltWatcher(app) }
+            runCatching { if (externalServices.values.any { persistedOrphan(app, it) != null }) ensureHaltWatcher(app) }
         }, "ShellySvcAdopt").apply { isDaemon = true; start() }
     }
 
     /**
      * The launch-spec file is unusable, but state.json may still name a live
-     * facade (started by this supervisor before an app restart): its persisted
+     * service (started by this supervisor before an app restart): its persisted
      * script, re-verified against /proc (same uid, pid + starttime, cmdline is
      * exactly `node <home>/<script>`), yields a stop-only Spec, so stop and
      * STOP-ALL never depend on the mutable launch-spec file. A start under it
      * is refused (Spec.stopOnly).
      */
-    private fun recoveredFacadeSpec(context: Context, base: ManagedServices.Spec): ManagedServices.Spec? {
+    private fun recoveredExternalSpec(
+        context: Context, base: ManagedServices.Spec, service: ExternalSpec.Service,
+    ): ManagedServices.Spec? {
         val rec = readRecord(context, base.id) ?: return null
-        val script = rec.script ?: return null
+        val script = rec.script?.takeIf { service.matchesScript(it) } ?: return null
         if (rec.stoppedAt != null || rec.exitedAt != null || startOf(rec.pid) != rec.startTime) return null
         val launch = ManagedServices.Launch(script, emptyList(), ManagedServices.DEFAULT_ENV, workDir = script.substringBefore('/'))
         if (!isServiceProcess(context, launch, rec.pid)) return null
         return base.copy(launch = launch, stopOnly = true)
     }
 
-    private fun resolveFacadeSpec(context: Context, base: ManagedServices.Spec): ManagedServices.Spec {
-        val home = home(context)
-        val file = File(home, "${ManagedServices.serviceDir(base.id)}/${ExternalSpec.FILE}")
-        val text = readSmall(file, ExternalSpec.MAX_BYTES)
-        val parsed = ExternalSpec.parse(text, home.absolutePath)
+    private fun resolveExternalSpec(
+        context: Context, base: ManagedServices.Spec, service: ExternalSpec.Service,
+    ): ManagedServices.Spec {
+        val (text, parsed) = ExternalSpec.read(service, home(context), ::readSmall)
         // The digest is recorded only for a usable spec: a refused file may hold
         // a literal secret, and even its hash stays out of the audit.
         val digest = if (parsed.launch != null) text?.let { sha256Hex(it) } else null
         val outcome = Triple(parsed.launch != null, parsed.reason, digest)
-        if (lastFacadeAudit != outcome) {
-            lastFacadeAudit = outcome
-            if (!IngressAuditWriter.appendServiceControlSpecLine(context, base.id, outcome.first, outcome.second, digest)) {
-                Log.w(TAG, "council-facade spec audit line not written (reason=${parsed.reason})")
+        synchronized(specAuditLock) {
+            if (lastSpecAudit[base.id] != outcome) {
+                lastSpecAudit[base.id] = outcome
+                if (!IngressAuditWriter.appendServiceControlSpecLine(context, base.id, outcome.first, outcome.second, digest)) {
+                    Log.w(TAG, "${base.id} spec audit line not written (reason=${parsed.reason})")
+                }
+                if (parsed.launch == null) Log.w(TAG, "${base.id} launch spec not usable: reason=${parsed.reason}")
             }
-            if (parsed.launch == null) Log.w(TAG, "council-facade launch spec not usable: reason=${parsed.reason}")
         }
         if (parsed.launch == null) return base
         return base.copy(launch = parsed.launch, health = parsed.health)
@@ -444,7 +434,7 @@ object ManagedServiceSupervisor {
             return result("not_configured", spec, status(context, spec))
         }
         if (spec.stopOnly) {
-            // Recovered from state.json only to stop a running facade: never a
+            // Recovered from state.json only to stop a running service: never a
             // launch (its env would be incomplete). already_running when live.
             val s = status(context, spec)
             if (s.pid != null) {
@@ -549,7 +539,7 @@ object ManagedServiceSupervisor {
         val recorded = writeRecord(
             context, spec.id,
             ManagedServices.Record(
-                pid, start, startedAt, script = launch.script.takeIf { ManagedServices.RECORD_SCRIPT_RE.matches(it) },
+                pid, start, startedAt, script = launch.script.takeIf { ManagedServices.isExternalScript(it) },
                 // An automatic start keeps counting against the restart budget.
                 restarts = carry?.restarts ?: 0,
                 restartWindowAt = carry?.restartWindowAt,
@@ -914,11 +904,14 @@ object ManagedServiceSupervisor {
             }
         }
         if (!emptied) Log.w(TAG, "stopAllSupervised($reason): services still running after ${ManagedServices.EXIT_SWEEP_MAX_ROUNDS} rounds")
-        // A facade that survived an app restart is not in [running]: stopped
-        // from its persisted, /proc-verified launch identity.
+        // Stop survivors using their persisted, /proc-verified identities.
         val orphanStopped = synchronized(controlLock) {
-            val orphan = persistedOrphan(app) ?: return@synchronized true
-            runCatching { stop(app, orphan, null, reason)["code"] in setOf("stopped", "not_running") }.getOrDefault(false)
+            externalServices.values.map { service ->
+                runCatching {
+                    val orphan = persistedOrphan(app, service) ?: return@runCatching true
+                    stop(app, orphan, null, reason)["code"] in setOf("stopped", "not_running")
+                }.getOrDefault(false)
+            }.all { it }
         }
         return emptied && orphanStopped
     }
@@ -935,11 +928,13 @@ object ManagedServiceSupervisor {
                     // lock before it calls ensureHaltWatcher, so it either is
                     // seen here or finds haltWatcher already null and starts a
                     // new watcher (never an exiting one that skips it).
-                    var orphan: ManagedServices.Spec? = null
+                    val orphans = mutableListOf<ExternalSpec.Service>()
                     val ids = synchronized(lock) {
                         val ids = running.keys.toList()
-                        orphan = runCatching { persistedOrphan(context) }.getOrNull()
-                        if (ids.isEmpty() && orphan == null) {
+                        for (service in externalServices.values) {
+                            if (runCatching { persistedOrphan(context, service) }.getOrNull() != null) orphans.add(service)
+                        }
+                        if (ids.isEmpty() && orphans.isEmpty()) {
                             haltWatcher = null
                             null
                         } else ids
@@ -949,9 +944,13 @@ object ManagedServiceSupervisor {
                             val base = ManagedServices.spec(id) ?: continue
                             runCatching { synchronized(controlLock) { stop(context, resolvedSpec(context, base), null, "STOP-ALL", codePrefix = "halt") } }
                         }
-                        if (orphan != null) {
+                        for (service in orphans) {
                             runCatching {
-                                synchronized(controlLock) { persistedOrphan(context)?.let { stop(context, it, null, "STOP-ALL", codePrefix = "halt") } }
+                                synchronized(controlLock) {
+                                    persistedOrphan(context, service)?.let {
+                                        stop(context, it, null, "STOP-ALL", codePrefix = "halt")
+                                    }
+                                }
                             }
                         }
                     }

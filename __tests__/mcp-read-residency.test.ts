@@ -80,7 +80,7 @@ describe('read_residency', () => {
     const tool = mcp.TOOLS.find((t: { name: string }) => t.name === 'read_residency');
     expect(tool.inputSchema.additionalProperties).toBe(false);
     expect(Object.keys(tool.inputSchema.properties)).toEqual(['serviceId', 'sinceMs', 'limit']);
-    expect(tool.inputSchema.properties.serviceId.enum).toEqual(['article-delivery', 'council-facade']);
+    expect(tool.inputSchema.properties.serviceId.enum).toEqual(['article-delivery', 'council-facade', 'council-executor']);
     expect(tool.inputSchema.required).toEqual(['serviceId']);
     expect(mcp.availableTools({}).map((t: { name: string }) => t.name)).toContain('read_residency');
     expect(mcp.APPROVAL_TOOLS.has('read_residency')).toBe(false);
@@ -94,7 +94,7 @@ describe('read_residency', () => {
   });
 
   it('rejects an unknown service and bad arguments', async () => {
-    expect(await call({ serviceId: '../agents' })).toEqual({ ok: false, error: 'serviceId must be article-delivery or council-facade' });
+    expect(await call({ serviceId: '../agents' })).toEqual({ ok: false, error: 'serviceId must be article-delivery, council-facade or council-executor' });
     expect((await call({ serviceId: 'council-facade', sinceMs: -1 })).ok).toBe(false);
     expect((await call({ serviceId: 'council-facade', sinceMs: 'x' })).ok).toBe(false);
   });

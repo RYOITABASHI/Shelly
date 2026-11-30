@@ -18,7 +18,7 @@ class ManagedServicesTest {
 
     @Test
     fun registryIsClosed() {
-        assertEquals(listOf("article-delivery", "council-facade"), ManagedServices.REGISTRY.keys.toList())
+        assertEquals(listOf("article-delivery", "council-facade", "council-executor"), ManagedServices.REGISTRY.keys.toList())
         assertNull(ManagedServices.spec("Article-Delivery"))
         assertNull(ManagedServices.spec("../agents"))
         assertNull(ManagedServices.spec(""))
@@ -292,7 +292,7 @@ class ManagedServicesTest {
     }
 
     @Test
-    fun recordCarriesOnlyTheFacadeScriptShape() {
+    fun facadeRecordRoundTripsAndRejectsInvalidScripts() {
         val r = ManagedServices.Record(6293, "123", 1_000L, script = "council-spike/dist/http/server.js")
         assertEquals(r, ManagedServices.parseRecord(ManagedServices.encodeRecord(r)))
         // A record without script (article-delivery) round-trips without one.

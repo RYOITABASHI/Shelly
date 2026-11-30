@@ -42,7 +42,7 @@ object ServiceControlDecision {
     /** SERVICE_CONTROL_ACTIONS, in its order (the message lists them). */
     val ACTIONS: List<String> = listOf("start", "status", "stop")
     /** SERVICE_IDS, in its order. */
-    val SERVICE_IDS: List<String> = listOf("article-delivery", "council-facade")
+    val SERVICE_IDS: List<String> = listOf("article-delivery", "council-facade", "council-executor")
     val SERVICE_STATES: Set<String> = setOf("running", "starting", "unhealthy", "stopped", "dead", "not_configured")
     val SERVICE_RESULT_CODES: Set<String> = setOf(
         "started", "already_running", "stopped", "not_running", "status", "halted",
