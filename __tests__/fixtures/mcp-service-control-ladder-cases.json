@@ -153,7 +153,7 @@
       "expect": {
         "outcome": "refuse",
         "code": "invalid_params",
-        "message": "serviceId must be one of: article-delivery, council-facade",
+        "message": "serviceId must be one of: article-delivery, council-facade, council-executor",
         "audit": [
           "invalid_params",
           false
@@ -179,7 +179,7 @@
       "expect": {
         "outcome": "refuse",
         "code": "invalid_params",
-        "message": "serviceId must be one of: article-delivery, council-facade",
+        "message": "serviceId must be one of: article-delivery, council-facade, council-executor",
         "audit": [
           "invalid_params",
           false

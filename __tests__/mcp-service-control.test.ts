@@ -142,6 +142,6 @@ describe('parity with the native registry and the server', () => {
 
   it('offers the same enums in the MCP tool schema', () => {
     expect(serverJs).toContain(`action: { type: 'string', enum: ['start', 'status', 'stop'] }`);
-    expect(serverJs).toContain(`serviceId: { type: 'string', enum: ['article-delivery', 'council-facade'] }`);
+    expect(serverJs).toContain(`serviceId: { type: 'string', enum: ['article-delivery', 'council-facade', 'council-executor'] }`);
   });
 });
