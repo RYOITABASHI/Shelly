@@ -1,5 +1,6 @@
 package expo.modules.terminalemulator
 
+import android.app.Activity
 import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.content.Context
@@ -11,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.util.TypedValue
@@ -33,12 +35,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * How: a small, non-focusable overlay window (TYPE_APPLICATION_OVERLAY, needs
  * the SYSTEM_ALERT_WINDOW grant) on the default display, and — once it has
- * been drawn — Shelly's launch activity started on the default display.
+ * been drawn — the chosen activity started on the default display.
  * Android exempts an app with a VISIBLE overlay window from the
  * background-activity-start restriction (Android 15+: the overlay must be
  * visible when the start happens; that is why the start waits for the first
- * draw). A blocked start fails silently, so success is judged only by RN's
- * heartbeat coming up (the consumer's wait).
+ * draw). A blocked start can fail silently. Production callers still judge
+ * success by RN's heartbeat. A native caller observes its own window.
  *
  * Never on the lock screen: [blocker] requires PowerManager.isInteractive and
  * an unlocked keyguard (the consumer reads it right before [show]).
@@ -51,6 +53,17 @@ internal object McpApprovalForeground {
     private const val DRAW_FALLBACK_MS = 500L
     /** The overlay removes itself this long after the wait's end, whatever happens to its owner. */
     private const val AUTO_HIDE_SLACK_MS = 1_000L
+
+    sealed interface Destination {
+        object Shelly : Destination
+        data class Native(
+            val activity: Class<out Activity>,
+            val requestId: String,
+            val deadlineElapsedMs: Long,
+        ) : Destination
+    }
+
+    const val EXTRA_PRESENTATION_REQUEST_ID = "expo.modules.terminalemulator.PRESENTATION_REQUEST_ID"
 
     class Handle internal constructor(internal val wm: WindowManager, internal val view: View) {
         internal val removed = AtomicBoolean(false)
@@ -74,7 +87,11 @@ internal object McpApprovalForeground {
      * added or the start threw (the overlay is then removed); the overlay
      * removes itself at [waitUntilMs] + [AUTO_HIDE_SLACK_MS] at the latest.
      */
-    fun show(context: Context, waitUntilMs: Long): Handle? {
+    fun show(
+        context: Context,
+        waitUntilMs: Long,
+        destination: Destination = Destination.Shelly,
+    ): Handle? {
         val app = context.applicationContext
         val latch = CountDownLatch(1)
         var result: Handle? = null
@@ -89,7 +106,7 @@ internal object McpApprovalForeground {
                     if (!started.compareAndSet(false, true)) return@Runnable
                     try {
                         if (abandoned.get()) throw IllegalStateException("abandoned")
-                        startActivity(app)
+                        startActivity(app, destination)
                         result = h
                     } catch (e: Exception) {
                         Log.w(TAG, "activity start failed type=${e.javaClass.simpleName}")
@@ -189,10 +206,20 @@ internal object McpApprovalForeground {
         return Handle(wm, view)
     }
 
-    private fun startActivity(app: Context) {
-        val intent = app.packageManager.getLaunchIntentForPackage(app.packageName)
-            ?: throw IllegalStateException("no launch intent")
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+    private fun startActivity(app: Context, destination: Destination) {
+        val intent = when (destination) {
+            Destination.Shelly -> {
+                val launch = app.packageManager.getLaunchIntentForPackage(app.packageName)
+                    ?: throw IllegalStateException("no launch intent")
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            }
+            is Destination.Native -> {
+                check(SystemClock.elapsedRealtime() < destination.deadlineElapsedMs && blocker(app) == null)
+                Intent(app, destination.activity)
+                    .putExtra(EXTRA_PRESENTATION_REQUEST_ID, destination.requestId)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
         val options = ActivityOptions.makeBasic()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) options.launchDisplayId = Display.DEFAULT_DISPLAY
         app.startActivity(intent, options.toBundle())
