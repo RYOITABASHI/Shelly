@@ -107,6 +107,7 @@ import {
   parseServiceControlResult, SERVICE_FAILURE_CODES, serviceControlRuleBind, serviceControlRuleLabel,
   serviceControlRuleTarget, validateServiceControlArgs, type ServiceControlErrorCode,
 } from '@/lib/mcp-service-control';
+import { prepareInstallExecution, type InstallExecutionGate } from '@/lib/mcp-install-execution';
 import {
   isPipelineRefireAccepted, parsePipelineRefireResult, pipelineRefireRuleBind, pipelineRefireRuleLabel,
   pipelineRefireRuleTarget, validatePipelineRefireArgs, type PipelineRefireErrorCode,
@@ -153,6 +154,8 @@ export function __setMCPRequestSha256ForTests(fn: Sha256 | null): void {
 
 const EXEC_DISABLED_ERROR = 'exec/write tools are disabled (Settings → Agents → MCP: Allow exec/write)';
 
+const STOP_ALL_ERROR = 'all agents are stopped (STOP-ALL is on)';
+
 function execEnabled(): boolean {
   return useSettingsStore.getState().settings.mcpExecEnabled === true;
 }
@@ -198,6 +201,25 @@ async function approveInstallClassTool(
 /** When a tap for an install-class op stops counting: the approval deadline. */
 function installApprovalExpiresAt(deadlineMs: number): number {
   return Number.isFinite(deadlineMs) ? deadlineMs : Date.now() + installApprovalTimeoutMs;
+}
+
+/**
+ * The live checks the shared install execution boundary (lib/mcp-install-
+ * execution.ts) re-runs at commit time for one request: the queue epoch it
+ * arrived under, STOP-ALL, the exec/write setting and the wall clock.
+ * STOP-ALL is read from the agent store's halted flag — the flag
+ * haltAllAgents flips first, before its sentinel write — so a halt that
+ * lands after approval is visible to the boundary in the same instant.
+ * Presentation, stores and audit writes stay in this file; the boundary
+ * only gets these.
+ */
+function installExecutionGate(epoch: number): InstallExecutionGate {
+  return {
+    isRevoked: () => epoch !== queueEpoch,
+    halted: () => useAgentStore.getState().halted,
+    execEnabled,
+    now: () => Date.now(),
+  };
 }
 
 export const LOCK_APPROVALS_DIR = `${QUEUE_DIR}/lock-approvals`;
@@ -657,7 +679,7 @@ async function userPolicy(): Promise<LoadedUserPolicy | null> {
 type PipelineConfigErrorCode = 'invalid_path' | 'invalid_digest' | 'invalid_size' | 'invalid_rebuild'
   | 'invalid_config' | 'invalid_current' | 'current_changed' | 'staged_missing' | 'size_mismatch' | 'digest_mismatch'
   | 'node_unavailable' | 'verify_failed' | 'syntax_error' | 'backup_failed'
-  | 'denied' | 'native_error' | 'disabled' | 'revoked' | 'timeout';
+  | 'denied' | 'native_error' | 'disabled' | 'revoked' | 'timeout' | 'halted';
 
 type StreamFeedErrorCode = StreamFeedStoreFailureCode
   | 'disabled' | 'revoked' | 'denied' | 'not_attended' | 'timeout' | 'native_error' | 'target_changed';
@@ -1137,6 +1159,10 @@ async function stageInstallTool(
     await audit('timeout');
     return { ok: true, data: { status: 'timeout' } };
   };
+  const haltedResult = async (): Promise<ToolResult> => {
+    await audit('halted');
+    return { ok: false, error: STOP_ALL_ERROR, code: 'halted' };
+  };
 
   if (!execEnabled()) return refuse('disabled', EXEC_DISABLED_ERROR);
   const { path, expectedSha256 } = args;
@@ -1156,6 +1182,22 @@ async function stageInstallTool(
       if (resolved.code === 'timeout') return timeout();
       return refuse('invalid_path', redactForMcp(resolved.error));
     }
+    // Seal the validated resolution for the shared execution boundary:
+    // commit may only ever hand these exact bytes to the installer, and it
+    // accepts only an approval claiming this exact binding.
+    const executionBinding = {
+      requestId: callId,
+      principal: ingress.principal,
+      operation: 'stage_install',
+      target: resolved.path,
+      normalizedArgs: { path: resolved.path, expectedSha256: expectedSha256 ?? null },
+      approvalDeadlineMs: approvalDeadline,
+    };
+    const prepared = prepareInstallExecution(installExecutionGate(epoch), executionBinding, resolved.sha256, {
+      path: resolved.path,
+      sha256: resolved.sha256,
+      expectedSha256: expectedSha256 ?? null,
+    });
     await audit('approval_requested');
     if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
     if (Date.now() >= approvalDeadline) return timeout();
@@ -1169,44 +1211,64 @@ async function stageInstallTool(
       detail: resolved.path,
       origin: ingress,
     }, callId, approvalDeadline, audit);
-    if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
-    if (decision === 'deny' || Date.now() >= approvalExpiresAt) return refuse('denied', 'denied by user (or timed out waiting for a response)');
-    if (!execEnabled()) return refuse('disabled', EXEC_DISABLED_ERROR);
+    // The boundary matches the approval against the whole binding, then
+    // re-checks epoch, STOP-ALL, the decision, approval expiry and the
+    // exec gate (in the order the checks above used to run) and consumes
+    // the approval once before the installer session is created.
+    const committed = await prepared.commit(
+      { decision, expiresAtMs: approvalExpiresAt, contentId: resolved.sha256, ...executionBinding },
+      async (snapshot): Promise<ToolResult> => {
+        // Execution-start re-check: the stop facets and the approval
+        // expiry, re-run at the moment the installer session would be
+        // created (the boundary's contract point for the actual start).
+        const startRefusal = prepared.recheckAtExecutionStart();
+        if (startRefusal === 'revoked') return refuse('revoked', REVOKED_ERROR);
+        if (startRefusal === 'halted') return haltedResult();
+        if (startRefusal === 'expired') return timeout();
+        if (startRefusal) return refuse('native_error', 'could not stage the APK or read its install result');
+        const deadline = Date.now() + stageInstallWaitMs;
+        // Native revalidates the canonical path and hashes the exact bytes it will
+        // install before creating a session.
+        const generation = TerminalEmulator.stageInstallGeneration();
+        const install = await TerminalEmulator.stageInstallApk(
+          snapshot.path, snapshot.sha256, snapshot.expectedSha256, deadline, generation,
+        );
+        if (epoch !== queueEpoch || ('error' in install && install.code === 'revoked')) {
+          return refuse('revoked', REVOKED_ERROR);
+        }
+        if ('error' in install) {
+          if (install.code === 'timeout') return timeout();
+          return refuse(install.code ?? 'staging_failed', redactForMcp(install.error));
+        }
 
-    const deadline = Date.now() + stageInstallWaitMs;
-    // Native revalidates the canonical path and hashes the exact bytes it will
-    // install before creating a session.
-    const generation = TerminalEmulator.stageInstallGeneration();
-    const install = await TerminalEmulator.stageInstallApk(
-      resolved.path, resolved.sha256, expectedSha256 ?? null, deadline, generation,
+        let data: Record<string, unknown> = { ...install, status: 'timeout' };
+        let delay = 0;
+        while (true) {
+          if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+          // The installer dialog can stop RN's JS timers while Shelly is
+          // backgrounded. Use a short native delay between reads.
+          const outcome = await TerminalEmulator.getStageInstallResult(install.sessionId, delay);
+          if (outcome.status === 'success' || outcome.status === 'failure') {
+            data = outcome.status === 'success' ? { ...install, status: 'success' } : {
+              ...install, status: 'failure', statusCode: outcome.statusCode, message: redactForMcp(outcome.message),
+            };
+            break;
+          }
+          if (outcome.status === 'user_action_required') data = { ...install, status: outcome.status };
+          delay = Math.min(POLL_INTERVAL_MS, deadline - Date.now());
+          if (delay <= 0) break;
+        }
+        await audit(String(data.status));
+        return { ok: true, data };
+      },
     );
-    if (epoch !== queueEpoch || ('error' in install && install.code === 'revoked')) {
-      return refuse('revoked', REVOKED_ERROR);
+    if ('refusal' in committed) {
+      if (committed.refusal === 'revoked') return refuse('revoked', REVOKED_ERROR);
+      if (committed.refusal === 'halted') return haltedResult();
+      if (committed.refusal === 'disabled') return refuse('disabled', EXEC_DISABLED_ERROR);
+      return refuse('denied', 'denied by user (or timed out waiting for a response)');
     }
-    if ('error' in install) {
-      if (install.code === 'timeout') return timeout();
-      return refuse(install.code ?? 'staging_failed', redactForMcp(install.error));
-    }
-
-    let data: Record<string, unknown> = { ...install, status: 'timeout' };
-    let delay = 0;
-    while (true) {
-      if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
-      // The installer dialog can stop RN's JS timers while Shelly is
-      // backgrounded. Use a short native delay between reads.
-      const outcome = await TerminalEmulator.getStageInstallResult(install.sessionId, delay);
-      if (outcome.status === 'success' || outcome.status === 'failure') {
-        data = outcome.status === 'success' ? { ...install, status: 'success' } : {
-          ...install, status: 'failure', statusCode: outcome.statusCode, message: redactForMcp(outcome.message),
-        };
-        break;
-      }
-      if (outcome.status === 'user_action_required') data = { ...install, status: outcome.status };
-      delay = Math.min(POLL_INTERVAL_MS, deadline - Date.now());
-      if (delay <= 0) break;
-    }
-    await audit(String(data.status));
-    return { ok: true, data };
+    return committed.outcome;
   } catch {
     return refuse('native_error', 'could not stage the APK or read its install result');
   }
@@ -1223,7 +1285,7 @@ const DELIVERY_SCRIPT_ERRORS = {
 } as const;
 
 type DeliveryScriptErrorCode = (typeof DELIVERY_SCRIPT_ERRORS)[keyof typeof DELIVERY_SCRIPT_ERRORS][0]
-  | 'invalid_path' | 'invalid_digest' | 'invalid_size' | 'denied' | 'native_error' | 'disabled' | 'revoked';
+  | 'invalid_path' | 'invalid_digest' | 'invalid_size' | 'denied' | 'native_error' | 'disabled' | 'revoked' | 'halted';
 
 async function updateDeliveryScriptTool(
   args: Record<string, unknown>, epoch: number, ingress: McpIngress, callId: string, deadlineMs: number,
@@ -1266,13 +1328,26 @@ async function updateDeliveryScriptTool(
     return refuse('invalid_size', 'expectedBytes must be an integer from 1 to 1048576');
   }
 
+  const targetName = '.env.article-delivery.js';
   try {
+    // Seal the validated arguments for the shared execution boundary:
+    // commit may only ever replace the target with these exact bytes, and
+    // it accepts only an approval claiming this exact binding.
+    const executionBinding = {
+      requestId: callId,
+      principal: ingress.principal,
+      operation: 'update_delivery_script',
+      target: targetName,
+      normalizedArgs: { stagedPath, expectedSha256, expectedBytes },
+      approvalDeadlineMs: deadlineMs,
+    };
+    const prepared = prepareInstallExecution(installExecutionGate(epoch), executionBinding, expectedSha256,
+      { stagedPath, expectedSha256, expectedBytes, targetName });
     if (Date.now() >= deadlineMs) return timeout();
     await audit('approval_requested');
     if (epoch !== queueEpoch) return revoked();
     if (Date.now() >= deadlineMs) return timeout();
     if (!execEnabled()) return refuse('disabled', EXEC_DISABLED_ERROR);
-    const targetName = '.env.article-delivery.js';
     const approvalExpiresAt = installApprovalExpiresAt(deadlineMs);
     const decision = await approveInstallClassTool({
       kind: 'update_delivery_script',
@@ -1280,16 +1355,27 @@ async function updateDeliveryScriptTool(
       detail: `${stagedPath} → ${targetName}`,
       origin: ingress,
     }, callId, deadlineMs, audit);
-    if (epoch !== queueEpoch) return revoked();
-    if (decision === 'deny' || Date.now() >= approvalExpiresAt) return refuse('denied', 'denied by user (or timed out waiting for a response)');
-    if (!execEnabled()) return refuse('disabled', EXEC_DISABLED_ERROR);
-
-    const shellyDir = `${homeDir()}/.shelly`;
-    const agentsDir = `${shellyDir}/agents`;
-    const target = `${agentsDir}/${targetName}`;
-    // The default native exec lane is serial, including across bridge restarts.
-    // Read the temp file on stdin because Node rejects the .new extension.
-    const result = await execCommand(String.raw`
+    // The boundary matches the approval against the whole binding, then
+    // re-checks epoch, STOP-ALL, the decision, approval expiry and the
+    // exec gate (in the order the checks above used to run) and consumes
+    // the approval once before the replacement script runs.
+    const committed = await prepared.commit(
+      { decision, expiresAtMs: approvalExpiresAt, contentId: expectedSha256, ...executionBinding },
+      async (snapshot): Promise<ToolResult> => {
+        // Execution-start re-check: the stop facets and the approval
+        // expiry, re-run at the moment the replacement would run.
+        const startRefusal = prepared.recheckAtExecutionStart();
+        if (startRefusal === 'revoked') return revoked();
+        if (startRefusal === 'halted') return refuse('halted', STOP_ALL_ERROR);
+        if (startRefusal === 'expired') return timeout();
+        if (startRefusal) return refuse('native_error', nativeError);
+        const { stagedPath, expectedSha256, expectedBytes, targetName } = snapshot;
+        const shellyDir = `${homeDir()}/.shelly`;
+        const agentsDir = `${shellyDir}/agents`;
+        const target = `${agentsDir}/${targetName}`;
+        // The default native exec lane is serial, including across bridge restarts.
+        // Read the temp file on stdin because Node rejects the .new extension.
+        const result = await execCommand(String.raw`
 f=${shellQuote(stagedPath)}
 expected=${shellQuote(expectedSha256)}
 bytes=${shellQuote(String(expectedBytes))}
@@ -1337,35 +1423,44 @@ fi
 mv -f "$tmp" "$target" 2>/dev/null || fail NATIVE_ERROR
 printf '{"status":"%s","sha256":"%s","bytes":%s,"backup":%s,"previousSha256":%s}\n' \
   "$status" "$expected" "$measured_bytes" "$backed_up" "$previous"
-`, 60_000);
-    if (epoch !== queueEpoch) return revoked();
+        `, 60_000);
+        if (epoch !== queueEpoch) return revoked();
 
-    let outcome;
-    for (const line of result.stdout.trim().split('\n').reverse()) {
-      try {
-        outcome = JSON.parse(line);
-        break;
-      } catch {
-        // The native shell can emit startup text around the result.
-      }
-    }
-    if (typeof outcome?.error === 'string' && Object.prototype.hasOwnProperty.call(DELIVERY_SCRIPT_ERRORS, outcome.error)) {
-      const [code, message] = DELIVERY_SCRIPT_ERRORS[outcome.error as keyof typeof DELIVERY_SCRIPT_ERRORS];
-      const diagnostic = code === 'syntax_error' ? redactForMcp(result.stderr).trim().slice(0, 300) : '';
-      return refuse(code, diagnostic ? `${message}: ${diagnostic}` : message);
-    }
-    if (result.exitCode !== 0 || !outcome || outcome.sha256 !== expectedSha256 || outcome.bytes !== expectedBytes) {
-      return refuse('native_error', nativeError);
-    }
-    const { status, sha256, bytes, backup: backupCreated, previousSha256 } = outcome;
-    const updated = status === 'updated' && backupCreated === true
-      && typeof previousSha256 === 'string' && previousSha256.length === 64 && /^[0-9a-f]{64}$/.test(previousSha256);
-    const created = status === 'created' && backupCreated === false && previousSha256 === null;
-    if (!updated && !created) return refuse('native_error', nativeError);
+        let outcome;
+        for (const line of result.stdout.trim().split('\n').reverse()) {
+          try {
+            outcome = JSON.parse(line);
+            break;
+          } catch {
+            // The native shell can emit startup text around the result.
+          }
+        }
+        if (typeof outcome?.error === 'string' && Object.prototype.hasOwnProperty.call(DELIVERY_SCRIPT_ERRORS, outcome.error)) {
+          const [code, message] = DELIVERY_SCRIPT_ERRORS[outcome.error as keyof typeof DELIVERY_SCRIPT_ERRORS];
+          const diagnostic = code === 'syntax_error' ? redactForMcp(result.stderr).trim().slice(0, 300) : '';
+          return refuse(code, diagnostic ? `${message}: ${diagnostic}` : message);
+        }
+        if (result.exitCode !== 0 || !outcome || outcome.sha256 !== expectedSha256 || outcome.bytes !== expectedBytes) {
+          return refuse('native_error', nativeError);
+        }
+        const { status, sha256, bytes, backup: backupCreated, previousSha256 } = outcome;
+        const updated = status === 'updated' && backupCreated === true
+          && typeof previousSha256 === 'string' && previousSha256.length === 64 && /^[0-9a-f]{64}$/.test(previousSha256);
+        const created = status === 'created' && backupCreated === false && previousSha256 === null;
+        if (!updated && !created) return refuse('native_error', nativeError);
 
-    await audit(status);
-    if (epoch !== queueEpoch) return revoked();
-    return { ok: true, data: { status, sha256, bytes, backupCreated, previousSha256 } };
+        await audit(status);
+        if (epoch !== queueEpoch) return revoked();
+        return { ok: true, data: { status, sha256, bytes, backupCreated, previousSha256 } };
+      },
+    );
+    if ('refusal' in committed) {
+      if (committed.refusal === 'revoked') return revoked();
+      if (committed.refusal === 'halted') return refuse('halted', STOP_ALL_ERROR);
+      if (committed.refusal === 'disabled') return refuse('disabled', EXEC_DISABLED_ERROR);
+      return refuse('denied', 'denied by user (or timed out waiting for a response)');
+    }
+    return committed.outcome;
   } catch {
     return epoch !== queueEpoch ? revoked() : refuse('native_error', nativeError);
   }
@@ -2079,6 +2174,10 @@ async function updatePipelineConfigTool(
     const nextConfigs = pipelineConfigsById(parsed.file);
     const roots = articleOutputRoots(useSettingsStore.getState().settings, homeDir());
     const rebuilds: { agentId: string; preset: PipelinePreset }[] = [];
+    // The normalized rebuild pairs themselves, kept alongside the presets
+    // built from them: the execution binding and the sealed snapshot carry
+    // the pairs, not just their derived execution inputs.
+    const rebuildPairs: { agentId: string; pipelineId: string }[] = [];
     for (const pair of rebuild) {
       if (typeof pair?.agentId !== 'string' || !AUDIT_AGENT_ID_RE.test(pair.agentId) || /\s/.test(pair.agentId)
         || typeof pair.pipelineId !== 'string' || !nextConfigs.has(pair.pipelineId)) {
@@ -2091,6 +2190,7 @@ async function updatePipelineConfigTool(
       }
       const preset = pipeline ? buildArticlePipeline(pipeline) : buildArticleDigestPipeline(parsed.file.digest!);
       rebuilds.push({ agentId: pair.agentId, preset });
+      rebuildPairs.push({ agentId: pair.agentId, pipelineId: pair.pipelineId });
     }
 
     const shellyDir = `${homeDir()}/.shelly`;
@@ -2113,6 +2213,24 @@ async function updatePipelineConfigTool(
     const changedPipelineIds = [...new Set([...nextConfigs.keys(), ...oldConfigs.keys()])]
       .filter((id) => canonicalJson(nextConfigs.get(id)) !== canonicalJson(oldConfigs.get(id)));
 
+    // Seal everything the swap and the rebuilds may act on for the shared
+    // execution boundary. The exec gate keeps its existing check point
+    // inside the serialized write queue below, hence deferExecGate. The
+    // binding's normalized arguments carry the rebuild pairs themselves,
+    // and the snapshot keeps them next to the presets built from them.
+    const executionBinding = {
+      requestId: callId,
+      principal: ingress.principal,
+      operation: 'update_pipeline_config',
+      target,
+      normalizedArgs: { stagedPath, expectedSha256, expectedBytes, rebuild: rebuildPairs },
+      approvalDeadlineMs: deadlineMs,
+    };
+    const prepared = prepareInstallExecution(installExecutionGate(epoch), executionBinding, expectedSha256, {
+      stagedPath, expectedSha256, expectedBytes, target, targetCheck, previousSha256,
+      changedPipelineIds, rebuildPairs, rebuilds, resultDeadlineMs,
+    }, { deferExecGate: true });
+
     await audit('approval_requested');
     if (epoch !== queueEpoch) return revoked();
     if (Date.now() >= deadlineMs) return timeout();
@@ -2129,134 +2247,158 @@ async function updatePipelineConfigTool(
       }),
       origin: ingress,
     }, callId, deadlineMs, audit);
-    if (epoch !== queueEpoch) return revoked();
-    if (decision === 'deny' || Date.now() >= approvalExpiresAt) {
-      return refuseConfig('denied', 'denied by user (or timed out waiting for a response)');
-    }
-
-    const precedingWrite = pipelineConfigWriteQueue;
-    let releaseWrite!: () => void;
-    pipelineConfigWriteQueue = new Promise<void>((resolve) => { releaseWrite = resolve; });
-    try {
-      await precedingWrite;
-      if (epoch !== queueEpoch) return revoked();
-      if (!execEnabled()) return refuseConfig('disabled', EXEC_DISABLED_ERROR);
-      if (Date.now() >= resultDeadlineMs) return timeout();
-      const status = previousSha256 === null ? 'created' : 'updated';
-      const backupCreated = previousSha256 !== null;
-      let outcome: Record<string, unknown> | null = null;
-      let exitCode: number | null = null;
-      try {
-        const result = await swapPipelineConfig(
-          stagedPath, expectedSha256, expectedBytes, target, previousSha256, resultDeadlineMs,
-        );
-        exitCode = result.exitCode;
-        outcome = pipelineShellOutcome(result.stdout) as Record<string, unknown> | null;
-      } catch {
-        // The rename can land before native execution delivers its record.
-      }
-      if (typeof outcome?.error === 'string' && PIPELINE_CONFIG_SWAP_ERRORS.has(outcome.error)) {
-        return epoch !== queueEpoch ? revoked() : shellRefusal(outcome.error);
-      }
-      if (outcome?.error !== undefined || exitCode !== 0 || outcome?.sha256 !== expectedSha256 || outcome?.bytes !== expectedBytes
-        || outcome?.status !== status || outcome?.backupCreated !== backupCreated) {
-        let observedSha256: string | null | undefined;
+    // The boundary matches the approval against the whole binding, then
+    // re-checks epoch, STOP-ALL, the decision and approval expiry (in the
+    // order the checks above used to run) and consumes the approval once
+    // before the swap queue is entered.
+    const committed = await prepared.commit(
+      { decision, expiresAtMs: approvalExpiresAt, contentId: expectedSha256, ...executionBinding },
+      async (snapshot): Promise<ToolResult> => {
+        const {
+          stagedPath, expectedSha256, expectedBytes, target, targetCheck, previousSha256,
+          changedPipelineIds, rebuilds, resultDeadlineMs,
+        } = snapshot;
+        const precedingWrite = pipelineConfigWriteQueue;
+        let releaseWrite!: () => void;
+        pipelineConfigWriteQueue = new Promise<void>((resolve) => { releaseWrite = resolve; });
         try {
-          const current = await readPipelineConfig(target, targetCheck);
-          observedSha256 = current.sha256;
-        } catch {
-          // Try an independent measurement if the config reader fails.
-        }
-        if (observedSha256 === undefined) {
+          await precedingWrite;
+          if (epoch !== queueEpoch) return revoked();
+          if (!execEnabled()) return refuseConfig('disabled', EXEC_DISABLED_ERROR);
+          if (Date.now() >= resultDeadlineMs) return timeout();
+          // STOP-ALL re-check at the actual execution start, last before
+          // the swap (the service_control order): a halt that landed
+          // during the queue wait stops the swap. Only the stop facets are
+          // re-checked here; this caller's approval/result deadline
+          // behaviour above is unchanged.
+          if (prepared.recheckAtExecutionStart({ approvalExpiry: false }) === 'halted') {
+            return refuseConfig('halted', STOP_ALL_ERROR);
+          }
+          const status = previousSha256 === null ? 'created' : 'updated';
+          const backupCreated = previousSha256 !== null;
+          let outcome: Record<string, unknown> | null = null;
+          let exitCode: number | null = null;
           try {
-            observedSha256 = await measurePipelineConfigSha256(target, targetCheck);
+            const result = await swapPipelineConfig(
+              stagedPath, expectedSha256, expectedBytes, target, previousSha256, resultDeadlineMs,
+            );
+            exitCode = result.exitCode;
+            outcome = pipelineShellOutcome(result.stdout) as Record<string, unknown> | null;
           } catch {
-            // Native execution could not measure the target.
+            // The rename can land before native execution delivers its record.
           }
-        }
-        if (observedSha256 !== expectedSha256) {
-          if (observedSha256 === previousSha256) {
-            return epoch !== queueEpoch ? revoked() : refuseConfig('native_error', nativeError);
+          if (typeof outcome?.error === 'string' && PIPELINE_CONFIG_SWAP_ERRORS.has(outcome.error)) {
+            return epoch !== queueEpoch ? revoked() : shellRefusal(outcome.error);
           }
-          await audit('native_error', undefined, observedSha256 ?? undefined);
-          return epoch !== queueEpoch ? revokedResult : { ok: false, error: nativeError, code: 'native_error' };
-        }
-      }
-      committedSwap = {
-        changedPipelineIds, swapStatus: status, sha256: expectedSha256, bytes: expectedBytes, backupCreated,
-        ...(previousSha256 === null ? {} : { previousSha256 }),
-      };
-      const failUnattempted = (fromIndex: number, reason: 'revoked' | 'timeout'): void => {
-        for (const { agentId } of rebuilds.slice(fromIndex)) {
-          recordFailure(agentId, reason, reason);
-        }
-      };
-      if (epoch !== queueEpoch) {
-        failUnattempted(0, 'revoked');
-        return revoked();
-      }
-
-      for (const [index, { agentId, preset }] of rebuilds.entries()) {
-        let writeLanded = false;
-        try {
-          const { updateAgent } = await import('@/lib/agent-manager');
+          if (outcome?.error !== undefined || exitCode !== 0 || outcome?.sha256 !== expectedSha256 || outcome?.bytes !== expectedBytes
+            || outcome?.status !== status || outcome?.backupCreated !== backupCreated) {
+            let observedSha256: string | null | undefined;
+            try {
+              const current = await readPipelineConfig(target, targetCheck);
+              observedSha256 = current.sha256;
+            } catch {
+              // Try an independent measurement if the config reader fails.
+            }
+            if (observedSha256 === undefined) {
+              try {
+                observedSha256 = await measurePipelineConfigSha256(target, targetCheck);
+              } catch {
+                // Native execution could not measure the target.
+              }
+            }
+            if (observedSha256 !== expectedSha256) {
+              if (observedSha256 === previousSha256) {
+                return epoch !== queueEpoch ? revoked() : refuseConfig('native_error', nativeError);
+              }
+              await audit('native_error', undefined, observedSha256 ?? undefined);
+              return epoch !== queueEpoch ? revokedResult : { ok: false, error: nativeError, code: 'native_error' };
+            }
+          }
+          committedSwap = {
+            changedPipelineIds, swapStatus: status, sha256: expectedSha256, bytes: expectedBytes, backupCreated,
+            ...(previousSha256 === null ? {} : { previousSha256 }),
+          };
+          const failUnattempted = (fromIndex: number, reason: 'revoked' | 'timeout'): void => {
+            for (const { agentId } of rebuilds.slice(fromIndex)) {
+              recordFailure(agentId, reason, reason);
+            }
+          };
           if (epoch !== queueEpoch) {
-            failUnattempted(index, 'revoked');
+            failUnattempted(0, 'revoked');
             return revoked();
           }
-          if (Date.now() >= resultDeadlineMs) {
-            failUnattempted(index, 'timeout');
-            return timeout(committedCounts());
-          }
-          // The edit path under persistAgentDraft calls this same writer,
-          // which materializes metadata, the run script and the PlanSpec.
-          const agent = await updateAgent(agentId, {
-            name: preset.name,
-            description: preset.prompt.slice(0, 120),
-            prompt: preset.prompt,
-            orchestration: preset.orchestration,
-            action: preset.action,
-            actions: undefined,
-            tool: preset.tool,
-            ...preset.output,
-            memory: undefined,
-          }, async (command) => {
-            if (epoch !== queueEpoch) throw new McpRevokedError(REVOKED_ERROR);
-            const executed = await execCommand(command, 120_000);
-            if (executed.exitCode !== 0) throw new Error(executed.stderr || `agent persistence exited with code ${executed.exitCode}`);
-            if (command.includes(`run-agent-${agentId}.sh`) && command.includes(`plan-agent-${agentId}.json`)) {
-              writeLanded = true;
-            }
-            return executed.stdout;
-          });
-          if (agent) rebuilt.push(agentId);
-          else recordFailure(agentId, 'agent not found', 'agent_not_found');
-        } catch (error) {
-          if (writeLanded) {
-            rebuilt.push(agentId);
-          } else if (error instanceof McpRevokedError) {
-            recordFailure(agentId, 'revoked', 'revoked');
-          } else {
-            const message = error instanceof Error ? error.message : String(error);
-            const reason = redactForMcp(message).trim().slice(0, 300) || 'agent persistence failed';
-            recordFailure(agentId, reason, 'other');
-          }
-        }
-        if (epoch !== queueEpoch) {
-          failUnattempted(index + 1, 'revoked');
-          return revoked();
-        }
-      }
 
-      await audit(status, committedCounts());
-      if (epoch !== queueEpoch) return revokedResult;
-      return { ok: true, data: {
-        status, sha256: expectedSha256, bytes: expectedBytes, backupCreated, previousSha256,
-        changedPipelineIds, rebuilt, rebuildFailed,
-      } };
-    } finally {
-      releaseWrite();
+          for (const [index, { agentId, preset }] of rebuilds.entries()) {
+            let writeLanded = false;
+            try {
+              const { updateAgent } = await import('@/lib/agent-manager');
+              if (epoch !== queueEpoch) {
+                failUnattempted(index, 'revoked');
+                return revoked();
+              }
+              if (Date.now() >= resultDeadlineMs) {
+                failUnattempted(index, 'timeout');
+                return timeout(committedCounts());
+              }
+              // The edit path under persistAgentDraft calls this same writer,
+              // which materializes metadata, the run script and the PlanSpec.
+              const agent = await updateAgent(agentId, {
+                name: preset.name,
+                description: preset.prompt.slice(0, 120),
+                prompt: preset.prompt,
+                orchestration: preset.orchestration,
+                action: preset.action,
+                actions: undefined,
+                tool: preset.tool,
+                ...preset.output,
+                memory: undefined,
+              }, async (command) => {
+                if (epoch !== queueEpoch) throw new McpRevokedError(REVOKED_ERROR);
+                const executed = await execCommand(command, 120_000);
+                if (executed.exitCode !== 0) throw new Error(executed.stderr || `agent persistence exited with code ${executed.exitCode}`);
+                if (command.includes(`run-agent-${agentId}.sh`) && command.includes(`plan-agent-${agentId}.json`)) {
+                  writeLanded = true;
+                }
+                return executed.stdout;
+              });
+              if (agent) rebuilt.push(agentId);
+              else recordFailure(agentId, 'agent not found', 'agent_not_found');
+            } catch (error) {
+              if (writeLanded) {
+                rebuilt.push(agentId);
+              } else if (error instanceof McpRevokedError) {
+                recordFailure(agentId, 'revoked', 'revoked');
+              } else {
+                const message = error instanceof Error ? error.message : String(error);
+                const reason = redactForMcp(message).trim().slice(0, 300) || 'agent persistence failed';
+                recordFailure(agentId, reason, 'other');
+              }
+            }
+            if (epoch !== queueEpoch) {
+              failUnattempted(index + 1, 'revoked');
+              return revoked();
+            }
+          }
+
+          await audit(status, committedCounts());
+          if (epoch !== queueEpoch) return revokedResult;
+          return { ok: true, data: {
+            status, sha256: expectedSha256, bytes: expectedBytes, backupCreated, previousSha256,
+            changedPipelineIds, rebuilt, rebuildFailed,
+          } };
+        } finally {
+          releaseWrite();
+        }
+      },
+    );
+    if ('refusal' in committed) {
+      if (committed.refusal === 'revoked') return revoked();
+      if (committed.refusal === 'halted') return refuseConfig('halted', STOP_ALL_ERROR);
+      if (committed.refusal === 'disabled') return refuseConfig('disabled', EXEC_DISABLED_ERROR);
+      if (committed.refusal === 'already_consumed') return refuseConfig('native_error', nativeError);
+      return refuseConfig('denied', 'denied by user (or timed out waiting for a response)');
     }
+    return committed.outcome;
   } catch {
     return epoch !== queueEpoch ? revoked() : refuseConfig('native_error', nativeError);
   }
