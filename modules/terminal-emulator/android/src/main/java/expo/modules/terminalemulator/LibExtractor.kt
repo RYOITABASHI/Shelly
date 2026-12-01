@@ -168,7 +168,7 @@ object LibExtractor {
         "lib/arm64-v8a/libshelly_cmd.so" to "shelly_cmd",
         // Native `codex_exec` launcher (jni/shelly-codex-exec.c): runs
         // `codex_tui exec "$@"` for callers that spawn Codex without a shell --
-        // council-facade's node (COUNCIL_CODEX_COMMAND=codex_exec; the supervisor
+        // council-executor's node (COUNCIL_CODEX_COMMAND=codex_exec; the supervisor
         // puts this lib dir first on its PATH). Extracted under the name the
         // pre-0.142.2 separate `codex exec` binary had: ALWAYS_REFRESH below
         // overwrites any stale copy of that old binary with this launcher.
@@ -181,7 +181,7 @@ object LibExtractor {
         // jni/shelly-glibc-exec.c. See DEFERRED.md "Claude Code 公式 glibc 版".
         "lib/arm64-v8a/libshelly_glibc_exec.so" to "shelly_glibc_exec",
         // Native `claude_exec` launcher (jni/shelly-claude-exec.c): the Claude
-        // Code counterpart of codex_exec for council-facade
+        // Code counterpart of codex_exec for council-executor
         // (COUNCIL_CLAUDE_COMMAND=claude_exec). Runs the generated musl runner
         // $HOME/.shelly-claude-musl-run.sh in Shelly bash (#6 Step 2).
         "lib/arm64-v8a/libshelly_claude_exec.so" to "claude_exec"
@@ -215,7 +215,7 @@ object LibExtractor {
         // BASHRC_VERSION 255: same reasoning for the native `shelly` shim.
         "shelly_cmd",
         // The codex_exec launcher: refreshed on every extractAll (the supervisor
-        // calls it right before starting council-facade), so the file the facade
+        // calls it right before starting council-executor), so the file the executor
         // resolves is always the APK's.
         "codex_exec",
         // Claude Code glibc loader: ALWAYS_REFRESH so loader fixes ship
@@ -259,7 +259,7 @@ object LibExtractor {
      * they differ rewrites it with the same atomic temp+rename as extractAll,
      * then compares again. True only when the file finally equals the entry.
      * For small launchers a service start must not trust as found on disk
-     * (council-facade's codex_exec, ManagedServiceSupervisor.spawn).
+     * (council-executor's codex_exec, ManagedServiceSupervisor.spawn).
      */
     fun ensureMatchesApk(context: Context, fileName: String): Boolean {
         val apkEntry = LIBS.entries.firstOrNull { it.value == fileName }?.key ?: return false

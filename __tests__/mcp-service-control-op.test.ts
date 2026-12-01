@@ -165,13 +165,16 @@ it('returns a native failure as an error that carries the status', async () => {
   expect((r as { error: string }).error).toContain('"state":"dead"');
 });
 
-it('answers not_configured for the shape-only facade entry', async () => {
-  mockServiceControl.mockResolvedValueOnce(nativeStatus({ code: 'not_configured', serviceId: 'council-facade', state: 'not_configured', pid: null, startedAt: null, lastHeartbeatAt: null, supervised: false }));
-  expect(await approve({ action: 'start', serviceId: 'council-facade' })).toMatchObject({ ok: false, code: 'not_configured' });
+it('refuses the retired council-facade id as an unknown service', async () => {
+  const retired = await callTool(tool, { action: 'start', serviceId: 'council-facade' });
+  expect(retired).toEqual(await callTool(tool, { action: 'start', serviceId: 'unknown-service' }));
+  expect(retired).toMatchObject({ ok: false, code: 'invalid_params' });
+  expect(current()).toBeNull();
+  expect(mockServiceControl).not.toHaveBeenCalled();
 });
 
 it('refuses a malformed native answer', async () => {
-  mockServiceControl.mockResolvedValueOnce(nativeStatus({ serviceId: 'council-facade' }));
+  mockServiceControl.mockResolvedValueOnce(nativeStatus({ serviceId: 'council-executor' }));
   expect(await approve({ action: 'status', serviceId: 'article-delivery' })).toMatchObject({ ok: false, code: 'native_error' });
   expect(audits().at(-1)).toEqual(['native_error', 'status', 'article-delivery']);
 });
@@ -186,7 +189,7 @@ it('maps a native exception to native_error', async () => {
 const START = { action: 'start', serviceId: 'article-delivery' } as const;
 const START_TARGET = 'service:article-delivery:start';
 
-type Args = { action: 'start' | 'status' | 'stop'; serviceId: 'article-delivery' | 'council-facade' };
+type Args = { action: 'start' | 'status' | 'stop'; serviceId: 'article-delivery' | 'council-executor' };
 const bindFor = (args: Args) => serviceControlRuleBind(args, nodeSha256);
 
 async function addRule(over: Record<string, unknown> = {}) {

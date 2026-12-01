@@ -482,7 +482,7 @@ object ManagedServiceSupervisor {
     ): String {
         HomeInitializer.initialize(context) // regenerates a stale ~/.bashrc after an update (as CodexRemoteHost)
         val libDir = LibExtractor.extractAll(context)
-        // council-facade spawns the bare codex_exec, which its PATH resolves to
+        // council-executor spawns the bare codex_exec, which its PATH resolves to
         // `<libDir>/codex_exec`: that file must be the APK's launcher at this
         // start, not whatever is on disk (extractAll refreshes it only once per
         // process). Not verifiable -> no start.

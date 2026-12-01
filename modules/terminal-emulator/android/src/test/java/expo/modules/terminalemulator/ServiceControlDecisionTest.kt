@@ -201,7 +201,7 @@ class ServiceControlDecisionTest {
     fun serviceResultParsingIsStrict() {
         val p = { over: Map<String, Any?> -> ServiceControlDecision.parseServiceResult(nativeMap(over), "article-delivery") }
         assertNull(p(mapOf("code" to "exploded")))
-        assertNull(p(mapOf("serviceId" to "council-facade")))
+        assertNull(p(mapOf("serviceId" to "council-executor")))
         assertNull(p(mapOf("state" to "zombie")))
         assertNull(p(mapOf("pid" to 1)))
         assertNull(p(mapOf("pid" to "6293")))

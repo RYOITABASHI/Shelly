@@ -33,28 +33,28 @@
       "tool": "service_control",
       "args": {
         "action": "start",
-        "serviceId": "council-facade"
+        "serviceId": "council-executor"
       },
-      "target": "service:council-facade:start",
-      "bind": "b96fafccc07d696a3b9f093f869eda84e50ded9b6af5a8098aea81543fe4620f"
+      "target": "service:council-executor:start",
+      "bind": "f19c2e14288456d0a67e27a359556bf1ebdb2f2d4d8c7b931f376fdfe66fc2f4"
     },
     {
       "tool": "service_control",
       "args": {
         "action": "status",
-        "serviceId": "council-facade"
+        "serviceId": "council-executor"
       },
-      "target": "service:council-facade:status",
-      "bind": "6fb59e1116f00774b818a63e41ee34fdbfbd99dcec1f76f568ed8fdda7c8f633"
+      "target": "service:council-executor:status",
+      "bind": "3f34e6eee56aedbec7f8a1e08cad2f9aebffc9f1186b493c25746c23b3d0c3f6"
     },
     {
       "tool": "service_control",
       "args": {
         "action": "stop",
-        "serviceId": "council-facade"
+        "serviceId": "council-executor"
       },
-      "target": "service:council-facade:stop",
-      "bind": "4032e1e2d5f3393adc228f9d78ba314b1e2fc453f0c64bcc7ff51bfc3e6aa9b9"
+      "target": "service:council-executor:stop",
+      "bind": "b73c4224879c80d27978423c8b5f370c83554e678dc5c69746d88873d326eaf5"
     },
     {
       "tool": "request_pipeline_refire",
@@ -153,7 +153,7 @@
       "expect": {
         "outcome": "refuse",
         "code": "invalid_params",
-        "message": "serviceId must be one of: article-delivery, council-facade, council-executor",
+        "message": "serviceId must be one of: article-delivery, council-executor",
         "audit": [
           "invalid_params",
           false
@@ -179,7 +179,7 @@
       "expect": {
         "outcome": "refuse",
         "code": "invalid_params",
-        "message": "serviceId must be one of: article-delivery, council-facade, council-executor",
+        "message": "serviceId must be one of: article-delivery, council-executor",
         "audit": [
           "invalid_params",
           false
@@ -319,7 +319,7 @@
       "tool": "service_control",
       "args": {
         "action": "stop",
-        "serviceId": "council-facade"
+        "serviceId": "council-executor"
       },
       "facts": {
         "exec": true,
@@ -505,7 +505,7 @@
       "tool": "service_control",
       "args": {
         "action": "stop",
-        "serviceId": "council-facade"
+        "serviceId": "council-executor"
       },
       "facts": {
         "exec": true,

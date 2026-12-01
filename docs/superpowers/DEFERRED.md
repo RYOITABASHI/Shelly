@@ -188,6 +188,8 @@ service_control を run_agent と同じ承認ラダー（always-allow ルール�
 
 ### council-facade の起動仕様を配線（service_control 監督下）— 実装済み・Gradle 通過・実機未検証（2026-11-25、ブランチ `hayato/facade-wiring`、P1）
 
+**2026-12-01（Stage B）**: Council アプリ内の facade で会議の完走を実機確認済み。Shelly の `council-facade` 登録を廃止したため、以下の外部起動仕様とその実機検証項目は履歴。→ sync: README Status。
+
 `ManagedServices.REGISTRY["council-facade"]`（launch=null、shape only）はそのまま変更していない。`ManagedServiceSupervisor.resolvedSpec()` が `control()`／STOP-ALL の2箇所（`stopAllSupervised` / `ensureHaltWatcher`）から呼ばれ、`~/.shelly/services/council-facade/launch-spec.json` を都度読んで検証し、有効なら launch/health 入りの Spec コピーを返す（無効・不在なら元の launch=null を返し、現行どおり `not_configured`）。
 
 **実装**:

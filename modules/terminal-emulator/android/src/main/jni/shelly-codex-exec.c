@@ -3,7 +3,7 @@
  *
  * `codex_exec`: a native entry point that runs `codex exec "$@"` for callers
  * that cannot use the interactive codex() bash function -- above all
- * council-facade, whose node process spawns COUNCIL_CODEX_COMMAND=codex_exec
+ * council-executor, whose node process spawns COUNCIL_CODEX_COMMAND=codex_exec
  * directly (child_process.spawn, no shell). Shipped as jniLibs
  * libshelly_codex_exec.so and extracted by LibExtractor as
  * `$SHELLY_LIB_DIR/codex_exec` (ALWAYS_REFRESH; the supervisor puts that dir

@@ -3,7 +3,7 @@
  *
  * `claude_exec`: the Claude Code counterpart of codex_exec. A native entry
  * point for callers that spawn Claude Code without a shell -- above all
- * council-facade, whose node process spawns COUNCIL_CLAUDE_COMMAND=claude_exec
+ * council-executor, whose node process spawns COUNCIL_CLAUDE_COMMAND=claude_exec
  * directly (child_process.spawn, no shell; council-tool's claude preset adds
  * `-p`). Shipped as jniLibs libshelly_claude_exec.so and extracted by
  * LibExtractor as `$SHELLY_LIB_DIR/claude_exec` (ALWAYS_REFRESH; the

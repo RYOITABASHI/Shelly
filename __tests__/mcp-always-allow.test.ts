@@ -117,7 +117,7 @@ describe('pure helpers', () => {
 
   it('normalizeTarget: service_control → service:<id>:<action>; anything off → null', () => {
     expect(normalizeTarget('service_control', { action: 'start', serviceId: 'article-delivery' })).toBe('service:article-delivery:start');
-    expect(normalizeTarget('service_control', { action: 'status', serviceId: 'council-facade' })).toBe('service:council-facade:status');
+    expect(normalizeTarget('service_control', { action: 'status', serviceId: 'council-executor' })).toBe('service:council-executor:status');
     for (const args of [
       { action: 'restart', serviceId: 'article-delivery' }, { action: 'start', serviceId: 'other' },
       { action: 'start', serviceId: 'article-delivery', command: 'x' }, { action: 'start' }, {}, null, [],

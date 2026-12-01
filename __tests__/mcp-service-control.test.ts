@@ -61,7 +61,7 @@ describe('parseServiceControlResult', () => {
 
   it.each([
     ['unknown code', { code: 'restarted' }],
-    ['other service', { serviceId: 'council-facade' }],
+    ['other service', { serviceId: 'council-executor' }],
     ['unknown state', { state: 'zombie' }],
     ['pid 1', { pid: 1 }],
     ['float pid', { pid: 1.5 }],
@@ -142,6 +142,6 @@ describe('parity with the native registry and the server', () => {
 
   it('offers the same enums in the MCP tool schema', () => {
     expect(serverJs).toContain(`action: { type: 'string', enum: ['start', 'status', 'stop'] }`);
-    expect(serverJs).toContain(`serviceId: { type: 'string', enum: ['article-delivery', 'council-facade', 'council-executor'] }`);
+    expect(serverJs).toContain(`serviceId: { type: 'string', enum: ['article-delivery', 'council-executor'] }`);
   });
 });
