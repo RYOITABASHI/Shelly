@@ -429,13 +429,14 @@ object ContinuousLoop {
      * descendant collected before signalling, each re-checked by start time.
      * The shared llama-server and its idle watcher are spared.
      */
-    fun killInflightRun(homeDir: File, agentId: String): Boolean {
+    fun killInflightRun(homeDir: File, agentId: String, strict: Boolean = false): Boolean {
         val pidFile = File(homeDir, ".shelly/agents/locks/$agentId.pid")
         val pid = (try { pidFile.readText().trim().toIntOrNull() } catch (_: Exception) { null }) ?: return false
         if (pid <= 1 || pid == android.os.Process.myPid() || !File("/proc/$pid").isDirectory) return false
         val recorded = try { File(pidFile.path + ".lockdir/starttime").readText().trim() } catch (_: Exception) { "" }
         val isRun = (recorded.isNotEmpty() && recorded.all { it.isDigit() } && recorded == statField(pid, 20)) ||
-            ContinuousStopPolicy.isOwnExecutorCmdline(cmdline(pid), agentId)
+            ContinuousStopPolicy.isOwnExecutorCmdline(cmdline(pid), agentId) ||
+            (ContinuousStopPolicy.isImageRunLock(agentId) && ContinuousStopPolicy.isImageRunCmdline(cmdline(pid)))
         if (!isRun) return false
         val spare = HashSet<Int>()
         for (name in listOf("models/llama-server.pid", "models/llama-server-watcher.pid")) {
@@ -457,14 +458,26 @@ object ContinuousLoop {
             }
             front = next
         }
-        runCatching { android.os.Process.sendSignal(pid, 15) }
+        var signalled = true
+        fun signal(target: Int, value: Int) {
+            if (!strict) {
+                runCatching { android.os.Process.sendSignal(target, value) }
+                return
+            }
+            try {
+                android.system.Os.kill(target, value)
+            } catch (e: android.system.ErrnoException) {
+                if (e.errno != android.system.OsConstants.ESRCH) signalled = false
+            }
+        }
+        if (victims[pid] != null && victims[pid] == statField(pid, 20)) signal(pid, 15)
         Thread.sleep(1000)
         val self = android.os.Process.myPid()
         for ((vp, vs) in victims) {
             if (vp == self || vs == null) continue
-            if (vs == statField(vp, 20)) runCatching { android.os.Process.sendSignal(vp, 9) }
+            if (vs == statField(vp, 20)) signal(vp, 9)
         }
-        return true
+        return signalled
     }
 
     // ── Notifications ────────────────────────────────────────────────────────

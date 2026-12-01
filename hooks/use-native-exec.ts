@@ -48,10 +48,12 @@ function shQuote(s: string): string {
   return `'${s.replace(/'/g, "'\\''")}'`;
 }
 
-export async function execCommand(command: string, timeoutMs?: number, lane?: 'long'): Promise<ExecResult> {
+export async function execCommand(command: string, timeoutMs?: number, lane?: 'long', ingressCallId?: string): Promise<ExecResult> {
   logInfo('NativeExec', 'exec len=' + command.length);
   try {
-    const result = await TerminalEmulator.execCommand(command, timeoutMs, lane);
+    const result = await (ingressCallId
+      ? TerminalEmulator.execCommand(command, timeoutMs, lane, ingressCallId)
+      : TerminalEmulator.execCommand(command, timeoutMs, lane));
     logInfo('NativeExec', 'exit=' + result.exitCode + ' stdout=' + result.stdout.length + 'chars');
     return result;
   } catch (error: any) {

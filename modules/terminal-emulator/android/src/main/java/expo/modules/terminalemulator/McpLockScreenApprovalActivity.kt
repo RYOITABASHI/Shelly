@@ -45,7 +45,7 @@ class McpLockScreenApprovalActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val e = McpLockScreenPrompt.get(intent?.getStringExtra(McpLockScreenPrompt.EXTRA_HANDLE))
-        if (e == null || e.closed) {
+        if (e == null || e.closed || !IngressHaltCoordinator.owns(e.callId)) {
             finish()
             return
         }
@@ -79,6 +79,7 @@ class McpLockScreenApprovalActivity : Activity() {
             e.machine.dismissFailed(System.currentTimeMillis())
         }
         super.onDestroy()
+        entry?.let { e -> with(McpLockScreenPrompt) { e.ackIfDestroyed() } }
     }
 
     private fun deny(e: McpLockScreenPrompt.Entry) {
@@ -87,7 +88,10 @@ class McpLockScreenApprovalActivity : Activity() {
     }
 
     private fun approve(e: McpLockScreenPrompt.Entry) {
-        if (!e.machine.approveTapped(System.currentTimeMillis())) return
+        val canAuthenticate = synchronized(IngressHaltCoordinator.lock) {
+            IngressHaltCoordinator.owns(e.callId) && e.machine.approveTapped(System.currentTimeMillis())
+        }
+        if (!canAuthenticate) return
         val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if (km == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             // No way to authenticate: never an approval.
@@ -97,7 +101,10 @@ class McpLockScreenApprovalActivity : Activity() {
         }
         km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() {
-                if (e.machine.dismissSucceeded(System.currentTimeMillis())) {
+                val approved = synchronized(IngressHaltCoordinator.lock) {
+                    IngressHaltCoordinator.owns(e.callId) && e.machine.dismissSucceeded(System.currentTimeMillis())
+                }
+                if (approved && IngressHaltCoordinator.owns(e.callId)) {
                     if (e.launcherSubmissionId == null) {
                         Log.i(TAG, "${e.tool} approved on the lock screen")
                     }

@@ -91,6 +91,8 @@ internal object McpApprovalForeground {
         context: Context,
         waitUntilMs: Long,
         destination: Destination = Destination.Shelly,
+        canPresent: () -> Boolean = { true },
+        onFailureTeardown: () -> Unit = {},
     ): Handle? {
         val app = context.applicationContext
         val latch = CountDownLatch(1)
@@ -99,18 +101,19 @@ internal object McpApprovalForeground {
         main.post {
             var handle: Handle? = null
             try {
+                check(!abandoned.get() && canPresent())
                 handle = addOverlay(app)
                 val h = handle
                 val started = AtomicBoolean(false)
                 val start = Runnable {
                     if (!started.compareAndSet(false, true)) return@Runnable
                     try {
-                        if (abandoned.get()) throw IllegalStateException("abandoned")
+                        check(!abandoned.get() && canPresent())
                         startActivity(app, destination)
                         result = h
                     } catch (e: Exception) {
                         Log.w(TAG, "activity start failed type=${e.javaClass.simpleName}")
-                        hide(h)
+                        hide(h, onFailureTeardown)
                     } finally {
                         latch.countDown()
                     }
@@ -128,7 +131,7 @@ internal object McpApprovalForeground {
                 main.postDelayed({ hide(h) }, delay)
             } catch (e: Exception) {
                 Log.w(TAG, "overlay not shown type=${e.javaClass.simpleName}")
-                handle?.let { hide(it) }
+                hide(handle, onFailureTeardown)
                 latch.countDown()
             }
         }
@@ -136,19 +139,21 @@ internal object McpApprovalForeground {
         if (!done) {
             // The main thread is stuck: give up; a late start is refused and the overlay removed.
             abandoned.set(true)
-            main.post { result?.let { hide(it) } }
+            main.post { result?.let { hide(it, onFailureTeardown) } }
             return null
         }
         return result
     }
 
     /** Removes the overlay (any thread, idempotent). */
-    fun hide(handle: Handle?) {
-        if (handle == null) return
+    fun hide(handle: Handle?, acknowledged: () -> Unit = {}) {
+        if (handle == null) { acknowledged(); return }
         val run = Runnable {
-            if (!handle.removed.compareAndSet(false, true)) return@Runnable
+            if (handle.removed.get()) { acknowledged(); return@Runnable }
             try {
                 handle.wm.removeViewImmediate(handle.view)
+                handle.removed.set(true)
+                acknowledged()
             } catch (e: Exception) {
                 Log.w(TAG, "overlay removal failed type=${e.javaClass.simpleName}")
             }

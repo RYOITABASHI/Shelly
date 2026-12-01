@@ -10,9 +10,9 @@ it('keeps both production callers on the package-launch default', () => {
   expect(foreground).toContain('destination: Destination = Destination.Shelly');
   expect(foreground).toContain('app.packageManager.getLaunchIntentForPackage(app.packageName)');
   expect(read(`main/${kotlin}/McpTypedOpConsumer.kt`))
-    .toContain('McpApprovalForeground.show(app, waitUntilMs)');
+    .toMatch(/McpApprovalForeground\.show\(\s*app, waitUntilMs,\s*canPresent/);
   expect(read(`main/${kotlin}/LauncherApprovalNotifier.kt`))
-    .toContain('McpApprovalForeground.show(app, deadline)');
+    .toContain('McpApprovalForeground.show(app, deadline, canPresent');
 });
 
 it('registers the protected probe only in the debug manifest', () => {

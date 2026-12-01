@@ -93,6 +93,9 @@ object McpLockScreenApproval {
             return true
         }
 
+        @Synchronized
+        fun invalidate() { state = State.EXPIRED }
+
         private fun expireIfDue(nowMs: Long) {
             if ((state == State.PENDING || state == State.AUTHENTICATING) && nowMs >= expiresAtMs) state = State.EXPIRED
         }

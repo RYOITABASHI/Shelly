@@ -48,6 +48,18 @@ object ShellyJNI {
         timeoutMs: Int
     ): Array<String>
 
+    @JvmStatic
+    external fun execSubprocessGated(
+        linkerPath: String,
+        bashPath: String,
+        ldLibPath: String,
+        homePath: String,
+        command: String,
+        timeoutMs: Int,
+        monitor: Any,
+        beforeFork: Runnable,
+    ): Array<String>
+
     /**
      * List a directory via opendir/readdir/lstat in-process. Works around
      * bug #70 where shelling out to `ls` via bash+LD_PRELOAD fails with

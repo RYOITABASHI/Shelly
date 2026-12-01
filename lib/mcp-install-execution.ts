@@ -129,12 +129,8 @@ export type InstallCommitResult<Outcome> =
 export interface InstallExecutionGate {
   /** Stop / revocation state (the bridge's queue epoch). */
   isRevoked(): boolean;
-  /**
-   * STOP-ALL state, read synchronously from the same in-memory flag
-   * haltAllAgents flips first (before its sentinel write), so a halt that
-   * lands after approval is visible here in the same instant.
-   */
-  halted(): boolean;
+  /** Reads the live STOP-ALL latch. Production reads it through native. */
+  halted(): boolean | Promise<boolean>;
   /** The exec/write settings gate. */
   execEnabled(): boolean;
   /** Clock, injectable for tests. */
@@ -185,7 +181,7 @@ export interface InstallExecutionHandle<Snapshot> {
    * unbounded wait. Returns the refusal that must abort the start, or null
    * when execution may proceed. Only meaningful after a successful commit.
    */
-  recheckAtExecutionStart(options?: InstallExecutionStartOptions): InstallCommitRefusal | null;
+  recheckAtExecutionStart(options?: InstallExecutionStartOptions): Promise<InstallCommitRefusal | null>;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -273,14 +269,14 @@ export function prepareInstallExecution<Snapshot>(
       return consumed;
     },
     async commit(approval, execute) {
-      // The whole gate runs synchronously, before the first await, so a
-      // concurrent commit always observes the consumption. Consumption is
-      // spent by the first commit call whatever its outcome: an approval
-      // for this request can never be replayed.
+      // Spend the approval before consulting native. A concurrent commit
+      // observes consumption even while the latch read is pending.
       if (consumed) return { committed: false, refusal: 'already_consumed' };
       consumed = true;
       if (gate.isRevoked()) return { committed: false, refusal: 'revoked' };
-      if (gate.halted()) return { committed: false, refusal: 'halted' };
+      const halted = gate.halted();
+      if (typeof halted === 'boolean' ? halted : await halted) return { committed: false, refusal: 'halted' };
+      if (gate.isRevoked()) return { committed: false, refusal: 'revoked' };
       if (!approvalMatchesBinding(approval, sealedBinding, contentId)) {
         return { committed: false, refusal: 'approval_mismatch' };
       }
@@ -295,9 +291,10 @@ export function prepareInstallExecution<Snapshot>(
       const outcome = await execute(sealedSnapshot);
       return { committed: true, outcome };
     },
-    recheckAtExecutionStart(startOptions = {}) {
+    async recheckAtExecutionStart(startOptions = {}) {
       if (gate.isRevoked()) return 'revoked';
-      if (gate.halted()) return 'halted';
+      if (await gate.halted()) return 'halted';
+      if (gate.isRevoked()) return 'revoked';
       if (startOptions.approvalExpiry !== false) {
         if (!consumedApproval) return 'not_approved';
         if (gate.now() >= consumedApproval.expiresAtMs) return 'expired';

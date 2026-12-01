@@ -439,7 +439,7 @@ describe('execution-start re-check', () => {
     for (const [, make] of factories) {
       const { handle } = make(gate);
       const execute = jest.fn(async () => {
-        expect(handle.recheckAtExecutionStart()).toBeNull();
+        expect(await handle.recheckAtExecutionStart()).toBeNull();
         return 'ran';
       });
       expect(await handle.commit(approvalFor(handle), execute)).toEqual({ committed: true, outcome: 'ran' });
@@ -454,7 +454,7 @@ describe('execution-start re-check', () => {
       state.halted = true; // STOP-ALL lands while this request waits in the queue
       // The pipeline start point re-checks the stop facets only; its
       // approval/result deadline regime is the caller's existing one.
-      const refusal = handle.recheckAtExecutionStart({ approvalExpiry: false });
+      const refusal = await handle.recheckAtExecutionStart({ approvalExpiry: false });
       if (refusal) return { started: false, refusal };
       await swap();
       return { started: true, refusal: null };
@@ -469,7 +469,7 @@ describe('execution-start re-check', () => {
     const swap = jest.fn(async () => 'swapped');
     const result = await handle.commit(approvalFor(handle), async () => {
       state.now = DEADLINE; // the queue wait outlasts the approval window
-      const refusal = handle.recheckAtExecutionStart();
+      const refusal = await handle.recheckAtExecutionStart();
       if (refusal) return { started: false, refusal };
       await swap();
       return { started: true, refusal: null };
@@ -484,7 +484,7 @@ describe('execution-start re-check', () => {
     const install = jest.fn(async () => 'installed');
     const result = await handle.commit(approvalFor(handle), async () => {
       state.now = DEADLINE;
-      const refusal = handle.recheckAtExecutionStart();
+      const refusal = await handle.recheckAtExecutionStart();
       if (refusal) return { started: false, refusal };
       await install();
       return { started: true, refusal: null };

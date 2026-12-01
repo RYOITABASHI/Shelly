@@ -184,7 +184,7 @@ internal object StageInstall {
 
     fun install(
         context: Context, path: String, approvedSha256: String, expectedSha256: String?,
-        deadline: Long, approvedGeneration: Double,
+        deadline: Long, approvedGeneration: Double, callId: String? = null,
     ): Map<String, Any> {
         val pm = context.packageManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !pm.canRequestPackageInstalls()) {
@@ -210,7 +210,12 @@ internal object StageInstall {
             }
             require(expectedSha256 == null || sha256 == expectedSha256) { "APK SHA-256 mismatch" }
             checkDeadline(deadline)
-            val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+            val id = synchronized(IngressHaltCoordinator.lock) {
+                if (callId != null) IngressHaltCoordinator.installGate(context, callId, start = false)?.let {
+                    throw StageError(it, "install approval is no longer active")
+                }
+                installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+            }
             sessionId = id
             val cleared = synchronized(commitLock) {
                 val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -251,13 +256,18 @@ internal object StageInstall {
                 val statusCallback = PendingIntent.getBroadcast(context, id, Intent(context, StageInstallReceiver::class.java), flags)
                 callback = statusCallback
                 // Serialize the last revocation check and commit with synchronous invalidation.
-                synchronized(commitLock) {
-                    if (approvedGeneration != generation) {
-                        throw StageError("revoked", "cancelled: pending MCP requests were revoked")
+                synchronized(IngressHaltCoordinator.lock) {
+                    synchronized(commitLock) {
+                        if (approvedGeneration != generation) {
+                            throw StageError("revoked", "cancelled: pending MCP requests were revoked")
+                        }
+                        checkDeadline(deadline)
+                        if (callId != null) IngressHaltCoordinator.installGate(context, callId, start = true)?.let {
+                            throw StageError(it, "install approval is no longer active")
+                        }
+                        session.commit(statusCallback.intentSender)
+                        committed = true
                     }
-                    checkDeadline(deadline)
-                    session.commit(statusCallback.intentSender)
-                    committed = true
                 }
             }
             // An open source descriptor pins the inode, but its contents remain mutable.

@@ -258,7 +258,11 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
     private val handoffsDir = handoffsDir(app)
     private val lockApprovalsDir = lockApprovalsDir(app)
     /** Held across the final re-check → audit → ticket → intent; see the class doc. */
-    private val commitLock = Object()
+    private val commitLock = Any()
+
+    private inline fun <T> commit(block: () -> T): T = synchronized(commitLock) {
+        synchronized(IngressHaltCoordinator.lock, block)
+    }
     private val agentsDir = File(home, ".shelly/agents")
     private val random = SecureRandom()
 
@@ -346,9 +350,10 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         if (finished) {
             revokeForegroundWaits()
         } else {
-            for (w in foregroundWaits.values) McpApprovalForeground.hide(w.overlay)
-            for (w in lockWaits.values) McpLockScreenPrompt.close(app, w.entry)
+            for (w in foregroundWaits.values) closeForeground(w)
+            for (w in lockWaits.values) closeLock(w)
         }
+        if (clearPending) IngressHaltCoordinator.revokeEpoch(app)
         if (clearPending && finished) McpTypedOpConsumer.clearPending(app)
         Log.i(TAG, "stopped clearPending=$clearPending finished=$finished")
     }
@@ -390,7 +395,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
     // ── Scan, claim, sweep ────────────────────────────────────────────────
 
     private fun scanNow() {
-        if (stopped) return
+        if (stopped || !IngressHaltCoordinator.reconcile(app)) return
         val names = try { typedDir.list() } catch (e: Exception) { null } ?: return
         for (name in names.sorted()) {
             if (stopped) return
@@ -399,8 +404,9 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             try {
                 process(name, claimed)
             } catch (e: Throwable) {
-                // Never re-run: the claimed file stays for the sweep, nothing is answered.
+                // The durable claim is settled by reconciliation without replay.
                 Log.w(TAG, "typed request failed type=${e.javaClass.simpleName}")
+                IngressHaltCoordinator.recoverClaim(app, claimed.name)
             }
         }
     }
@@ -420,13 +426,14 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
     }
 
     private fun sweepOrphans() {
+        if (!IngressHaltCoordinator.reconcile(app)) return
         val now = System.currentTimeMillis()
         val claimed = try { claimedDir.listFiles() } catch (e: Exception) { null }
         for (f in claimed ?: emptyArray()) {
             val st = lstatOrNull(f) ?: continue
             if (!McpTypedOpDecision.isOrphan(st.st_mtime * 1000L, now)) continue
             // Still waiting for a decision (the lock-screen prompt may stay up to 5 min).
-            if (waitingClaimedPaths().contains(f.path)) continue
+            if (waitingClaimedPaths().contains(f.path) || IngressHaltCoordinator.hasClaim(f.name)) continue
             audit("mcp_typed_op_dropped", null, null, "orphan")
             runCatching { Os.remove(f.path) }
         }
@@ -482,6 +489,10 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         // Answered already (e.g. a copy of an answered file): never a second writer.
         if (lexists(resultFile(request.callId))) {
             audit("mcp_typed_op_dropped", null, request.principal, "replay")
+            delete(claimed)
+            return
+        }
+        if (!commit { isCurrent() && IngressHaltCoordinator.accept(app, request, claimed) }) {
             delete(claimed)
             return
         }
@@ -551,7 +562,8 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             target = x.target,
             policyPin = McpRunLauncher.actionRule(app, request.principal, x.target, x.bind)?.actionPolicyPin,
         )
-        val result = synchronized(commitLock) {
+        val result = commit {
+            if (!IngressHaltCoordinator.begin(app, request.callId, IngressHaltCoordinator.State.TICKETED, ticket = handle)) return
             McpRunLauncher.launch(app, x.agentId, handle, request.principal, x.requestId, grant) {
                 refusal = recheck(request.principal, x)
                 if (refusal?.code == "tainted") taint = true
@@ -622,7 +634,10 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             feed -> feedAudit(request.principal, "handed_off")
             else -> audit("mcp_typed_op_handed_off", agentId, request.principal, null)
         }
-        val result = if (writeHandoffToken(token, request.callId)) McpHandoffMove.move(claimed.path, dest.path, handoffFs) else null
+        val result = commit {
+            if (!isCurrent() || !IngressHaltCoordinator.begin(app, request.callId, IngressHaltCoordinator.State.HANDOFF)) return
+            if (writeHandoffToken(token, request.callId)) McpHandoffMove.move(claimed.path, dest.path, handoffFs) else null
+        }
         if (result is McpHandoffMove.Result.Moved) {
             // One way: from here on RN alone answers this request.
             Log.i(TAG, "${request.tool} handed to RN (no rule match) route=${result.route}")
@@ -681,7 +696,8 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
      * write; previous feed kept on any failure).
      */
     private fun feedExecute(request: McpTypedOpDecision.Request, claimed: File, x: StreamFeedCore.Outcome.Execute) {
-        val put: Any = synchronized(commitLock) {
+        val put: Any = commit {
+            if (!IngressHaltCoordinator.begin(app, request.callId, IngressHaltCoordinator.State.STARTED)) return
             when {
                 !isCurrent() -> StreamFeedCore.REVOKED
                 !feedSteps.typedOpsOn() -> StreamFeedCore.DISABLED
@@ -737,7 +753,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
      * log or audit line.
      */
     private fun processSubmissionReader(request: McpTypedOpDecision.Request, claimed: File) {
-        val result = synchronized(commitLock) {
+        val result = commit {
             when (val outcome = LauncherSubmissionCore.decideReader(request, readerSteps)) {
                 is LauncherSubmissionCore.ReaderOutcome.Refuse ->
                     // Every reader answer is audited; a refusal whose line could not be written is audit_failed.
@@ -866,12 +882,16 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         if (x.via == ServiceControlDecision.Via.RULE) Log.i(TAG, "always-allow rule ${x.ruleId} matched ${a.op} ${a.target}")
         else Log.i(TAG, "${a.op} ${a.target} auto-approved once (approveAllWithoutAsking)")
         // A Refusal goes through svcRefuse (audited); a String is the final answer (its lines are written).
-        val answer: Any = synchronized(commitLock) {
-            ServiceControlDecision.recheck(request, x, svcSteps, System.currentTimeMillis())
-                ?: when (a) {
-                    is ServiceControlDecision.Args.Service -> runService(request, a)
-                    is ServiceControlDecision.Args.Refire -> runRefire(request, a)
+        val answer = synchronized(commitLock) {
+            val refusal = synchronized(IngressHaltCoordinator.lock) {
+                ServiceControlDecision.recheck(request, x, svcSteps, System.currentTimeMillis()).also {
+                    if (it == null && !IngressHaltCoordinator.begin(app, request.callId, IngressHaltCoordinator.State.STARTED)) return
                 }
+            }
+            refusal ?: when (a) {
+                is ServiceControlDecision.Args.Service -> runService(request, a)
+                is ServiceControlDecision.Args.Refire -> runRefire(request, a)
+            }
         }
         when (answer) {
             is ServiceControlDecision.Refusal -> svcRefuse(request, claimed, answer, a)
@@ -953,9 +973,8 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             is McpInstallOpDecision.Outcome.Foreground -> startForeground(request, name, claimed, outcome.waitUntilMs)
             is McpInstallOpDecision.Outcome.LockScreen -> startLockScreen(request, name, claimed, outcome.waitUntilMs)
             // Not returned by decide().
-            McpInstallOpDecision.Outcome.Wait -> delete(claimed)
-            // Fail closed and silent: the client times out; nothing ran.
-            null -> delete(claimed)
+            McpInstallOpDecision.Outcome.Wait -> IngressHaltCoordinator.recoverClaim(app, claimed.name)
+            null -> IngressHaltCoordinator.recoverClaim(app, claimed.name)
         }
     }
 
@@ -978,6 +997,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         val claimed: File,
         val waitUntilMs: Long,
         val overlay: McpApprovalForeground.Handle,
+        val lease: String,
         var rnLiveSinceMs: Long? = null,
     )
 
@@ -990,25 +1010,43 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
      * are not held up) until afterForeground() hands off or answers.
      */
     private fun startForeground(request: McpTypedOpDecision.Request, name: String, claimed: File, waitUntilMs: Long) {
+        if (!IngressHaltCoordinator.acquire(app, request.callId, request.receivedAtMs + McpInstallOpDecision.PRE_APPROVAL_MS)) {
+            IngressHaltCoordinator.refusePresentation(app, request.callId)
+            return
+        }
+        val lease = IngressHaltCoordinator.leaseFor(request.callId) ?: return
         val overlay = try {
-            McpApprovalForeground.show(app, waitUntilMs)
+            McpApprovalForeground.show(
+                app, waitUntilMs,
+                canPresent = { IngressHaltCoordinator.owns(request.callId) },
+                onFailureTeardown = { IngressHaltCoordinator.teardown(request.callId, lease = lease) },
+            )
         } catch (e: Exception) {
             Log.w(TAG, "${request.tool} foreground failed type=${e.javaClass.simpleName}")
             null
         }
         if (overlay == null) {
+            IngressHaltCoordinator.closing(request.callId)
             installAnswer(request, claimed, McpInstallOpDecision.notAttended(request.tool, McpInstallOpDecision.FG_START_FAILED))
             return
         }
         installAudit(request, "foregrounded")
         Log.i(TAG, "${request.tool} needs the tap: Shelly brought to the front, waiting for RN")
-        val w = ForegroundWait(request, name, claimed, waitUntilMs, overlay)
+        val w = ForegroundWait(request, name, claimed, waitUntilMs, overlay, lease)
         foregroundWaits[request.callId] = w
+        IngressHaltCoordinator.onClose(request.callId) {
+            foregroundWaits.remove(request.callId, w)
+            closeForeground(w)
+        }
         pollForeground(w)
     }
 
+    private fun closeForeground(w: ForegroundWait) {
+        McpApprovalForeground.hide(w.overlay) { IngressHaltCoordinator.teardown(w.request.callId, lease = w.lease) }
+    }
+
     private fun pollForeground(w: ForegroundWait) {
-        if (stopped) return
+        if (stopped || !IngressHaltCoordinator.owns(w.request.callId)) return
         val now = System.currentTimeMillis()
         if (w.rnLiveSinceMs == null && steps.rnLive()) w.rnLiveSinceMs = now
         val outcome = try {
@@ -1024,12 +1062,18 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             return
         }
         if (foregroundWaits.remove(w.request.callId) == null) return
-        McpApprovalForeground.hide(w.overlay)
-        when (outcome) {
-            is McpInstallOpDecision.Outcome.Answer -> installAnswer(w.request, w.claimed, outcome)
-            McpInstallOpDecision.Outcome.Handoff -> handOff(w.request, w.name, w.claimed, null, install = true)
-            // Fail closed and silent (as processInstallOp): the client times out; nothing ran.
-            else -> delete(w.claimed)
+        try {
+            if (outcome != McpInstallOpDecision.Outcome.Handoff) IngressHaltCoordinator.closing(w.request.callId)
+            when (outcome) {
+                is McpInstallOpDecision.Outcome.Answer -> installAnswer(w.request, w.claimed, outcome)
+                McpInstallOpDecision.Outcome.Handoff -> handOff(w.request, w.name, w.claimed, null, install = true)
+                else -> IngressHaltCoordinator.recoverClaim(app, w.claimed.name)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "approval finalization failed type=${e.javaClass.simpleName}")
+            IngressHaltCoordinator.recoverClaim(app, w.claimed.name)
+        } finally {
+            closeForeground(w)
         }
     }
 
@@ -1037,7 +1081,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
     private fun revokeForegroundWaits() {
         for (callId in foregroundWaits.keys.toList()) {
             val w = foregroundWaits.remove(callId) ?: continue
-            McpApprovalForeground.hide(w.overlay)
+            closeForeground(w)
             runCatching {
                 installAudit(w.request, "revoked")
                 svcAnswer(w.request, w.claimed, McpInstallOpDecision.revokedResult())
@@ -1045,7 +1089,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         }
         for (callId in lockWaits.keys.toList()) {
             val w = lockWaits.remove(callId) ?: continue
-            McpLockScreenPrompt.close(app, w.entry)
+            closeLock(w)
             runCatching {
                 installAudit(w.request, "revoked")
                 svcAnswer(w.request, w.claimed, McpInstallOpDecision.revokedResult())
@@ -1061,6 +1105,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         val claimed: File,
         val waitUntilMs: Long,
         val entry: McpLockScreenPrompt.Entry,
+        val lease: String,
     )
 
     private val lockWaits = java.util.concurrent.ConcurrentHashMap<String, LockWait>()
@@ -1073,6 +1118,11 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
      * `denied`, or gives up at the wait's end.
      */
     private fun startLockScreen(request: McpTypedOpDecision.Request, name: String, claimed: File, waitUntilMs: Long) {
+        if (!IngressHaltCoordinator.acquire(app, request.callId, request.receivedAtMs + McpInstallOpDecision.PRE_APPROVAL_MS)) {
+            IngressHaltCoordinator.refusePresentation(app, request.callId)
+            return
+        }
+        val lease = IngressHaltCoordinator.leaseFor(request.callId) ?: return
         val entry = try {
             McpLockScreenPrompt.open(app, request, waitUntilMs)
         } catch (e: Exception) {
@@ -1080,18 +1130,27 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             null
         }
         if (entry == null) {
+            IngressHaltCoordinator.teardown(request.callId, lease = lease)
             installAnswer(request, claimed, McpInstallOpDecision.notAttended(request.tool, McpInstallOpDecision.FG_START_FAILED))
             return
         }
         installAudit(request, "lock_screen_shown")
         Log.i(TAG, "${request.tool} needs the tap: lock-screen prompt shown")
-        val w = LockWait(request, name, claimed, waitUntilMs, entry)
+        val w = LockWait(request, name, claimed, waitUntilMs, entry, lease)
         lockWaits[request.callId] = w
+        IngressHaltCoordinator.onClose(request.callId) {
+            lockWaits.remove(request.callId, w)
+            closeLock(w)
+        }
         pollLock(w)
     }
 
+    private fun closeLock(w: LockWait) {
+        McpLockScreenPrompt.close(app, w.entry) { IngressHaltCoordinator.teardown(w.request.callId, lease = w.lease) }
+    }
+
     private fun pollLock(w: LockWait) {
-        if (stopped) return
+        if (stopped || !IngressHaltCoordinator.owns(w.request.callId)) return
         val now = System.currentTimeMillis()
         val outcome = try {
             McpInstallOpDecision.afterLockScreen(w.request, installSteps, now, w.waitUntilMs, w.entry.machine.state(now))
@@ -1105,25 +1164,37 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             return // stopping: stop() answers what is left
         }
         if (lockWaits.remove(w.request.callId) == null) return
-        McpLockScreenPrompt.close(app, w.entry)
-        when (outcome) {
-            McpInstallOpDecision.Outcome.Handoff -> {
-                installAudit(w.request, "lock_screen_approved")
-                val expiresAt = w.request.receivedAtMs + McpInstallOpDecision.PRE_APPROVAL_MS
-                if (writeLockApproval(w.request, expiresAt)) {
-                    handOff(w.request, w.name, w.claimed, null, install = true)
-                } else {
-                    // Without the token RN would ask again; nobody is there to tap: say so.
-                    installAudit(w.request, "handoff_failed")
-                    svcAnswer(w.request, w.claimed, McpInstallOpDecision.errorResult(
-                        McpInstallOpDecision.Refusal("handoff_failed", McpInstallOpDecision.HANDOFF_FAILED_MESSAGE)))
+        try {
+            IngressHaltCoordinator.closing(w.request.callId)
+            when (outcome) {
+                McpInstallOpDecision.Outcome.Handoff -> {
+                    installAudit(w.request, "lock_screen_approved")
+                    val expiresAt = w.request.receivedAtMs + McpInstallOpDecision.PRE_APPROVAL_MS
+                    val moved = commit {
+                        if (IngressHaltCoordinator.halted(app) || !IngressHaltCoordinator.hasClaim(w.claimed.name)) false
+                        else if (writeLockApproval(w.request, expiresAt)) {
+                            handOff(w.request, w.name, w.claimed, null, install = true)
+                            true
+                        } else false
+                    }
+                    if (!moved && !IngressHaltCoordinator.halted(app)) {
+                        // Without the token RN would ask again; nobody is there to tap: say so.
+                        installAudit(w.request, "handoff_failed")
+                        svcAnswer(w.request, w.claimed, McpInstallOpDecision.errorResult(
+                            McpInstallOpDecision.Refusal("handoff_failed", McpInstallOpDecision.HANDOFF_FAILED_MESSAGE)))
+                    }
                 }
+                is McpInstallOpDecision.Outcome.Answer -> {
+                    if (outcome.auditCode == "denied") installAudit(w.request, "lock_screen_denied")
+                    installAnswer(w.request, w.claimed, outcome)
+                }
+                else -> IngressHaltCoordinator.recoverClaim(app, w.claimed.name)
             }
-            is McpInstallOpDecision.Outcome.Answer -> {
-                if (outcome.auditCode == "denied") installAudit(w.request, "lock_screen_denied")
-                installAnswer(w.request, w.claimed, outcome)
-            }
-            else -> delete(w.claimed)
+        } catch (e: Exception) {
+            Log.w(TAG, "approval finalization failed type=${e.javaClass.simpleName}")
+            IngressHaltCoordinator.recoverClaim(app, w.claimed.name)
+        } finally {
+            closeLock(w)
         }
     }
 
@@ -1254,32 +1325,8 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
 
     private fun resultFile(callId: String): File = File(resultsDir, "$callId.json")
 
-    /**
-     * Creates `results/<callId>.json` in place with O_CREAT | O_EXCL: it is
-     * written only if no result exists, and never replaces one (an atomic
-     * no-replace; the script retries a half-written read until its deadline).
-     * Best effort: a failure leaves the client to its 100 s timeout.
-     */
     private fun writeResult(callId: String, json: String) {
-        val final = resultFile(callId)
-        try {
-            if (!resultsDir.isDirectory) resultsDir.mkdirs()
-            val fd = Os.open(
-                final.path,
-                OsConstants.O_WRONLY or OsConstants.O_CREAT or OsConstants.O_EXCL or OsConstants.O_NOFOLLOW or OsConstants.O_CLOEXEC,
-                384, /* 0600 */
-            )
-            try {
-                FileOutputStream(fd).use { it.write(json.toByteArray(Charsets.UTF_8)) }
-            } finally {
-                runCatching { Os.close(fd) } // the stream does not own the fd
-            }
-            McpFdProbe.log(TAG, "result")
-        } catch (e: Exception) {
-            val errno = (e as? android.system.ErrnoException)?.errno
-            if (errno == OsConstants.EEXIST) Log.w(TAG, "result already present; not overwritten")
-            else Log.w(TAG, "result not written type=${e.javaClass.simpleName}")
-        }
+        IngressHaltCoordinator.complete(app, callId, json)
     }
 
     /** handoffs/<callId> = the HMAC token, created fresh (0600, no symlink follow). */

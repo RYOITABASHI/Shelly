@@ -146,7 +146,7 @@ it('returns a native digest mismatch without polling a session', async () => {
   const expectedSha256 = 'a'.repeat(64);
   stage.mockResolvedValue({ error: 'APK SHA-256 mismatch' });
   expect(await approve({ path, expectedSha256 })).toEqual({ ok: false, error: 'APK SHA-256 mismatch' });
-  expect(stage).toHaveBeenCalledWith(path, approvedSha256, expectedSha256, expect.any(Number), 0);
+  expect(stage).toHaveBeenCalledWith(path, approvedSha256, expectedSha256, expect.any(Number), 0, expect.any(String));
   expect(result).not.toHaveBeenCalled();
 });
 
@@ -446,4 +446,34 @@ describe('native installer read-back fence', () => {
     expect(source).toMatch(/fun lastResultFenceMayExist[\s\S]*?pinDirectory\(queueDir\)[\s\S]*?return dir\.use \{\s*val exists = poisonMarkerExists\(it\)\s*it\.verify\(\)\s*exists\s*\}/);
   });
 
+});
+
+it('observes a native halt between the tap and commit even with the RN halt flag clear', async () => {
+  const gate = jest.spyOn(TerminalEmulator, 'ingressInstallGate').mockResolvedValue('stop_all_active');
+  const callId = 'halt-before-install';
+  const pending = callTool('stage_install', { path }, { callId });
+  try {
+    await waitFor(() => current() !== null);
+    expect(h.halted).toBe(false);
+    useMcpApprovalStore.getState().respond(current()!.id, 'once');
+    expect(await pending).toMatchObject({ ok: false, code: 'halted' });
+    expect(gate).toHaveBeenCalledWith(callId);
+    expect(stage).not.toHaveBeenCalled();
+  } finally {
+    gate.mockRestore();
+  }
+});
+
+it('keeps a reconciled interrupted result when an old handoff is delivered again', async () => {
+  const callId = 'restart-after-handoff';
+  const gate = jest.spyOn(TerminalEmulator, 'ingressHandoffLive').mockResolvedValue(false);
+  const interrupted = { ok: false, code: 'interrupted', error: 'request interrupted' };
+  h.files.set(`${RESULTS}/${callId}.json`, JSON.stringify(interrupted));
+  try {
+    expect(await callTool('stage_install', { path }, { callId })).toEqual(interrupted);
+    expect(current()).toBeNull();
+    expect(stage).not.toHaveBeenCalled();
+  } finally {
+    gate.mockRestore();
+  }
 });

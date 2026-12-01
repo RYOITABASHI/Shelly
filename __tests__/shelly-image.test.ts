@@ -1134,8 +1134,15 @@ describe('image runs count against the Codex CLI slot', () => {
   });
 
   it('STOP-ALL finds `shelly image` by its command line too', () => {
-    const manager = fs.readFileSync(path.join(root, 'lib/agent-manager.ts'), 'utf8');
-    expect(manager).toContain(`'  case "$(cmdline_of "$1")" in *shelly-plan-executor*|*shelly-image.js*) return 0;; esac',`);
+    // Native since stage 2a′: the halt coordinator's termination set includes
+    // image-* lock stems, and the kill verifies the image script's cmdline.
+    const ktDir = path.join(root, 'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator');
+    const policy = fs.readFileSync(path.join(ktDir, 'ContinuousStopPolicy.kt'), 'utf8');
+    const loop = fs.readFileSync(path.join(ktDir, 'ContinuousLoop.kt'), 'utf8');
+    const coordinator = fs.readFileSync(path.join(ktDir, 'IngressHaltCoordinator.kt'), 'utf8');
+    expect(policy).toContain('cmdline.contains("shelly-image.js")');
+    expect(loop).toContain('ContinuousStopPolicy.isImageRunLock(agentId) && ContinuousStopPolicy.isImageRunCmdline(cmdline(pid))');
+    expect(coordinator).toContain('ContinuousStopPolicy.isImageRunLock(it)');
   });
 });
 

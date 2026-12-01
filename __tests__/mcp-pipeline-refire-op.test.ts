@@ -139,7 +139,7 @@ describe('after the tap', () => {
   it('asks native, returns the request id, and audits the acceptance', async () => {
     mockRequestPipelineRefire.mockResolvedValueOnce(accepted());
     expect(await approve()).toEqual({ ok: true, data: { pipelineId: 'devja', code: 'accepted', requestId: REQUEST_ID } });
-    expect(mockRequestPipelineRefire).toHaveBeenCalledWith('devja', TEST_PRINCIPAL);
+    expect(mockRequestPipelineRefire).toHaveBeenCalledWith('devja', TEST_PRINCIPAL, expect.any(String));
     expect(audits()).toEqual([['approval_requested', 'devja', null], ['accepted', 'devja', REQUEST_ID]]);
   });
 
@@ -255,7 +255,7 @@ describe('native source contract', () => {
     // The module and the headless typed-op drain both run McpPipelineRefire.request.
     const module = read('TerminalEmulatorModule.kt');
     const fn = module.slice(module.indexOf('AsyncFunction("requestPipelineRefire") Coroutine'));
-    expect(fn.slice(0, fn.indexOf('\n        }\n'))).toContain('McpPipelineRefire.request(requireReactContext(), pipelineId, principal)');
+    expect(fn.slice(0, fn.indexOf('\n        }\n'))).toContain('McpPipelineRefire.request(context, pipelineId, principal)');
     const shared = read('McpPipelineRefire.kt');
     const body = shared.slice(shared.indexOf('fun request('));
     const halted = body.indexOf('StopAllSwitches.halted(context)');

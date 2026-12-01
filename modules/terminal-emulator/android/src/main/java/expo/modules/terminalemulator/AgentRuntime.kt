@@ -756,7 +756,8 @@ object AgentRuntime {
         refireOf: String? = null,
         /** S5 recovery: the launch id a re-fire was given when it was decided
          *  (the feedback line's refireRunId); null = a new id. */
-        recoveryLaunchId: String? = null
+        recoveryLaunchId: String? = null,
+        mcpHaltGeneration: Long? = null,
     ): AgentRunResult {
         // MONITOR widget hook (push-only updates; never throws). Counted per
         // call, paired with runEnded in the finally below.
@@ -776,7 +777,7 @@ object AgentRuntime {
                     onExecutionStart?.invoke()
                 }
             }
-            val result = runAgentInner(context, agentId, tainted, unattended, notificationText, notificationPackage, origin, ingressRunReason, mcpActionsPreapproved, startHook, scheduledAtMs, refireOf, recoveryLaunchId)
+            val result = runAgentInner(context, agentId, tainted, unattended, notificationText, notificationPackage, origin, ingressRunReason, mcpActionsPreapproved, startHook, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration)
             if (!launched && onRefusedBeforeLaunch != null) {
                 val previousRunActive = result.stderr == PREVIOUS_RUN_ACTIVE_MESSAGE
                 runCatching { onRefusedBeforeLaunch(previousRunActive, result.stderr) }
@@ -858,7 +859,8 @@ object AgentRuntime {
         onExecutionStart: (() -> Unit)?,
         scheduledAtMs: Long?,
         refireOf: String?,
-        recoveryLaunchId: String?
+        recoveryLaunchId: String?,
+        mcpHaltGeneration: Long?,
     ): AgentRunResult {
         val runOrigin = normalizeRunOrigin(origin)
         val appContext = context.applicationContext
@@ -975,7 +977,7 @@ object AgentRuntime {
         }
 
         if (shouldRunPlanExecutor(homeDir, agentId)) {
-            return runPlanAgent(appContext, homeDir, libDir, bashPath, agentId, tainted, unattended, notificationText, notificationPackage, runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId)
+            return runPlanAgent(appContext, homeDir, libDir, bashPath, agentId, tainted, unattended, notificationText, notificationPackage, runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration)
         }
 
         val scriptPath = File(homeDir, ".shelly/agents/run-agent-$agentId.sh").absolutePath
@@ -1094,14 +1096,7 @@ object AgentRuntime {
         fireExecutionStart(agentId, onExecutionStart)
         val runStartedAtMs = System.currentTimeMillis()
         val result = try {
-            ShellyJNI.execSubprocess(
-                "/system/bin/linker64",
-                bashPath,
-                libPath,
-                homeDir.absolutePath,
-                command,
-                DEFAULT_TIMEOUT_MS
-            )
+            execAgent(appContext, mcpHaltGeneration, bashPath, libPath, homeDir.absolutePath, command)
         } finally {
             actionApprovalNotifierStop.set(true)
             runCatching { actionApprovalNotifier.join(1000) }
@@ -1160,6 +1155,25 @@ object AgentRuntime {
         return AgentRunResult(agentId, exitCode, stdout, stderr)
     }
 
+    private fun execAgent(
+        context: Context, mcpHaltGeneration: Long?, bash: String, libs: String, home: String, command: String,
+    ): Array<String> {
+        if (mcpHaltGeneration == null) {
+            return ShellyJNI.execSubprocess("/system/bin/linker64", bash, libs, home, command, DEFAULT_TIMEOUT_MS)
+        }
+        return try {
+            ShellyJNI.execSubprocessGated(
+                "/system/bin/linker64", bash, libs, home, command, DEFAULT_TIMEOUT_MS, IngressHaltCoordinator.lock,
+            ) {
+                if (IngressHaltCoordinator.halted(context) || IngressHaltCoordinator.generation() != mcpHaltGeneration) {
+                    throw IngressHaltCoordinator.StartRefused(IngressHaltCoordinator.STOP_ALL)
+                }
+            }
+        } catch (refused: IngressHaltCoordinator.StartRefused) {
+            arrayOf("129", "", "all agents are stopped (STOP-ALL is on)")
+        }
+    }
+
     private fun runPlanAgent(
         context: Context,
         homeDir: File,
@@ -1176,7 +1190,8 @@ object AgentRuntime {
         onExecutionStart: (() -> Unit)? = null,
         scheduledAtMs: Long? = null,
         refireOf: String? = null,
-        recoveryLaunchId: String? = null
+        recoveryLaunchId: String? = null,
+        mcpHaltGeneration: Long? = null
     ): AgentRunResult {
         val libPath = libDir.absolutePath
         val planPath = File(homeDir, ".shelly/agents/plans/plan-agent-$agentId.json").absolutePath
@@ -1431,14 +1446,7 @@ object AgentRuntime {
         fireExecutionStart(agentId, onExecutionStart)
         val runStartedAtMs = System.currentTimeMillis()
         val result = try {
-            ShellyJNI.execSubprocess(
-                "/system/bin/linker64",
-                bashPath,
-                libPath,
-                homeDir.absolutePath,
-                command,
-                DEFAULT_TIMEOUT_MS
-            )
+            execAgent(context, mcpHaltGeneration, bashPath, libPath, homeDir.absolutePath, command)
         } finally {
             actionApprovalNotifierStop.set(true)
             runCatching { actionApprovalNotifier.join(1000) }

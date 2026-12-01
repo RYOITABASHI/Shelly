@@ -1037,13 +1037,77 @@ object McpRunTickets {
     // none older than INBOX_MAX_AGE_MS).
 
     const val SUBMISSION_VERSION = 1
+    @Synchronized
+    internal fun closeUnstartedTicket(context: Context, handle: String, halted: Boolean): Boolean {
+        if (!isValidHandle(handle)) return false
+        val dir = runsDir(context)
+        if (!lexists(dir)) return true
+        val ticket = readTicketFile(dir, handle, failOnStatError = true) ?: return true
+        if (ticket.state != STATE_ACCEPTED) return true
+        val next = withFinished(ticket, if (halted) STATE_SKIPPED else STATE_LOST,
+            if (halted) REASON_HALTED else REASON_CRASHED, null, null, null, System.currentTimeMillis()) ?: return false
+        writeTicket(dir, next)
+        return true
+    }
+
+    @Synchronized
+    internal fun haltAccepted(context: Context): Boolean {
+        val dir = runsDir(context)
+        if (!lexists(dir)) return true
+        var ok = true
+        for (file in dir.listFiles() ?: return false) {
+            val handle = file.name.removeSuffix(".json")
+            if (file.extension != "json" || !isValidHandle(handle)) continue
+            try {
+                val ticket = readTicketFile(dir, handle, failOnStatError = true) ?: continue
+                if (ticket.state != STATE_ACCEPTED) continue
+                val next = withFinished(ticket, STATE_SKIPPED, REASON_HALTED, null, null, null, System.currentTimeMillis())
+                if (next == null) ok = false else writeTicket(dir, next)
+            } catch (e: Exception) {
+                ok = false
+            }
+        }
+        return ok
+    }
+
+    @Synchronized
+    internal fun closeUnstartedSubmissions(context: Context, code: String): Boolean {
+        val dir = runsDir(context)
+        if (!lexists(dir)) return true
+        var ok = true
+        for (file in dir.listFiles() ?: return false) {
+            val id = file.name.removeSuffix(".json")
+            if (file.extension != "json" || !isSubmissionId(id)) continue
+            val cur = readSubmissionFile(dir, id)
+            if (cur == null) {
+                ok = false
+                continue
+            }
+            if (cur.state != SUB_PENDING && cur.state != SUB_APPROVED) continue
+            val next = cur.copy(state = code, decidedAt = System.currentTimeMillis(), approvedVia = null, ruleId = null)
+            if (!isValidSubmission(next) ||
+                !IngressAuditWriter.appendLauncherLine(context, LauncherSubmissionCore.recordLine("launcher_submit_denied", code, next))
+            ) {
+                ok = false
+                continue
+            }
+            try {
+                ClosePawRunResults.writePrivateAtomic(submissionFile(dir, next.id), encodeSubmission(next))
+                submissionTextFile(context, next.id).delete()
+            } catch (e: Exception) {
+                ok = false
+            }
+        }
+        return ok
+    }
+
     const val SUB_PENDING = "pending_approval"
     const val SUB_APPROVED = "approved"
     const val SUB_DENIED_BY_USER = "denied_by_user"
     const val SUB_EXPIRED = "expired"
     /** Phase 2 (D2): an approved submission Hayato's reader marked as taken. Terminal. */
     const val SUB_CONSUMED = "consumed"
-    val SUBMISSION_STATES: Set<String> = setOf(SUB_PENDING, SUB_APPROVED, SUB_DENIED_BY_USER, SUB_EXPIRED, SUB_CONSUMED)
+    val SUBMISSION_STATES: Set<String> = setOf(SUB_PENDING, SUB_APPROVED, SUB_DENIED_BY_USER, SUB_EXPIRED, SUB_CONSUMED, IngressHaltCoordinator.STOP_ALL, "cancelled")
     /** How an approved submission was approved. */
     val APPROVED_VIA: Set<String> = setOf("rule", "approve_all", "user")
 

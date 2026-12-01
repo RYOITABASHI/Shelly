@@ -851,20 +851,20 @@ describe('one run per occurrence (Codex review round 1)', () => {
     expect(call).toContain('AgentAlarmScheduler.markOccurrenceStarted(applicationContext, agentId, occ)');
     expect(worker.slice(0, worker.indexOf('runResult = AgentRuntime.runAgent('))).not.toContain('AgentAlarmScheduler.markOccurrenceStarted(');
     const rt = fsx.readFileSync(pathx.join(KTDIR, 'AgentRuntime.kt'), 'utf8');
-    expect(rt).toContain('runAgentInner(context, agentId, tainted, unattended, notificationText, notificationPackage, origin, ingressRunReason, mcpActionsPreapproved, startHook, scheduledAtMs, refireOf, recoveryLaunchId)');
+    expect(rt).toContain('runAgentInner(context, agentId, tainted, unattended, notificationText, notificationPackage, origin, ingressRunReason, mcpActionsPreapproved, startHook, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration)');
     // The start hook marks `launched` before calling the caller's hook.
     expect(rt).toMatch(/val startHook: \(\(\) -> Unit\)\? = if \(onExecutionStart == null && onRefusedBeforeLaunch == null\) null else \{\s*\{\s*launched = true\s*onExecutionStart\?\.invoke\(\)/);
     // Fired by each executor path immediately before its execSubprocess
     // launch: after the final enabled check, extraction, stale-lock cleanup
     // and (PlanSpec) the local-LLM preflight.
-    expect(rt).toContain('return runPlanAgent(appContext, homeDir, libDir, bashPath, agentId, tainted, unattended, notificationText, notificationPackage, runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId)');
+    expect(rt).toContain('return runPlanAgent(appContext, homeDir, libDir, bashPath, agentId, tainted, unattended, notificationText, notificationPackage, runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration)');
     // The helper must exist exactly once (Codex round 6 caught it deleted).
     expect(rt.match(/private fun fireExecutionStart\(agentId: String, onExecutionStart: \(\(\) -> Unit\)\?\)/g)).toHaveLength(1);
     const fires = [...rt.matchAll(/fireExecutionStart\(agentId, onExecutionStart\)/g)].map((m) => m.index!);
     expect(fires).toHaveLength(2);
     for (const at of fires) {
       const after = rt.slice(at, at + 260);
-      expect(after).toMatch(/fireExecutionStart\(agentId, onExecutionStart\)\n\s*val runStartedAtMs = System\.currentTimeMillis\(\)\n\s*val result = try \{\n\s*ShellyJNI\.execSubprocess\(/);
+      expect(after).toMatch(/fireExecutionStart\(agentId, onExecutionStart\)\n\s*val runStartedAtMs = System\.currentTimeMillis\(\)\n\s*val result = try \{\n\s*execAgent\((appContext|context), mcpHaltGeneration,/);
       expect(rt.slice(at - 700, at)).toContain('agent disabled immediately before launch');
     }
     const inner = rt.slice(rt.indexOf('private fun runAgentInner('), rt.indexOf('private fun runPlanAgent('));

@@ -1407,8 +1407,8 @@ describe('execCommand and the Expo queue', () => {
   const body = module.slice(module.indexOf('AsyncFunction("execCommand")'), module.indexOf('AsyncFunction("readDir")'));
 
   it('is a coroutine, and the blocking call leaves the queue', () => {
-    expect(body).toMatch(/^AsyncFunction\("execCommand"\) Coroutine \{ command: String, timeoutMs: Int\?, lane: String\? ->/);
-    expect(body).toMatch(/ExecLanes\.named\(lane\)\.withPermit \{\n\s+withContext\(Dispatchers\.IO\) \{\n\s+ShellyJNI\.execSubprocess\(/);
+    expect(body).toMatch(/^AsyncFunction\("execCommand"\) Coroutine \{ command: String, timeoutMs: Int\?, lane: String\?, ingressCallId: String\? ->/);
+    expect(body).toMatch(/ExecLanes\.named\(lane\)\.withPermit \{\n\s+withContext\(Dispatchers\.IO\) \{\n\s+if \(ingressCallId == null\) \{\n\s+ShellyJNI\.execSubprocess\(/);
   });
 
   it('a timeout never picks the lane: only the name does', () => {

@@ -285,12 +285,16 @@ export async function addMcpAlwaysAllowRule(
   bind: string | null,
   label: string,
   actionPolicyPin: string | null = null,
+  callId?: string,
 ): Promise<AlwaysAllowAddResult> {
   if (!TerminalEmulator.mcpAlwaysAllowAdd) return { ok: false, code: 'unavailable' };
   if (!MCP_PRINCIPAL_RE.test(principal) || !isValidAlwaysAllowTarget(op, target)) return { ok: false, code: 'invalid' };
   if (bind !== null && !BIND_RE.test(bind)) return { ok: false, code: 'invalid' };
   try {
-    const res = JSON.parse(await TerminalEmulator.mcpAlwaysAllowAdd(principal, op, target, bind, label, actionPolicyPin));
+    const add = TerminalEmulator.mcpAlwaysAllowAdd;
+    const res = JSON.parse(await (callId
+      ? add(principal, op, target, bind, label, actionPolicyPin, callId)
+      : add(principal, op, target, bind, label, actionPolicyPin)));
     const codes = ['added', 'replaced', 'invalid', 'full', 'failed'];
     const code = codes.includes(res?.code) ? res.code : 'failed';
     const ok = res?.ok === true && (code === 'added' || code === 'replaced') && typeof res.id === 'string';

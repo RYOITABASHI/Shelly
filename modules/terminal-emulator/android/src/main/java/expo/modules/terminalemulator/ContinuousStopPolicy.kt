@@ -143,6 +143,16 @@ object ContinuousStopPolicy {
     fun isOwnExecutorCmdline(cmdline: String, agentId: String): Boolean =
         cmdline.contains("shelly-plan-executor") && cmdline.contains("plan-agent-$agentId.json")
 
+    /** `shelly image` runs hold `locks/image-<pid>.pid` (the stem is not an
+     *  agent id); STOP-ALL's termination set includes them (parity with the
+     *  retired RN shell sweep). */
+    fun isImageRunLock(stem: String): Boolean =
+        stem.startsWith("image-") && stem.removePrefix("image-").let { it.isNotEmpty() && it.all { c -> c.isDigit() } }
+
+    /** The command line of a `shelly image` run names the image script (the
+     *  shelly helper runs it as a child). */
+    fun isImageRunCmdline(cmdline: String): Boolean = cmdline.contains("shelly-image.js")
+
     /** Whether an ongoing loop notification for [agentId] is still valid on
      *  service (re)creation: the agent is still continuous and enabled on disk. */
     fun keepRunningNotification(agentId: String?, stillContinuous: Boolean, enabledOnDisk: Boolean): Boolean =

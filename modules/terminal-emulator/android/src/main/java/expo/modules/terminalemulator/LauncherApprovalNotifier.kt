@@ -46,12 +46,15 @@ object LauncherApprovalNotifier {
             executor.execute {
                 val deadline = LauncherSubmissionCore.expiresAt(submission)
                 val remaining = deadline - System.currentTimeMillis()
-                if (remaining <= 0L) return@execute
+                if (remaining <= 0L || !IngressHaltCoordinator.owns(submission.id)) return@execute
                 val pending = McpRunTickets.pendingSubmissionIds(app)
                 if (pending != null && submission.id !in pending) return@execute
                 runCatching {
                     if (!AgentAddHandoff.isForeground()) post(app, remaining)
                 }.onFailure { Log.w(TAG, "review notification failed type=${it.javaClass.simpleName}") }
+                IngressHaltCoordinator.onClose(submission.id) {
+                    executor.execute { finishPresentation(app, submission.id) }
+                }
                 runCatching {
                     if (pending != null) present(app, submission.id, deadline)
                 }.onFailure { Log.w(TAG, "review handoff failed type=${it.javaClass.simpleName}") }
@@ -62,25 +65,33 @@ object LauncherApprovalNotifier {
     }
 
     private fun present(app: Context, id: String, deadline: Long) {
-        if (System.currentTimeMillis() >= deadline) return
+        if (!IngressHaltCoordinator.owns(id) || AgentAddHandoff.isForeground()) return
+        val lease = IngressHaltCoordinator.leaseFor(id) ?: return
         val close: () -> Unit = when (McpApprovalForeground.blocker(app)) {
             null -> {
-                val overlay = McpApprovalForeground.show(app, deadline) ?: return
-                ({ McpApprovalForeground.hide(overlay) })
+                val overlay = McpApprovalForeground.show(app, deadline, canPresent = { IngressHaltCoordinator.owns(id) }) ?: return
+                ({ McpApprovalForeground.hide(overlay) { IngressHaltCoordinator.teardown(id, lease = lease) } })
             }
             McpInstallOpDecision.FG_LOCKED -> {
                 if (McpLockScreenPrompt.blocker(app) != null) return
                 val prompt = McpLockScreenPrompt.openLauncher(app, id, deadline) ?: return
-                ({ McpLockScreenPrompt.close(app, prompt) })
+                ({ McpLockScreenPrompt.close(app, prompt) { IngressHaltCoordinator.teardown(id, lease = lease) } })
             }
             else -> return
         }
         handoffs[id] = close
         executor.schedule(
-            Runnable { handoffs.remove(id)?.invoke() },
+            Runnable { finishPresentation(app, id) },
             (deadline - System.currentTimeMillis()).coerceAtLeast(0L),
             TimeUnit.MILLISECONDS,
         )
+    }
+
+    private fun finishPresentation(app: Context, id: String) {
+        val owner = IngressHaltCoordinator.launcherOwner()
+        if (owner == null || owner == id) cancel(app)
+        val close = handoffs.remove(id)
+        if (close == null) IngressHaltCoordinator.teardown(id) else close()
     }
 
     /** After a decision or expiry, close completed handoffs and refresh the fallback notification. */
@@ -92,7 +103,9 @@ object LauncherApprovalNotifier {
                     val pending = McpRunTickets.pendingSubmissionIds(app)
                     if (pending.isNullOrEmpty()) cancel(app)
                     if (pending != null) {
-                        for (id in handoffs.keys - pending) handoffs.remove(id)?.invoke()
+                        val reserved = IngressHaltCoordinator.launcherOwner()
+                        if (reserved != null && reserved !in pending) finishPresentation(app, reserved)
+                        for (id in handoffs.keys - pending) finishPresentation(app, id)
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "review notification refresh failed type=${e.javaClass.simpleName}")

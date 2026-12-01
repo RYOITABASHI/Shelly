@@ -125,6 +125,14 @@ function matchRule(principal: string, op: string, target: string, bind: string |
 export const nativeMock = {
   __esModule: true,
   default: {
+    ingressHandoffLive: async () => true,
+    attachIngressPresentation: async () => "lease",
+    ingressInstallGate: async () => h.halted ? 'stop_all_active' : null,
+    completeIngressHandoff: async (id: string, body: string) => {
+      const key = `${RESULTS}/${id}.json`;
+      if (!h.files.has(key)) h.files.set(key, body);
+      return true;
+    },
     invalidateStageInstalls: () => true,
     setMcpSkipApproval: async () => false,
     getMcpSkipApproval: async () => false,
@@ -164,7 +172,7 @@ export const nativeMock = {
       deadlineMs: number | null,
       approvedBind: string,
       ruleId: string | null,
-      policyPin: string | null,
+      { policyPin }: { callId: string; policyPin: string | null },
     ) => {
       h.launchDeadlines.push(deadlineMs);
       h.launchAuth.push({ bind: approvedBind, ruleId, policyPin });

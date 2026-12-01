@@ -43,8 +43,11 @@ describe('stream feed native invariants', () => {
     const runAgent = consumer.indexOf('McpTypedOpDecision.decide(request, steps, now)');
     expect(route).toBeGreaterThan(0);
     expect(route).toBeLessThan(runAgent);
-    // A rule match is re-checked and stored under the commit lock.
-    expect(consumer).toMatch(/synchronized\(commitLock\) \{\s*when \{\s*!isCurrent\(\)/);
+    // A rule match is re-checked and stored under the commit lock: the
+    // `commit` helper is synchronized(commitLock) wrapping the halt
+    // coordinator's lock, and the feed's start gate + re-check run inside it.
+    expect(consumer).toMatch(/private inline fun <T> commit\(block: \(\) -> T\): T = synchronized\(commitLock\) \{\s*synchronized\(IngressHaltCoordinator\.lock, block\)/);
+    expect(consumer).toMatch(/commit \{\s*if \(!IngressHaltCoordinator\.begin\(app, request\.callId, IngressHaltCoordinator\.State\.STARTED\)\) return\s*when \{\s*!isCurrent\(\)/);
     expect(consumer).toContain('feedSteps.matchRule(request.principal) != x.ruleId');
   });
 

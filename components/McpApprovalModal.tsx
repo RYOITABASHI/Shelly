@@ -15,8 +15,9 @@
  * allow / always allow / don't allow. Closing it (back, or the close link)
  * decides nothing: the store's `dismiss`, never 'deny'.
  */
+import { requireNativeView } from 'expo';
 import React, { memo, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Modal, Pressable, ScrollView } from 'react-native';
+import { Platform, View, Text, StyleSheet, Modal, Pressable, ScrollView } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useTheme } from '@/hooks/use-theme';
 import { useTranslation } from '@/lib/i18n';
@@ -25,6 +26,10 @@ import { withAlpha } from '@/lib/theme-utils';
 import { useMcpApprovalStore } from '@/store/mcp-approval-store';
 import { useLauncherInboxStore } from '@/store/launcher-inbox-store';
 import { formatRemaining, remainingMs } from '@/lib/launcher-approval';
+
+const IngressTeardownView = Platform.OS === 'android'
+  ? requireNativeView<{ ownerId: string; style: { width: number; height: number } }>('TerminalEmulator')
+  : null;
 
 export const McpApprovalModal = memo(function McpApprovalModal() {
   const { colors } = useTheme();
@@ -44,10 +49,16 @@ export const McpApprovalModal = memo(function McpApprovalModal() {
     return () => clearInterval(timer);
   }, [launcher]);
 
+  const owner = current?.ingressOwner;
+  const teardown = owner && IngressTeardownView
+    ? <IngressTeardownView key={owner} ownerId={owner} style={{ width: 0, height: 0 }} />
+    : null;
+
   if (launcher && current) {
     return (
-      <Modal visible transparent animationType="fade" onRequestClose={() => dismiss(current.id)}>
+      <Modal key={current.id} visible transparent animationType="fade" onRequestClose={() => dismiss(current.id)}>
         <View style={[styles.overlay, { backgroundColor: withAlpha(colors.background, 0.92) }]}>
+          {teardown}
           <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.accent }]}>
             <View style={[styles.header, { borderBottomColor: colors.border }]}>
               <MaterialIcons name="rocket-launch" size={20} color={colors.accent} />
@@ -114,8 +125,9 @@ export const McpApprovalModal = memo(function McpApprovalModal() {
   }
 
   return (
-    <Modal visible={current !== null} transparent animationType="fade" onRequestClose={() => current && respond(current.id, 'deny')}>
+    <Modal key={owner ? current?.id : undefined} visible={current !== null} transparent animationType="fade" onRequestClose={() => current && respond(current.id, 'deny')}>
       <View style={[styles.overlay, { backgroundColor: 'rgba(0,0,0,0.85)' }]}>
+        {teardown}
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.error }]}>
           <View style={[styles.header, { borderBottomColor: colors.border }]}>
             <MaterialIcons name="warning" size={20} color={colors.error} />
