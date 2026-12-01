@@ -261,6 +261,62 @@ describe('finalize (driver terminal record) after an executor SIGKILL', () => {
     expect(readJsonl(auditFile(home)).some((l) => l.event === 'plan_refire')).toBe(false);
   });
 
+  it.each([
+    ['lint only and all gates pass', '', '[]', false],
+    ['draft lint failed', '', '["html"]', true],
+    ['quality critique', 'Opening needs work', '[]', true],
+    ['draft is missing', '', null, true],
+    ['lint field is missing', '', undefined, true],
+  ])('checks feedback against draft frontmatter: %s', (_scenario, qualityNote, lint, held) => {
+    const home = makeHome();
+    const now = new Date(2026, 10, 25, 12).getTime();
+    const dest = path.join(home, 'draft.md');
+    if (lint !== null) {
+      fs.writeFileSync(dest, `---\nreview: pass\nquality: pass\n${lint === undefined ? '' : `lint: ${lint}\n`}---\n# Draft\n`);
+    }
+    fs.writeFileSync(path.join(home, '.shelly/agents/recovery-feedback.json'), JSON.stringify({
+      version: 1,
+      entries: [{ pipelineId: 'dev-ja', date: '2026-11-25', attempt: 1, topic: 'Draft',
+        critique: { reviewNote: '', qualityNote, lint: ['html'] } }],
+    }));
+    expect(recovery.postSaveQualityHeld({ home }, 'dev-ja', dest, now)).toBe(held);
+  });
+
+  it.each([
+    ['all gates pass with lint-only feedback', 'pass', { lint: ['html'] }, false],
+    ['all gates pass without feedback', 'pass', null, false],
+    ['quality gate failed', 'fail', null, true],
+    ['held copy cannot be read', null, null, true],
+    ['all gates pass with a quality critique', 'pass', { qualityNote: 'Opening needs work' }, true],
+  ] as const)('checks held copy frontmatter: %s', (_scenario, quality, critique, held) => {
+    const home = makeHome();
+    const now = new Date(2026, 11, 1, 12).getTime();
+    const dest = path.join(home, 'drafts/Dev/draft.md');
+    const agentsDir = path.join(home, '.shelly/agents');
+    const heldCopy = path.join(agentsDir, 'held/2026-12-01/Dev/draft.md');
+    fs.mkdirSync(path.dirname(heldCopy), { recursive: true });
+    fs.writeFileSync(heldCopy, `---\nreview: pass\nquality: ${quality ?? 'pass'}\nlint: []\n---\n# Draft\n`);
+    if (critique) {
+      fs.writeFileSync(path.join(agentsDir, 'recovery-feedback.json'), JSON.stringify({
+        version: 1,
+        entries: [{ pipelineId: 'dev-ja', date: '2026-12-01', attempt: 1, topic: 'Draft', critique }],
+      }));
+    }
+    const nativeFs: typeof fs = require('fs');
+    const open = nativeFs.openSync;
+    const openSpy = jest.spyOn(nativeFs, 'openSync').mockImplementation((...args) => {
+      if (quality === null && args[0] === heldCopy) {
+        throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+      }
+      return open(...args);
+    });
+    try {
+      expect(recovery.postSaveQualityHeld({ home }, 'dev-ja', dest, now)).toBe(held);
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
   it.each(['held', 'standing', 'no hold evidence', 'rewritten plan with no run log'])('checks a saved draft during a sweep: %s', (scenario) => {
     const home = makeHome();
     const plan = articlePlan(home);

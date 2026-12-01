@@ -447,9 +447,19 @@ class PlanFailure extends Error {
     this.status = options && options.status ? options.status : 'error';
     this.exitCode = options && typeof options.exitCode === 'number' ? options.exitCode : EXIT.PLAN_DENY;
     this.handled = options && options.handled === true;
+    this.contentRejected = options && options.contentRejected === true;
     // v68: a failure an article run lands as held instead of failing
     // (articleHeldLanding): 'web-search-refused' or 'web-search-stopped'.
     this.heldReason = options && typeof options.heldReason === 'string' ? options.heldReason : '';
+  }
+}
+
+// Internal dispatch metadata. Keep process exit status separate from PlanFailure.exitCode.
+class ModelDispatchFailure extends PlanFailure {
+  constructor(message, kind, processExitCode, options) {
+    super(message, options);
+    this.kind = kind;
+    this.processExitCode = processExitCode;
   }
 }
 
@@ -9913,7 +9923,12 @@ async function runBroker(paths, opts, brokerArgs) {
     child.once('close', (status) => finish({ status, error: null }));
   });
   if (result.error) {
-    throw new PlanFailure(`capability broker spawn failed: ${redact(result.error.message)}`, { exitCode: EXIT.TOOL_DENY });
+    throw new ModelDispatchFailure(
+      `capability broker spawn failed: ${redact(result.error.message)}`,
+      result.error.code === 'ETIMEDOUT' ? 'timeout' : 'spawn',
+      undefined,
+      { exitCode: EXIT.TOOL_DENY },
+    );
   }
   return result.status == null ? EXIT.INTERNAL : result.status;
 }
@@ -13439,7 +13454,7 @@ async function requestModelContentWithLadder(paths, opts, plan, config, checkQua
         continuousAddUsage(attemptPlan.tool.type, response);
       }
       if (longform && modelResponseTruncated(attemptPlan.tool.type, response)) {
-        lastError = new PlanFailure(LONGFORM_TRUNCATED_MESSAGE, { handled: true });
+        lastError = new PlanFailure(LONGFORM_TRUNCATED_MESSAGE, { handled: true, contentRejected: true });
         continue;
       }
       let resultText = extractModelContent(attemptPlan.tool.type, response);
@@ -13469,14 +13484,14 @@ async function requestModelContentWithLadder(paths, opts, plan, config, checkQua
         if (isLowQualityCompletion(preview) || (!longform && isLowQualityCompletion(fullResultText(resultText)))) {
           lastError = new PlanFailure(
             'completion looks like a prompt echo or AI refusal, not real content',
-            { handled: true },
+            { handled: true, contentRejected: true },
           );
           continue;
         }
         if (isDuplicateOfPriorStep(preview, priorStepContent)) {
           lastError = new PlanFailure(
             'completion is a near-verbatim repeat of the prior step, not a new result',
-            { handled: true },
+            { handled: true, contentRejected: true },
           );
           continue;
         }
@@ -13522,6 +13537,7 @@ async function requestModelContentWithLadder(paths, opts, plan, config, checkQua
     throw new PlanFailure(lastError.message + ' ' + plan.toolLadderExhaustedNote, {
       status: lastError.status,
       handled: lastError.handled,
+      contentRejected: lastError.contentRejected,
     });
   }
   throw lastError;
@@ -14113,10 +14129,10 @@ async function runCliStepDriver(paths, opts, plan, config, args, stepIndex, step
     });
     if (outcome.terminateReason === 'halted') throw new RunHalted(haltMessage(paths));
     if (outcome.error) {
-      throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step could not start: ${redact(outcome.error.message || String(outcome.error))}`);
+      throw new ModelDispatchFailure(`${CLI_STEP_LABELS[engine]} step could not start: ${redact(outcome.error.message || String(outcome.error))}`, 'spawn');
     }
     if (outcome.terminateReason === 'timeout') {
-      throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step timed out after ${Math.max(1, Math.round(branchTimeoutMs / 60000))} minutes`);
+      throw new ModelDispatchFailure(`${CLI_STEP_LABELS[engine]} step timed out after ${Math.max(1, Math.round(branchTimeoutMs / 60000))} minutes`, 'timeout');
     }
     if (outcome.status !== 0) {
       const tailLines = String(outcome.stdoutTail || '').trim().split('\n').filter(Boolean);
@@ -14126,20 +14142,20 @@ async function runCliStepDriver(paths, opts, plan, config, args, stepIndex, step
       // v68: the driver stopped the research turn for its web search (a cap, a
       // secret in a query, a search on a tainted run): an article run lands held.
       const searchStopped = webSearch && !!stated && /^CODEX_ERROR (?:Web search|A web search)\b/.test(stated);
-      throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step failed (exit ${outcome.status == null ? outcome.signal || 'unknown' : outcome.status})${lastLine ? `: ${redact(lastLine).slice(0, 300)}` : ''}`, searchStopped ? { heldReason: 'web-search-stopped' } : undefined);
+      throw new ModelDispatchFailure(`${CLI_STEP_LABELS[engine]} step failed (exit ${outcome.status == null ? outcome.signal || 'unknown' : outcome.status})${lastLine ? `: ${redact(lastLine).slice(0, 300)}` : ''}`, 'cli-exit', outcome.status, searchStopped ? { heldReason: 'web-search-stopped' } : undefined);
     }
     const resultText = redact(answer).trim();
-    if (!resultText) throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step returned no answer`);
+    if (!resultText) throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step returned no answer`, { contentRejected: true });
     if (textOnly) {
       // The same checks as a long-form HTTP answer (requestModelContentWithLadder),
       // without the ladder: there is no fallback to another engine.
       const preview = previewText(resultText);
-      if (isLowQualityCompletion(preview)) throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step returned a low-quality answer`);
-      if (isDuplicateOfPriorStep(preview, opts.priorStepContent)) throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step repeated the prior step`);
+      if (isLowQualityCompletion(preview)) throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step returned a low-quality answer`, { contentRejected: true });
+      if (isDuplicateOfPriorStep(preview, opts.priorStepContent)) throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step repeated the prior step`, { contentRejected: true });
       return { resultText: enforcePlanCharLimit(plan, resultText), usedTool: cliStepTool(step), response: '' };
     }
     if (isLowQualityCompletion(resultText)) {
-      throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step returned a low-quality answer`);
+      throw new PlanFailure(`${CLI_STEP_LABELS[engine]} step returned a low-quality answer`, { contentRejected: true });
     }
     return { resultText, usedTool: cliStepTool(step), response: '' };
   } finally {
@@ -15679,12 +15695,12 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
       const cli = isCliStep(step);
       if (cli && !isTextOnlyCliStep(plan, j)) return skip('engine');
       if (isHalted(paths)) throw new RunHalted(haltMessage(paths));
-      const now = Date.now();
+      let now = Date.now();
       if (longformDeadlineMs - now < editorRescueMinLeftMs()) return skip('time');
       const minRunMs = cliRunLimits().minRunMs;
       const callWindow = inStepCallWindow(longformDeadlineMs, inStepReserveMs('editor-rescue', { minRunMs, editorCli: local.editor.engine.type === 'cli' }), EDITOR_RESCUE_TIMEOUT_MS);
-      if (!inStepCallCanStart(callWindow, now, cli ? minRunMs : EDITOR_MIN_HTTP_MS)) return skip('time');
-      const deadline = inStepCallDeadline(callWindow, now);
+      const writerMinMs = cli ? minRunMs : EDITOR_MIN_HTTP_MS;
+      if (!inStepCallCanStart(callWindow, now, writerMinMs)) return skip('time');
       const notes = editorNotesBlock(last.result, { pass: last.pass, score: last.score }, last.minScore);
       if (!notes) return skip('no-notes');
       // Carried like a revise step's [draft, review], after the research notes
@@ -15706,25 +15722,39 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
         tool,
         toolLadder: [],
         longformOtherTools: longformOtherRoleTools(list, j),
-        limits: Object.assign({}, plan.limits, { timeoutSeconds: Math.max(1, Math.min(Number(plan.limits && plan.limits.timeoutSeconds) || Infinity, Math.floor((deadline - now) / 1000))) }),
       }, synthesis ? { sourcing: { mode: 'synthesis' } } : {});
-      // One attempt: no chainStartedAt, so the busy-engine retries do not apply.
-      // brokerKillAtMs: the call ends by its deadline even while a reply streams.
-      const writerOpts = Object.assign({}, stepOpts, { branchCtl: undefined, paidPin: step.paidPin === true && !!step.tool && tool === step.tool, chainStartedAt: undefined, longformDeadlineMs: deadline, brokerKillAtMs: deadline });
       audit('editor_rescue_started', { writerStep: j, draftStep, lastScore: last.score, minScore: last.minScore });
       progressStepEvent(activeProgress, i, 'tail', { tail: progressTail(`Editor rescue: rewriting the draft from the editor's notes (${last.score} / 5, minimum ${last.minScore}).`) });
       let attempt;
-      try {
-        if (cli) {
-          attempt = await dispatchCliStep(paths, Object.assign({}, writerOpts, { cliDeadlineMs: callWindow.endMs, cliTurnMaxMs: callWindow.turnMaxMs }), writerPlan, config, args, j, step, composed.prompt);
-        } else {
-          attempt = await requestModelContentWithLadder(paths, writerOpts, writerPlan, config, true, undefined);
+      for (let retry = 0; retry <= 1; retry += 1) {
+        const deadline = inStepCallDeadline(callWindow, now);
+        writerPlan.limits = Object.assign({}, plan.limits, {
+          timeoutSeconds: Math.max(1, Math.min(Number(plan.limits && plan.limits.timeoutSeconds) || Infinity, Math.floor((deadline - now) / 1000))),
+        });
+        // The rescue owns its one retry. Disable the ladder's busy retries and
+        // bound each turn by the original window, including streaming replies.
+        const writerOpts = Object.assign({}, stepOpts, {
+          branchCtl: undefined, paidPin: step.paidPin === true && !!step.tool && tool === step.tool,
+          chainStartedAt: undefined, longformDeadlineMs: deadline, brokerKillAtMs: deadline,
+          cliDeadlineMs: callWindow.endMs, cliTurnMaxMs: callWindow.turnMaxMs,
+        });
+        try {
+          attempt = cli
+            ? await dispatchCliStep(paths, writerOpts, writerPlan, config, args, j, step, composed.prompt)
+            : await requestModelContentWithLadder(paths, writerOpts, writerPlan, config, true, undefined);
+          break;
+        } catch (error) {
+          if (error instanceof RunHalted) throw error;
+          if (isHalted(paths)) throw new RunHalted(haltMessage(paths));
+          now = Date.now();
+          if (retry === 0 && !(error && error.contentRejected) && inStepCallCanStart(callWindow, now, writerMinMs)) continue;
+          const failKind = error instanceof ModelDispatchFailure ? error.kind : 'other';
+          audit('editor_rescue_result', {
+            adopted: false, reason: 'writer-failed', lastScore: last.score, failKind,
+            ...(failKind === 'cli-exit' && Number.isInteger(error.processExitCode) ? { exitCode: error.processExitCode } : {}),
+          });
+          return null;
         }
-      } catch (error) {
-        if (error instanceof RunHalted) throw error;
-        if (isHalted(paths)) throw new RunHalted(haltMessage(paths));
-        audit('editor_rescue_result', { adopted: false, reason: 'writer-failed', lastScore: last.score });
-        return null;
       }
       if (isHalted(paths)) throw new RunHalted(haltMessage(paths));
       const text = fullResultText(attempt.resultText);

@@ -842,26 +842,25 @@ function evidenceStat(file) {
   }
 }
 
-function heldCopyExists(agentsDir, date, folder, file) {
+function findHeldCopy(agentsDir, date, folder, file) {
   let dir = agentsDir;
   for (const part of ['held', date, folder]) {
     dir = path.join(dir, part);
     const st = evidenceStat(dir);
-    if (!st) return false;
+    if (!st) return null;
     if (!st.isDirectory()) throw new Error('held-directory');
   }
   const held = path.join(dir, file);
   const st = evidenceStat(held);
-  if (!st) return false;
+  if (!st) return null;
   if (!st.isFile() || st.size === 0) throw new Error('held-file');
-  fs.accessSync(held, fs.constants.R_OK);
-  return true;
+  return held;
 }
 
-function qualityFeedbackExists(agentsDir, pipelineId, date) {
+function readQualityFeedback(agentsDir, pipelineId, date) {
   const file = path.join(agentsDir, 'recovery-feedback.json');
   const st = evidenceStat(file);
-  if (!st) return false;
+  if (!st) return { exists: false, hasReviewOrQualityNote: false };
   if (!st.isFile() || st.nlink !== 1) throw new Error('feedback-file');
   // The v64 critique store, distinct from S5's recovery-feedback.jsonl.
   const { value } = readJsonFile(file, 256 * 1024);
@@ -870,6 +869,7 @@ function qualityFeedbackExists(agentsDir, pipelineId, date) {
   }
   let attempt = 0;
   let tied = false;
+  let hasReviewOrQualityNote = false;
   for (const entry of value.entries) {
     if (!isPlainObject(entry) || typeof entry.pipelineId !== 'string' || !PIPELINE_ID_RE.test(entry.pipelineId) ||
         typeof entry.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(entry.date) ||
@@ -879,12 +879,34 @@ function qualityFeedbackExists(agentsDir, pipelineId, date) {
     if ([reviewNote, qualityNote].some((note) => note != null && typeof note !== 'string') ||
         (lint != null && (!Array.isArray(lint) || lint.some((line) => typeof line !== 'string'))) ||
         ![reviewNote, qualityNote, ...(lint || [])].some((text) => text && text.trim())) throw new Error('feedback-critique');
-    if (entry.pipelineId !== pipelineId || entry.date !== date || entry.attempt < attempt) continue;
+    if (entry.pipelineId !== pipelineId || entry.date !== date) continue;
+    if (reviewNote?.trim() || qualityNote?.trim()) hasReviewOrQualityNote = true;
+    if (entry.attempt < attempt) continue;
     tied = entry.attempt === attempt;
     attempt = entry.attempt;
   }
   if (tied) throw new Error('feedback-tie');
-  return attempt > 0;
+  return { exists: attempt > 0, hasReviewOrQualityNote };
+}
+
+function draftPassedAllGates(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    if (!fs.fstatSync(fd).isFile()) return false;
+    const text = fs.readFileSync(fd, 'utf8');
+    const block = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+    if (!block) return false;
+    const lines = block[1].split(/\r?\n/);
+    return Object.entries({ review: 'pass', quality: 'pass', lint: '[]' }).every(([key, expected]) => {
+      const entries = lines.filter((line) => line.startsWith(key + ':'));
+      return entries.length === 1 && entries[0].slice(key.length + 1).trim() === expected;
+    });
+  } catch (_) {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
 }
 
 /** The audit must name this exact slot for a save made today by this run. */
@@ -910,9 +932,11 @@ function postSaveQualityHeld(paths, pipelineId, todayDest, nowMs) {
   const agentsDir = path.join(shellyDir, 'agents');
   if (!fs.lstatSync(shellyDir).isDirectory() || !fs.lstatSync(agentsDir).isDirectory()) throw new Error('hold-root');
   // Check both sources even when one already shows a hold.
-  const held = heldCopyExists(agentsDir, date, folder, file);
-  const feedback = qualityFeedbackExists(agentsDir, pipelineId, date);
-  return held || feedback;
+  const heldCopy = findHeldCopy(agentsDir, date, folder, file);
+  const { exists, hasReviewOrQualityNote } = readQualityFeedback(agentsDir, pipelineId, date);
+  // A held copy may be the only saved draft available to check against lint feedback.
+  return (heldCopy !== null || exists) &&
+    (hasReviewOrQualityNote || !draftPassedAllGates(heldCopy ?? todayDest));
 }
 
 /**
@@ -2707,6 +2731,7 @@ module.exports = {
   stepKind,
   articleFolderKey,
   refireDecision,
+  postSaveQualityHeld,
   refireRequestDecision,
   REFIRE_REQUEST_DAILY_MAX,
   writeDays,
