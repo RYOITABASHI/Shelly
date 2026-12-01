@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=71
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=72
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -322,7 +322,7 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // guarded research attempt whose notes have no main-study card (nothing for
 // the numbers lint to check) gets an audit line research_numbers_unchecked
 // { reason: 'no-main-card' }; observability only, behaviour unchanged.
-const EXECUTOR_SCRIPT_VERSION = 71;
+const EXECUTOR_SCRIPT_VERSION = 72;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -1349,8 +1349,7 @@ function withoutResearchDirective(prompt) {
 }
 /** Local calendar date as YYYY-MM-DD. */
 function localIsoDate(now) {
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return localDateTimeStamps(now).date;
 }
 // ── untrusted-text hygiene ──────────────────────────────────────────────────
 // 2026-10-09 review M3: search-result titles and research summaries are
@@ -11480,24 +11479,48 @@ function sha256Hex(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
-// Mirrors the .sh save_draft_result destination logic (lib/agent-executor.ts).
-// Returns { dest, rel, useGlobalOutput }: `rel` is the content-studio relative
-// filename reused by the Obsidian mirror; it is empty for the global-output path.
-// Local-time (device timezone) date/time stamps, matching the .sh's
-// `date +%Y-%m-%d` / `date +%H%M%S` (which honor TZ). The previous
-// toISOString() form used UTC, so an unattended run near local midnight
-// (e.g. 08:30 JST = 23:30 UTC the previous day) filed its draft under the
-// WRONG day's folder, while the attended .sh path filed the same agent's
-// output under the correct local day.
-function localDateTimeStamps(now) {
-  const pad = (n) => String(n).padStart(2, '0');
-  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  return { date, time };
+// Native pins the device zone for this launch. Manual runs use the process
+// zone, matching the shell runner's date and time stamps.
+function makeLocalDateFormatter() {
+  const options = {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  };
+  const timeZone = process.env.SHELLY_TIME_ZONE;
+  if (timeZone) {
+    try {
+      return new Intl.DateTimeFormat('en-US', { ...options, timeZone });
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e;
+    }
+  }
+  return new Intl.DateTimeFormat('en-US', options);
 }
 
-function resolveDraftDestination(paths, plan, config, nowOverride) {
-  const { date, time } = localDateTimeStamps(nowOverride instanceof Date ? nowOverride : new Date());
+const localDateFormatter = makeLocalDateFormatter();
+
+function localDateParts(now) {
+  const parts = {};
+  for (const { type, value } of localDateFormatter.formatToParts(now)) {
+    if (type !== 'literal') parts[type] = value;
+  }
+  return parts;
+}
+
+function localDateTimeStamps(now, dateParts = localDateParts) {
+  const { year, month, day, hour, minute, second } = dateParts(now.getTime());
+  return { date: `${year}-${month}-${day}`, time: `${hour}${minute}${second}` };
+}
+
+function resolveDraftDestination(paths, plan, config, nowOverride, dateParts) {
+  // Recovery supplies the same parts function it uses for its own day checks.
+  return draftDestinationForStamps(paths, plan, config,
+    localDateTimeStamps(nowOverride instanceof Date ? nowOverride : new Date(), dateParts));
+}
+
+// Mirrors the .sh save_draft_result destination logic (lib/agent-executor.ts).
+// The content-studio relative filename is also used for the Obsidian mirror.
+function draftDestinationForStamps(paths, plan, config, { date, time }) {
   if (plan.output && plan.output.useGlobalOutput) {
     let base = path.join(paths.home, 'agent-output');
     const target = config.SHELLY_AGENT_OUTPUT_TARGET || 'local';
@@ -15224,15 +15247,15 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
     }
     if (local.kind === 'list-drafts') {
       const digestDir = path.resolve(outputDir);
-      const now = new Date();
-      const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+      const [year, month, day] = localIsoDate(new Date()).split('-').map(Number);
+      const yesterday = new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
       const scan = scanDraftFolders(local, {
         vault: obsidianVaultRoot(config),
         draftsDir: path.dirname(digestDir),
         skipFolder: path.basename(digestDir),
         today: sourcingToday,
-        yesterday: localIsoDate(yesterday),
-        lateAfterMs: draftMtimeMs(resolveDraftDestination(paths, plan, config, yesterday).dest),
+        yesterday,
+        lateAfterMs: draftMtimeMs(draftDestinationForStamps(paths, plan, config, { date: yesterday, time: '000000' }).dest),
       });
       return { text: renderDraftDigest(local, scan, sourcingToday) };
     }
