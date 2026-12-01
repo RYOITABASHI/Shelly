@@ -42,6 +42,27 @@ class IngressAuditWriterTest {
     }
 
     @Test
+    fun preservesValidMcpCallId() {
+        val callId = "31dc0c9c-0fa2-41ba-af38-5f50cee6b420"
+        val kind = "mcp_update_delivery_script"
+        val line = IngressAuditWriter.buildMcpLine(
+            ts, null, json("kind" to kind, "event" to kind, "code" to "updated", "callId" to callId),
+        )
+        assertNotNull(line)
+        assertEquals(callId, JSONObject(line!!).getString("callId"))
+    }
+
+    @Test
+    fun dropsMcpLineWithInvalidCallId() {
+        val kind = "mcp_update_delivery_script"
+        for (callId in listOf("", "../call-1", "call_1", "call\n1", "a".repeat(65), 1, JSONObject.NULL)) {
+            assertNull(IngressAuditWriter.buildMcpLine(
+                ts, null, json("kind" to kind, "event" to kind, "code" to "updated", "callId" to callId),
+            ))
+        }
+    }
+
+    @Test
     fun agentlessLineHasNoAgentId() {
         val line = IngressAuditWriter.buildMcpLine(ts, null, json("kind" to "mcp_typed_op_refused", "event" to "mcp_run_agent", "code" to "not_attended"))
         assertNotNull(line)

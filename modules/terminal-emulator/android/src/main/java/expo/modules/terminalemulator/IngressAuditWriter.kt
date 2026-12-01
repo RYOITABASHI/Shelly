@@ -44,7 +44,7 @@ object IngressAuditWriter {
     /** Events (the typed op that was refused). */
     val MCP_EVENTS: Set<String> = setOf("mcp_run_agent")
     // `reason`: only on a `foreground_failed` line (McpInstallOpDecision FG_*), same charset as `code`.
-    private val MCP_KEYS: Set<String> = setOf("kind", "event", "agentId", "principal", "code", "reason")
+    private val MCP_KEYS: Set<String> = setOf("kind", "event", "agentId", "principal", "code", "reason", "callId")
     private const val PIPELINE_CONFIG_KIND = "mcp_update_pipeline_config"
     private val PIPELINE_CONFIG_AGENT_ID_KEYS = setOf("rebuiltAgentIds", "failedAgentIds")
     private const val MAX_PIPELINE_CONFIG_AGENT_IDS = 33
@@ -58,6 +58,7 @@ object IngressAuditWriter {
     private val SHA256_RE = Regex("^[0-9a-f]{64}$")
     private val PIPELINE_ID_RE = Regex("^[a-z0-9-]{1,32}$")
     private val PRINCIPAL_RE = Regex("^[0-9a-f]{32}$")
+    private val MCP_CALL_ID_RE = Regex("^[0-9A-Za-z-]{1,64}$")
     private val CODE_RE = Regex("^[a-z_]{1,32}$")
 
     /** Agent-less MCP lines go here (under `audits/`). */
@@ -71,7 +72,8 @@ object IngressAuditWriter {
     /**
      * Rebuilds an MCP typed-op audit line from [json] (sent by RN) with only the
      * fixed, short fields: kind and event from closed sets, agentId (must equal
-     * [agentId]), a 32-hex principal, a short code. Anything else (an unknown or
+     * [agentId]), a 32-hex principal, a short code, and an optional callId.
+     * Anything else (an unknown or
      * malformed field, a mismatched agentId) is refused: null. The timestamp is
      * this side's clock, never the caller's.
      */
@@ -106,6 +108,11 @@ object IngressAuditWriter {
             val reason = o.get("reason") as? String ?: throw IllegalArgumentException("reason")
             if (code != "foreground_failed" || !CODE_RE.matches(reason)) throw IllegalArgumentException("reason")
             out.put("reason", reason)
+        }
+        if (o.has("callId")) {
+            val callId = o.get("callId") as? String ?: throw IllegalArgumentException("callId")
+            if (!MCP_CALL_ID_RE.matches(callId)) throw IllegalArgumentException("callId")
+            out.put("callId", callId)
         }
         if (pipelineConfig && o.has("observedSha256")) {
             val hash = o.get("observedSha256") as? String ?: throw IllegalArgumentException("observedSha256")
