@@ -330,7 +330,7 @@ internal object IngressHaltCoordinator {
             }
             sync(checkNotNull(file.parentFile))
         } catch (e: Exception) {
-            runCatching { Os.unlink(file.path) }
+            runCatching { Os.remove(file.path) }
             throw e
         } finally {
             runCatching { Os.close(fd) }
@@ -354,7 +354,7 @@ internal object IngressHaltCoordinator {
             File(McpTypedOpConsumer.lockApprovalsDir(context), row.id),
             File(journal(context), "${row.id}.json"),
         )) {
-            try { Os.unlink(file.path) } catch (e: ErrnoException) {
+            try { Os.remove(file.path) } catch (e: ErrnoException) {
                 if (e.errno != OsConstants.ENOENT) throw e
             }
         }
@@ -392,7 +392,7 @@ internal object IngressHaltCoordinator {
         if (resultExists(context, row.id) && !validResult(result)) {
             // A process can die after O_EXCL and before its result is complete.
             check(OsConstants.S_ISREG(Os.lstat(result.path).st_mode))
-            Os.unlink(result.path)
+            Os.remove(result.path)
         }
         if (resultExists(context, row.id)) {
             if (!IngressAuditWriter.appendTypedLifecycle(context, row.id, row.principal, "terminal_preserved")) return false
@@ -514,7 +514,7 @@ internal object IngressHaltCoordinator {
                             if (f.extension != "pid") continue
                             val pid = runCatching { f.readText().trim().toIntOrNull() }.getOrNull() ?: continue
                             if (pid <= 1 || File("/proc/$pid").isDirectory) continue
-                            runCatching { Os.unlink(f.path) }
+                            runCatching { Os.remove(f.path) }
                             runCatching { File(f.path + ".lockdir").deleteRecursively() }
                         }
                         true
@@ -529,7 +529,7 @@ internal object IngressHaltCoordinator {
     fun resume(context: Context) = synchronized(lock) {
         check(haltsInProgress == 0 && !haltFailed && reconcile(context))
         val file = StopAllSwitches.haltedSentinel(context)
-        try { Os.unlink(file.path) } catch (e: ErrnoException) {
+        try { Os.remove(file.path) } catch (e: ErrnoException) {
             if (e.errno != OsConstants.ENOENT) throw e
             return@synchronized
         }
