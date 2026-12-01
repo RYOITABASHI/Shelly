@@ -30,6 +30,33 @@
       "bind": "aaa97ae345cecc081d71ce86ece6f2356cc134a7bc676b6632c4b3b219026eea"
     },
     {
+      "tool": "service_control",
+      "args": {
+        "action": "start",
+        "serviceId": "council-executor"
+      },
+      "target": "service:council-executor:start",
+      "bind": "f19c2e14288456d0a67e27a359556bf1ebdb2f2d4d8c7b931f376fdfe66fc2f4"
+    },
+    {
+      "tool": "service_control",
+      "args": {
+        "action": "status",
+        "serviceId": "council-executor"
+      },
+      "target": "service:council-executor:status",
+      "bind": "3f34e6eee56aedbec7f8a1e08cad2f9aebffc9f1186b493c25746c23b3d0c3f6"
+    },
+    {
+      "tool": "service_control",
+      "args": {
+        "action": "stop",
+        "serviceId": "council-executor"
+      },
+      "target": "service:council-executor:stop",
+      "bind": "b73c4224879c80d27978423c8b5f370c83554e678dc5c69746d88873d326eaf5"
+    },
+    {
       "tool": "request_pipeline_refire",
       "args": {
         "pipelineId": "devja"
