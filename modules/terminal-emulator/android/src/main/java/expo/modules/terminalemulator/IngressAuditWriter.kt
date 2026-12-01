@@ -382,7 +382,7 @@ object IngressAuditWriter {
         null
     }
 
-    // ---- service_control spec resolution (council-facade; native-only, pure) -------
+    // ---- service_control spec resolution (council-executor; native-only, pure) -------
 
     const val SERVICE_CONTROL_SPEC_KIND = "mcp_service_control_spec"
 

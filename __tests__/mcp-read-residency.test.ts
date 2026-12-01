@@ -80,7 +80,7 @@ describe('read_residency', () => {
     const tool = mcp.TOOLS.find((t: { name: string }) => t.name === 'read_residency');
     expect(tool.inputSchema.additionalProperties).toBe(false);
     expect(Object.keys(tool.inputSchema.properties)).toEqual(['serviceId', 'sinceMs', 'limit']);
-    expect(tool.inputSchema.properties.serviceId.enum).toEqual(['article-delivery', 'council-facade', 'council-executor']);
+    expect(tool.inputSchema.properties.serviceId.enum).toEqual(['article-delivery', 'council-executor']);
     expect(tool.inputSchema.required).toEqual(['serviceId']);
     expect(mcp.availableTools({}).map((t: { name: string }) => t.name)).toContain('read_residency');
     expect(mcp.APPROVAL_TOOLS.has('read_residency')).toBe(false);
@@ -94,13 +94,13 @@ describe('read_residency', () => {
   });
 
   it('rejects an unknown service and bad arguments', async () => {
-    expect(await call({ serviceId: '../agents' })).toEqual({ ok: false, error: 'serviceId must be article-delivery, council-facade or council-executor' });
-    expect((await call({ serviceId: 'council-facade', sinceMs: -1 })).ok).toBe(false);
-    expect((await call({ serviceId: 'council-facade', sinceMs: 'x' })).ok).toBe(false);
+    expect(await call({ serviceId: '../agents' })).toEqual({ ok: false, error: 'serviceId must be article-delivery or council-executor' });
+    expect((await call({ serviceId: 'council-executor', sinceMs: -1 })).ok).toBe(false);
+    expect((await call({ serviceId: 'council-executor', sinceMs: 'x' })).ok).toBe(false);
   });
 
   it('a missing ledger is an empty, intact answer', async () => {
-    const res = await call({ serviceId: 'council-facade' });
+    const res = await call({ serviceId: 'council-executor' });
     expect(res.ok).toBe(true);
     expect(res.data.entries).toEqual([]);
     expect(res.data.verification).toMatchObject({ lines: 0, chainOk: true, mac: 'unverified' });
@@ -108,10 +108,10 @@ describe('read_residency', () => {
   });
 
   it('returns both generations oldest first and verifies the chain across the rotation', async () => {
-    const lines = chain('council-facade', Array.from({ length: 6 }, (_, i) => ({ at: 1_764_300_000_000 + i * 600_000, health: '{"ok":true,"cliSeatKinds":["codex","claude"],"ms":9}' })));
-    write('council-facade', 'residency.jsonl.1', lines.slice(0, 4));
-    write('council-facade', 'residency.jsonl', lines.slice(4));
-    const res = await call({ serviceId: 'council-facade' });
+    const lines = chain('council-executor', Array.from({ length: 6 }, (_, i) => ({ at: 1_764_300_000_000 + i * 600_000, health: '{"ok":true,"cliSeatKinds":["codex","claude"],"ms":9}' })));
+    write('council-executor', 'residency.jsonl.1', lines.slice(0, 4));
+    write('council-executor', 'residency.jsonl', lines.slice(4));
+    const res = await call({ serviceId: 'council-executor' });
     expect(res.ok).toBe(true);
     expect(res.data.entries.map((e: { seq: number }) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(res.data.entries[0].health).toEqual({ ok: true, cliSeatKinds: ['codex', 'claude'], ms: 9 });
@@ -143,38 +143,38 @@ describe('read_residency', () => {
 
   it('sinceMs keeps the oldest `limit` matching lines; without it the newest are kept', async () => {
     const t0 = 1_764_300_000_000;
-    const lines = chain('council-facade', Array.from({ length: 10 }, (_, i) => ({ at: t0 + i * 600_000 })));
-    write('council-facade', 'residency.jsonl', lines);
-    const since = await call({ serviceId: 'council-facade', sinceMs: t0 + 3 * 600_000, limit: 2 });
+    const lines = chain('council-executor', Array.from({ length: 10 }, (_, i) => ({ at: t0 + i * 600_000 })));
+    write('council-executor', 'residency.jsonl', lines);
+    const since = await call({ serviceId: 'council-executor', sinceMs: t0 + 3 * 600_000, limit: 2 });
     expect(since.data.entries.map((e: { seq: number }) => e.seq)).toEqual([4, 5]);
     expect(since.data).toMatchObject({ matching: 7, returned: 2, truncated: true });
-    const newest = await call({ serviceId: 'council-facade', limit: 3 });
+    const newest = await call({ serviceId: 'council-executor', limit: 3 });
     expect(newest.data.entries.map((e: { seq: number }) => e.seq)).toEqual([8, 9, 10]);
-    const capped = await call({ serviceId: 'council-facade', limit: 999_999 });
+    const capped = await call({ serviceId: 'council-executor', limit: 999_999 });
     expect(capped.data.returned).toBe(10);
     expect(mcp.RESIDENCY_MAX_LIMIT).toBe(2000);
   });
 
   it('projects lines to the ledger fields only and drops lines out of shape', () => {
-    const [good] = chain('council-facade', [{ at: 1_764_300_000_000 }]);
+    const [good] = chain('council-executor', [{ at: 1_764_300_000_000 }]);
     const p = mcp.projectResidencyLine(Buffer.from(good));
     expect(Object.keys(p)).toEqual(['seq', 'at', 'elapsedRealtime', 'bootId', 'svc', 'pid', 'startTicks', 'startedAt', 'alive', 'heartbeatAt', 'health', 'versionCode', 'reason', 'code', 'prev', 'mac']);
-    expect(mcp.projectResidencyLine(Buffer.from(good.replace('"svc":"council-facade"', '"svc":"other"')))).toBeNull();
+    expect(mcp.projectResidencyLine(Buffer.from(good.replace('"svc":"council-executor"', '"svc":"other"')))).toBeNull();
     expect(mcp.projectResidencyLine(Buffer.from(good.replace('"reason":"tick"', '"reason":"rm -rf"')))).toBeNull();
     expect(mcp.projectResidencyLine(Buffer.from(good.replace('"v":1', '"v":2')))).toBeNull();
     expect(mcp.projectResidencyLine(Buffer.from(good.replace(/"mac":"[0-9a-f]+"/, '"mac":"x"')))).toBeNull();
   });
 
   it('refuses a symlinked ledger file', async () => {
-    fs.mkdirSync(svcDir('council-facade'), { recursive: true });
+    fs.mkdirSync(svcDir('council-executor'), { recursive: true });
     const target = path.join(dir, 'elsewhere.jsonl');
     fs.writeFileSync(target, '');
     try {
-      fs.symlinkSync(target, path.join(svcDir('council-facade'), 'residency.jsonl'));
+      fs.symlinkSync(target, path.join(svcDir('council-executor'), 'residency.jsonl'));
     } catch {
       return; // no symlink permission (Windows without developer mode)
     }
-    const res = await call({ serviceId: 'council-facade' });
+    const res = await call({ serviceId: 'council-executor' });
     expect(res.ok).toBe(false);
   });
 

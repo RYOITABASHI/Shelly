@@ -1,7 +1,7 @@
 /**
  * On-device Claude Code, musl channel (shelly-hayato-bridge #6, Step 2).
  *
- * council-facade spawns COUNCIL_CLAUDE_COMMAND without a shell, so the channel
+ * council-executor spawns COUNCIL_CLAUDE_COMMAND without a shell, so the channel
  * is a native `claude_exec` (jni/shelly-claude-exec.c, extracted to
  * termux-libs like codex_exec) that runs the generated runner
  * ~/.shelly-claude-musl-run.sh in Shelly bash. The runner's

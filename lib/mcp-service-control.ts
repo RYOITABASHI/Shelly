@@ -19,11 +19,9 @@ export type ServiceControlAction = (typeof SERVICE_CONTROL_ACTIONS)[number];
 
 /**
  * Keep in step with ManagedServices.REGISTRY (Kotlin); the parity test reads
- * the Kotlin source. `council-facade` is registered by shape only: its launch
- * spec lives on the device (~/.shelly/services/council-facade/) and is wired
- * in a later stage, so native answers `not_configured` for it today.
+ * the Kotlin source.
  */
-export const SERVICE_IDS = ['article-delivery', 'council-facade', 'council-executor'] as const;
+export const SERVICE_IDS = ['article-delivery', 'council-executor'] as const;
 export type ServiceId = (typeof SERVICE_IDS)[number];
 
 /** Keep in step with ManagedServices.State (Kotlin). */
@@ -157,7 +155,7 @@ export const SERVICE_FAILURE_CODES: ReadonlySet<ServiceResultCode> = new Set([
 // STOP-ALL); a rule never rescues a STOP-ALL refusal. A rule names ONE
 // service and ONE action (a `status` rule never covers `start`).
 
-export const SERVICE_CONTROL_TARGET_RE = /^service:(article-delivery|council-facade|council-executor):(start|status|stop)$/;
+export const SERVICE_CONTROL_TARGET_RE = /^service:(article-delivery|council-executor):(start|status|stop)$/;
 
 /** The canonical always-allow target for these arguments: `service:<id>:<action>`. */
 export function serviceControlRuleTarget(args: ServiceControlArgs): string {
@@ -165,25 +163,9 @@ export function serviceControlRuleTarget(args: ServiceControlArgs): string {
 }
 
 /**
- * Version of what a service_control rule's binding means. v1: the binding
- * names only the registry entry's identity (target), because what a start
- * runs is fixed natively (ManagedServices.REGISTRY, plus the on-device spec
- * for council-facade) and RN cannot read or hash it.
- *
- * Why a versioned value and not "no binding": a rule without a binding
- * matches ANY binding (findAlwaysAllowMatch), so if a later stage starts
- * binding rules to a native launch-spec digest, unbound rules would keep
- * authorizing whatever the spec then says. A v1 binding stops matching the
- * moment the derivation changes, and the dialog comes back (fail closed).
- * Bump this when what a service id runs changes in a way a rule must not
- * survive (e.g. when council-facade gets its launch spec wired).
- *
- * v2 (2026-11-25): council-facade's launch spec is now wired
- * (ManagedServiceSupervisor.resolveFacadeSpec, from the on-device
- * launch-spec.json) — any "always allow start/stop/status council-facade"
- * rule saved under v1 (when it always answered not_configured) stops
- * matching here, so the dialog comes back once before it can authorize an
- * actual process start/stop under the newly-wired spec.
+ * The binding identifies the native registry entry and action. Bump the domain
+ * if a launch change requires fresh approval. v2 invalidated rules saved
+ * before the retired facade had a wired launch spec.
  */
 export const SERVICE_CONTROL_BIND_DOMAIN = 'shelly-service-control-bind-v2:';
 

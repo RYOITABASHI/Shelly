@@ -128,8 +128,41 @@ class ExecutorExternalSpecTest {
         val record = ManagedServices.Record(123, "42", 1000, script = script)
         assertEquals(record, ManagedServices.parseRecord(ManagedServices.encodeRecord(record)))
         assertTrue(service.matchesScript(script))
-        assertFalse(ExternalSpec.Service.FACADE.matchesScript(script))
+        assertFalse(service.matchesScript("council-clone/dist/http/server.js"))
         assertFalse(service.matchesScript("../$script"))
+    }
+
+    @Test
+    fun theHostCommandNeverEmbedsTheSecretLiteral() {
+        val launch = parse(spec(env().put("COUNCIL_EXECUTOR_PAIRING_ARM", "1"))).launch!!
+        val cmd = ManagedServices.hostCommand(launch, home, "/data/lib", "$home/.shelly/services/council-executor/output.log")
+        assertTrue(cmd.contains("cd '$home/council-clone' || exit 126\n"))
+        assertTrue(cmd.contains("export COUNCIL_CODEX_COMMAND='codex_exec'\n"))
+        assertTrue(cmd.contains("export COUNCIL_CLAUDE_COMMAND='claude_exec'\n"))
+        assertTrue(cmd.contains("export COUNCIL_EXECUTOR_PAIRING_ARM='1'\n"))
+        val tokenPath = "'$home/.shelly/services/council-executor/.executor-token'"
+        assertTrue(cmd.contains("[ -f $tokenPath ] || exit 127\n"))
+        // Tracing a sourced .bashrc may have turned on is off before the read,
+        // and the value is read (no command substitution a trace would expand).
+        val traceOff = cmd.indexOf("builtin set +o xtrace +o verbose; builtin trap - DEBUG\n")
+        val read = cmd.indexOf("IFS= builtin read -r COUNCIL_EXECUTOR_TOKEN < $tokenPath || [ -n \"\$COUNCIL_EXECUTOR_TOKEN\" ] || exit 127\n")
+        assertTrue(traceOff >= 0 && read > traceOff)
+        assertTrue(cmd.indexOf(". \"\$HOME/.bashrc\"") in 0 until traceOff)
+        assertTrue(cmd.contains("builtin export COUNCIL_EXECUTOR_TOKEN\n"))
+        assertFalse(cmd.contains("\$(cat"))
+        assertTrue(cmd.contains("exec /system/bin/linker64 '/data/lib/node' '$home/council-clone/dist/executor/server.js'\n"))
+        assertTrue(cmd.trimEnd('\n').endsWith("'$home/council-clone/dist/executor/server.js'"))
+        // node runs with the exec wrapper so it can spawn codex_exec (an app-data
+        // ELF) itself; set after `date`, and the STOP-ALL check stays last.
+        assertTrue(launch.execWrapper)
+        val lines = cmd.trimEnd('\n').split('\n')
+        val preload = lines.indexOf("export LD_PRELOAD='/data/lib/libexec_wrapper.so'")
+        assertTrue(preload > lines.indexOfFirst { it.startsWith("printf ") })
+        assertEquals(lines.size - 3, preload)
+        // ...right after the lib dir is put first on PATH, so the bare
+        // codex_exec resolves to the APK-extracted launcher.
+        assertEquals("export PATH='/data/lib':\"\$PATH\"", lines[lines.size - 4])
+        assertTrue(lines[lines.size - 2].startsWith("[ -e "))
     }
 
     private fun assertRefused(input: JSONObject, reason: String) {

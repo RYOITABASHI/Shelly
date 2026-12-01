@@ -18,7 +18,7 @@ class ResidencyLedgerCoreTest {
     private val boot = "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"
 
     private fun sample(
-        at: Long = 1_764_300_000_000L, svc: String = "council-facade", reason: String = "tick",
+        at: Long = 1_764_300_000_000L, svc: String = "council-executor", reason: String = "tick",
         pid: Int? = 4242, health: ResidencyLedgerCore.Health? = ResidencyLedgerCore.Health(true, listOf("codex", "claude"), 12),
         code: String? = null,
     ) = ResidencyLedgerCore.Sample(
@@ -52,7 +52,7 @@ class ResidencyLedgerCoreTest {
                 "heartbeatAt", "health", "versionCode", "reason", "code", "prev"),
             keys,
         )
-        assertTrue(c.startsWith("{\"v\":1,\"seq\":7,\"at\":1764300000000,\"elapsedRealtime\":99000,\"bootId\":\"$boot\",\"svc\":\"council-facade\""))
+        assertTrue(c.startsWith("{\"v\":1,\"seq\":7,\"at\":1764300000000,\"elapsedRealtime\":99000,\"bootId\":\"$boot\",\"svc\":\"council-executor\""))
         assertTrue(c.contains("\"health\":{\"ok\":true,\"cliSeatKinds\":[\"codex\",\"claude\"],\"ms\":12}"))
         assertTrue(c.endsWith(",\"reason\":\"tick\",\"code\":null,\"prev\":\"${"a".repeat(64)}\"}"))
         // Deterministic: the same sample gives the same bytes.
@@ -254,7 +254,7 @@ class ResidencyLedgerCoreTest {
         assertEquals("overlay_detected", o.getString("code"))
         assertEquals(17, o.getInt("valueLength"))
         assertFalse(o.has("value"))
-        assertNotNull(IngressAuditWriter.buildResidencyGuardLine(1L, "residency", "anchor_mismatch", "council-facade", null))
+        assertNotNull(IngressAuditWriter.buildResidencyGuardLine(1L, "residency", "anchor_mismatch", "council-executor", null))
         assertNull(IngressAuditWriter.buildResidencyGuardLine(1L, "other", "overlay_detected", null, 1))
         assertNull(IngressAuditWriter.buildResidencyGuardLine(1L, "residency", "anchor_mismatch", "unknown-svc", null))
     }

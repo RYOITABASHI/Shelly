@@ -1573,7 +1573,7 @@ patchCodex(libDir);
     //      and CLAUDE_ENV_FILE named a missing file (Bash-tool commands stayed in
     //      mksh). Also the musl channel's runner ~/.shelly-claude-musl-run.sh
     //      (claudeMuslRunnerScript, derived from the same function), started by
-    //      the native claude_exec launcher for council-facade.
+    //      the native claude_exec launcher for council-executor.
     private const val BASHRC_VERSION = 294
 
     // v250: see BASHRC_VERSION 250 — bash-only sourcing of ~/.bashrc.
@@ -1958,7 +1958,7 @@ patchCodex(libDir);
         }
 
         // On-device Claude Code, musl channel (#6 Step 2): the runner claude_exec
-        // starts (council-facade's COUNCIL_CLAUDE_COMMAND). Same write rules as
+        // starts (council-executor's COUNCIL_CLAUDE_COMMAND). Same write rules as
         // the glibc runner above: every launch, 0700, only run as `bash <file>`.
         val claudeMuslRunner = File(home, ".shelly-claude-musl-run.sh")
         try {
@@ -6359,7 +6359,7 @@ patchCodex(libDir);
      * $HOME/.shelly-claude-musl-run.sh, the musl channel's non-interactive
      * runner. Rewritten on every start like the glibc runner; run only as
      * `bash <file> <claude args>`, by the native `claude_exec` launcher
-     * (jni/shelly-claude-exec.c) that council-facade spawns as
+     * (jni/shelly-claude-exec.c) that council-executor spawns as
      * COUNCIL_CLAUDE_COMMAND. Not an agent runner: no __SHELLY_CLAUDE_AGENT_RUN.
      */
     internal fun claudeMuslRunnerScript(libDir: String): String {

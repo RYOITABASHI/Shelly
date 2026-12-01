@@ -30,33 +30,6 @@
       "bind": "aaa97ae345cecc081d71ce86ece6f2356cc134a7bc676b6632c4b3b219026eea"
     },
     {
-      "tool": "service_control",
-      "args": {
-        "action": "start",
-        "serviceId": "council-facade"
-      },
-      "target": "service:council-facade:start",
-      "bind": "b96fafccc07d696a3b9f093f869eda84e50ded9b6af5a8098aea81543fe4620f"
-    },
-    {
-      "tool": "service_control",
-      "args": {
-        "action": "status",
-        "serviceId": "council-facade"
-      },
-      "target": "service:council-facade:status",
-      "bind": "6fb59e1116f00774b818a63e41ee34fdbfbd99dcec1f76f568ed8fdda7c8f633"
-    },
-    {
-      "tool": "service_control",
-      "args": {
-        "action": "stop",
-        "serviceId": "council-facade"
-      },
-      "target": "service:council-facade:stop",
-      "bind": "4032e1e2d5f3393adc228f9d78ba314b1e2fc453f0c64bcc7ff51bfc3e6aa9b9"
-    },
-    {
       "tool": "request_pipeline_refire",
       "args": {
         "pipelineId": "devja"
@@ -153,7 +126,7 @@
       "expect": {
         "outcome": "refuse",
         "code": "invalid_params",
-        "message": "serviceId must be one of: article-delivery, council-facade, council-executor",
+        "message": "serviceId must be one of: article-delivery, council-executor",
         "audit": [
           "invalid_params",
           false
@@ -179,7 +152,7 @@
       "expect": {
         "outcome": "refuse",
         "code": "invalid_params",
-        "message": "serviceId must be one of: article-delivery, council-facade, council-executor",
+        "message": "serviceId must be one of: article-delivery, council-executor",
         "audit": [
           "invalid_params",
           false
@@ -319,7 +292,7 @@
       "tool": "service_control",
       "args": {
         "action": "stop",
-        "serviceId": "council-facade"
+        "serviceId": "council-executor"
       },
       "facts": {
         "exec": true,
@@ -505,7 +478,7 @@
       "tool": "service_control",
       "args": {
         "action": "stop",
-        "serviceId": "council-facade"
+        "serviceId": "council-executor"
       },
       "facts": {
         "exec": true,

@@ -1,4 +1,4 @@
-// codex_exec native entry point: council-facade's node spawns
+// codex_exec native entry point: council-executor's node spawns
 // COUNCIL_CODEX_COMMAND=codex_exec without a shell, so it must be an app-data
 // ELF that PATH resolves ($SHELLY_LIB_DIR/codex_exec, extracted from the APK
 // on every start, lib dir first on the facade's PATH) that runs
