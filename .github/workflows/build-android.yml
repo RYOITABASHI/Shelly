@@ -878,6 +878,8 @@ jobs:
           echo "Signing mode: ${mode} (expected current signer SHA-256 ${expected})"
 
       - name: Prepare pinned Tailcat optional payload
+        # Only builds that publish packs need it; keep PR builds independent of GitHub releases.
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
         run: |
           set -euo pipefail
           dest="${RUNNER_TEMP}/tailcat-payload"

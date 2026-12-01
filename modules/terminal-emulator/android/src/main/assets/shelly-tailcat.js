@@ -13,6 +13,11 @@ const TUNNEL_PORT = '43819';
 const MAX_BYTES = 1024 * 1024 * 1024;
 const TTL_MS = 10 * 60 * 1000;
 const IDLE_MS = 30 * 1000;
+// After the last byte is handed to Tailcat, its buffers and a slow relay can
+// still hold data; wait this long for the receipt instead of the idle limit.
+const RECEIPT_MS = 3 * 60 * 1000;
+// A worker killed outright (low-memory killer, force-stop) runs no cleanup.
+const STALE_MS = 60 * 1000;
 const MAGIC = 'SHELLY-FILE-1';
 const ACTIVE = new Set(['starting', 'waiting', 'transferring', 'stopping']);
 const ID_RE = /^[a-f0-9]{32}$/;
@@ -130,7 +135,27 @@ async function receive(input, dir, progress) {
     try { fs.unlinkSync(temp); } catch { /* no partial file survives */ }
   }
 }
+// Clean up after workers that died without their finally block: drop the
+// credential from status.json, delete partial files, mark the session expired.
+function sweepStale() {
+  let root;
+  try { root = rootDir(); } catch { return; }
+  for (const id of fs.readdirSync(root)) {
+    if (!ID_RE.test(id)) continue;
+    try {
+      const dir = path.join(root, id);
+      const status = read(dir);
+      if (!ACTIVE.has(status.phase) || Date.now() < status.expiresAt + STALE_MS) continue;
+      try { fs.unlinkSync(path.join(dir, 'request.json')); } catch { /* consumed */ }
+      if (status.directory && path.dirname(status.directory) === path.join(process.env.HOME, 'tailcat-inbox')) {
+        try { fs.unlinkSync(path.join(status.directory, '.incoming')); } catch { /* none */ }
+      }
+      save(dir, { ...status, phase: 'expired', address: undefined });
+    } catch { /* unreadable session: leave it */ }
+  }
+}
 async function start(request) {
+  sweepStale();
   binary();
   if (!request || !['send', 'receive'].includes(request.mode)) throw new Error('invalid-request');
   if (request.mode === 'send') {
@@ -160,7 +185,7 @@ async function worker(id) {
     save(dir, { ...read(dir), phase: 'stopped', address: undefined });
     return;
   }
-  let state = read(dir), child, listener, socket, stopped = false, expired = false, timer, forceTimer;
+  let state = read(dir), child, listener, socket, stopped = false, expired = false, done = false, timer, forceTimer;
   let lastWrite = 0;
   // Killing Tailcat on one side sends the peer nothing, so a stalled stream
   // would otherwise hang (and keep a partial file) until the 10-minute lease.
@@ -169,6 +194,7 @@ async function worker(id) {
   function update(patch) { state = { ...state, ...patch }; save(dir, state); }
   function progress(bytes, total) {
     lastActivity = Date.now();
+    if (stopped || done) return; // Never move 'stopping'/'complete' back to 'transferring'.
     if (Date.now() - lastWrite < 250 && bytes !== total) return;
     lastWrite = Date.now(); update({ phase: 'transferring', bytes, total });
   }
@@ -181,6 +207,8 @@ async function worker(id) {
   }
   // Closing the UI sets stop; the lease also expires if Android kills the app's UI process.
   timer = setInterval(() => {
+    // Once complete, a late stop or the lease must not relabel the result.
+    if (done) return;
     if (!stopped && (fs.existsSync(path.join(dir, 'stop')) || Date.now() >= state.expiresAt)) {
       stopped = true; expired = Date.now() >= state.expiresAt;
       update({ phase: 'stopping', address: undefined }); halt();
@@ -265,10 +293,13 @@ async function worker(id) {
       // Keep stdin open after the payload: closing it lets Tailcat drop the
       // connection before the receiver has read everything (seen on device).
       await pipeline(source, child.stdin, { end: false });
-      const ok = await Promise.race([receipt, closed.then(() => false)]);
-      if (!ok) throw new Error('transfer-failed');
       lastActivity = 0;
-      if (!stopped) update({ phase: 'complete', address: undefined });
+      let receiptTimer;
+      const ok = await Promise.race([receipt, closed.then(() => false),
+        new Promise((resolve) => { receiptTimer = setTimeout(() => resolve(false), RECEIPT_MS); })]);
+      clearTimeout(receiptTimer);
+      if (!ok) throw new Error('transfer-failed');
+      if (!stopped) { done = true; update({ phase: 'complete', address: undefined }); }
       child.stdin.end();
       await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5000))]);
     } else {
@@ -282,7 +313,7 @@ async function worker(id) {
       connection.end('SHELLY-OK\n');
       // The file is verified and saved; the receipt is sent. Report success
       // before waiting for the peer to close, which it may never do cleanly.
-      if (!stopped) update({ phase: 'complete', file, address: undefined });
+      if (!stopped) { done = true; update({ phase: 'complete', file, address: undefined }); }
       await Promise.race([once(connection, 'close').catch(() => {}), new Promise((resolve) => setTimeout(resolve, 10000))]);
       // Tailcat owns the userspace TCP stack; give its final packets time to drain.
       await new Promise((resolve) => setTimeout(resolve, 5000));
@@ -298,7 +329,7 @@ async function worker(id) {
       await once(child, 'close').catch(() => {});
     }
     clearTimeout(forceTimer);
-    if (stopped) update({ phase: expired ? 'expired' : 'stopped', address: undefined });
+    if (stopped && !done) update({ phase: expired ? 'expired' : 'stopped', address: undefined });
     // Remove capability strings and request paths as soon as the session terminates.
     try { fs.unlinkSync(path.join(dir, 'request.json')); } catch { /* already consumed */ }
   }

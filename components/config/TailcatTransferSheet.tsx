@@ -32,6 +32,8 @@ export function TailcatTransferSheet({ onClose }: { onClose: () => void }) {
   const close = () => { void stop(); onClose(); };
   useEffect(() => {
     mounted.current = true;
+    // Do not show the previous session's final result when the sheet reopens.
+    if (!isTailcatActive(useTailcatStore.getState().status)) setStatus(null);
     client.available().then((ready) => { if (mounted.current) setInstalled(ready); });
     const poll = setInterval(async () => {
       if (polling.current) return;
