@@ -18,6 +18,9 @@ import org.json.JSONObject
  * first check action consent bound to the exact verified policy snapshot.
  * Without it, use the conservative legacy step 7 and dialog-only rule path.
  * A changed/unverified policy cannot use action consent; RN may ask again.
+ * Last, as RN's step 8b, the owner's "Skip all approvals" switch stands in
+ * for the tap (a one-time 'once', no rule written) for a request that passed
+ * everything above but matched no rule.
  */
 object McpTypedOpDecision {
     // ── Request verification (lib/mcp-request-auth.ts verifyMcpRequest) ────
@@ -191,6 +194,16 @@ object McpTypedOpDecision {
     val REQUEST_ID_REUSED = Refusal("invalid_params", "requestId was already used for another agent")
     /** lib/mcp-server-bridge.ts EXPIRED: the client's 100 s wait ended before the launch. */
     val EXPIRED = Refusal("approval_timeout", "the request expired before the run could start")
+    /**
+     * "Skip all approvals" answered the request, but by the launch the switch
+     * was off, STOP-ALL was on or the switch was written meanwhile
+     * (ApprovalSwitchCore's token). Nobody tapped either, so nothing starts:
+     * the same code as [NOT_ATTENDED], its own wording.
+     */
+    val APPROVE_ALL_WITHDRAWN = Refusal(
+        "not_attended",
+        "\"Skip all approvals\" was turned off (or STOP-ALL turned on) before the run could start, and nobody can approve it now; call run_agent again",
+    )
 
     /** Past the client's wait (receivedAt + [MAX_REQUEST_AGE_MS]). */
     fun isExpired(receivedAtMs: Long, nowMs: Long): Boolean = nowMs - receivedAtMs > MAX_REQUEST_AGE_MS
@@ -230,6 +243,12 @@ object McpTypedOpDecision {
         fun existingTicket(principal: String, requestId: String): McpRunTickets.Ticket?
         /** The id of the always-allow rule matching (principal, run_agent, target, bind), or null. */
         fun matchRule(principal: String, target: String, bind: String): String?
+        /**
+         * The owner's "Skip all approvals" switch (ApproveAllStore), on and
+         * STOP-ALL not active, as one ApprovalSwitchCore token taken when the
+         * decision began. False when off, unreadable, or not wired (fail closed).
+         */
+        fun approveAllOn(): Boolean = false
         fun rnLive(): Boolean
     }
 
@@ -238,8 +257,19 @@ object McpTypedOpDecision {
         data class Refuse(val refusal: Refusal, val agentId: String?, val taint: Boolean = false) : Outcome()
         /** A repeated requestId: answer with this run, launch nothing. */
         data class Existing(val agentId: String, val ticket: McpRunTickets.Ticket) : Outcome()
-        /** A rule matched a fully cleared request: audit, then launch. */
-        data class Execute(val agentId: String, val requestId: String?, val ruleId: String, val target: String, val bind: String) : Outcome()
+        /**
+         * A fully cleared request: audit, then launch. [ruleId] is the rule
+         * that matched; null exactly when [approveAll] ("Skip all approvals"
+         * answered it once, no rule).
+         */
+        data class Execute(
+            val agentId: String,
+            val requestId: String?,
+            val ruleId: String?,
+            val target: String,
+            val bind: String,
+            val approveAll: Boolean = false,
+        ) : Outcome()
         /** No match / undecidable, RN live: move the original file into requests/; never answer it here. */
         data class Handoff(val agentId: String?) : Outcome()
     }
@@ -319,10 +349,20 @@ object McpTypedOpDecision {
             // 8. always-allow rule — only now, after every deny class.
             IngressDecision.Stage.ALWAYS_ALLOW to {
                 val ruleId = s.matchRule(req.principal, target(), bind!!)
-                if (ruleId == null) noMatch(agentId()) else Outcome.Execute(agentId(), args!!.requestId, ruleId, target(), bind!!)
+                if (ruleId == null) null else Outcome.Execute(agentId(), args!!.requestId, ruleId, target(), bind!!)
+            },
+            // 8b. "Skip all approvals" (RN step 8b): a one-time 'once', no rule
+            // written. Reached only after every deny class and a rule miss;
+            // off: nobody to answer here (RN's dialog when it is live).
+            IngressDecision.Stage.APPROVE_ALL to {
+                if (s.approveAllOn()) {
+                    Outcome.Execute(agentId(), args!!.requestId, null, target(), bind!!, approveAll = true)
+                } else {
+                    noMatch(agentId())
+                }
             },
         )
-        // ALWAYS_ALLOW always answers, so null never reaches here; fail closed if it did.
+        // APPROVE_ALL always answers, so null never reaches here; fail closed if it did.
         return IngressDecision.evaluate(IngressDecision.OP_RUN_AGENT, hooks) ?: Outcome.Refuse(NOT_ATTENDED, args?.agentId)
     }
 

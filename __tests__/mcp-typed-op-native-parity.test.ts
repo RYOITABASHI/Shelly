@@ -184,9 +184,34 @@ describe('headless consumer wiring (structural)', () => {
     const stop = consumer.slice(consumer.indexOf('fun stop(clearPending'), consumer.indexOf('private fun startObserver'));
     expect(stop).toMatch(/stopped = true\s*\/\/[\s\S]*?synchronized\(commitLock\) \{ \}/);
     const exec = consumer.slice(consumer.indexOf('private fun execute'), consumer.indexOf('private fun recheck'));
-    expect(exec).toMatch(/synchronized\(commitLock\) \{\s*McpRunLauncher\.launch/);
+    expect(exec).toMatch(/synchronized\(commitLock\) \{\s*underApproveAll\(approveAllToken\) \{\s*McpRunLauncher\.launch/);
     expect(exec).toMatch(/!isCurrent\(\)\) refusal = McpTypedOpDecision\.REVOKED/);
     expect(exec).toMatch(/McpTypedOpDecision\.isExpired\(request\.receivedAtMs/);
+  });
+
+  // RN step 8b, natively: "Skip all approvals" answers a cleared run_agent
+  // once, only through its ApprovalSwitchCore token, and never as a rule.
+  it('"Skip all approvals" launches only inside its token, takes the token at the decision, and re-checks like a tap', () => {
+    const dec = kt('McpTypedOpDecision.kt');
+    const decide = dec.slice(dec.indexOf('fun decide(req: Request'), dec.indexOf('// ── Result files'));
+    // After the rule miss, last; off = the old no-match path.
+    expect(decide).toMatch(/Stage\.ALWAYS_ALLOW to \{[\s\S]*?if \(ruleId == null\) null else Outcome\.Execute/);
+    expect(decide).toMatch(/Stage\.APPROVE_ALL to \{\s*if \(s\.approveAllOn\(\)\) \{\s*Outcome\.Execute\(agentId\(\), args!!\.requestId, null, target\(\), bind!!, approveAll = true\)\s*\} else \{\s*noMatch\(agentId\(\)\)/);
+    // The consumer reads the switch only as a token, when the decision asks.
+    const proc = consumer.slice(consumer.indexOf('var approveAllToken: Long? = null'), consumer.indexOf('private fun refuse('));
+    expect(proc).toMatch(/override fun approveAllOn\(\): Boolean \{\s*approveAllToken = try \{ ApprovalSwitches\.approveAllToken\(app\) \}/);
+    expect(proc).toMatch(/McpTypedOpDecision\.decide\(request, decisionSteps, now\)/);
+    expect(proc).toContain('execute(request, claimed, outcome, if (outcome.approveAll) approveAllToken else null)');
+    // The whole launch (grant check, ticket write, audit line, intent) runs under the token.
+    expect(consumer).toMatch(/private fun underApproveAll\(token: Long\?, launch: \(\) -> McpRunLauncher\.Result\): McpRunLauncher\.Result\? =\s*if \(token == null\) launch\(\) else ApprovalSwitches\.withApproveAllToken\(app, token, launch\)/);
+    const exec = consumer.slice(consumer.indexOf('private fun execute'), consumer.indexOf('private fun underApproveAll'));
+    expect(exec).toMatch(/if \(x\.approveAll && approveAllToken == null\) \{\s*refuse\(request, claimed, McpTypedOpDecision\.APPROVE_ALL_WITHDRAWN/);
+    expect(exec).toMatch(/\} \?: run \{[\s\S]*?refusal = McpTypedOpDecision\.APPROVE_ALL_WITHDRAWN/);
+    expect(exec).toContain('policyPin = if (x.approveAll) null else');
+    // recheck: a switch launch is never an action consent and has no rule to re-match.
+    const recheck = consumer.slice(consumer.indexOf('private fun recheck'), consumer.indexOf('private fun handOff'));
+    expect(recheck).toContain('val approved = x.ruleId != null && steps.actionRule(principal, x.target, x.bind) == x.ruleId');
+    expect(recheck).toContain('if (!approved && !x.approveAll && steps.matchRule(principal, x.target, x.bind) != x.ruleId)');
   });
 
   it('the audit line is written inside beforeWrite, before the launch, and a failed write refuses', () => {

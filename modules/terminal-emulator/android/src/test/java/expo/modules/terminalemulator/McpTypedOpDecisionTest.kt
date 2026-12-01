@@ -34,6 +34,7 @@ class McpTypedOpDecisionTest {
         var rule: String? = "r_0123456789abcdef",
         var live: Boolean = false,
         var approved: String? = null,
+        var approveAll: Boolean = false,
     ) : McpTypedOpDecision.Steps {
         val calls = ArrayList<String>()
         override fun typedOpsOn(): Boolean { calls.add("typedOps"); return typedOps }
@@ -45,7 +46,72 @@ class McpTypedOpDecisionTest {
         override fun step7(agent: JSONObject): Decision { calls.add("step7"); return step7 }
         override fun existingTicket(principal: String, requestId: String): McpRunTickets.Ticket? { calls.add("existing"); return existing }
         override fun matchRule(principal: String, target: String, bind: String): String? { calls.add("rule"); return rule }
+        override fun approveAllOn(): Boolean { calls.add("approveAll"); return approveAll }
         override fun rnLive(): Boolean { calls.add("live"); return live }
+    }
+
+    // ── "Skip all approvals" (RN step 8b, natively) ───────────────────────
+
+    @Test
+    fun switchAnswersAClearedRuleMissOnceWithoutARule() {
+        val s = FakeSteps(rule = null, approveAll = true, live = false)
+        val o = McpTypedOpDecision.decide(request(), s, now)
+        assertTrue(o is Outcome.Execute)
+        o as Outcome.Execute
+        assertTrue(o.approveAll)
+        assertEquals(null, o.ruleId)
+        assertEquals("agent:daily", o.target)
+        assertEquals(McpAgentBinding.bindingHash(s.agent!!), o.bind)
+        // Last, after every deny class and the rule; nobody is asked to tap.
+        assertEquals(listOf("typedOps", "epoch", "agent", "halted", "tainted", "step7", "rule", "approveAll"), s.calls)
+        // RN live does not matter: the switch answers before any handoff.
+        val live = FakeSteps(rule = null, approveAll = true, live = true)
+        assertTrue((McpTypedOpDecision.decide(request(), live, now) as Outcome.Execute).approveAll)
+        assertFalse("live" in live.calls)
+    }
+
+    @Test
+    fun aMatchingRuleWinsOverTheSwitch() {
+        val s = FakeSteps(approveAll = true)
+        val o = McpTypedOpDecision.decide(request(), s, now) as Outcome.Execute
+        assertFalse(o.approveAll)
+        assertEquals("r_0123456789abcdef", o.ruleId)
+        assertFalse("approveAll" in s.calls)
+    }
+
+    @Test
+    fun switchOffKeepsTheNoMatchPath() {
+        assertEquals("not_attended", refusalCode(McpTypedOpDecision.decide(request(), FakeSteps(rule = null, live = false), now)))
+        assertTrue(McpTypedOpDecision.decide(request(), FakeSteps(rule = null, live = true), now) is Outcome.Handoff)
+    }
+
+    @Test
+    fun theSwitchNeverRescuesADenyClassOrAnUndecidableAgent() {
+        val cases = listOf<Pair<(FakeSteps) -> Unit, String>>(
+            Pair({ it.typedOps = false }, "disabled"),
+            Pair({ it.epoch = false }, "revoked"),
+            Pair({ it.agent = null }, "unknown_agent"),
+            Pair({ it.halted = true }, "halted"),
+            Pair({ it.tainted = true }, "tainted"),
+            Pair({ it.step7 = Decision.POLICY_DENIED }, "policy_denied"),
+            // Declared actions (native step 7 cannot clear them): no switch here.
+            Pair({ it.step7 = Decision.UNDECIDABLE }, "not_attended"),
+        )
+        for ((setup, code) in cases) {
+            val s = FakeSteps(rule = null, approveAll = true)
+            setup(s)
+            assertEquals(code, code, refusalCode(McpTypedOpDecision.decide(request(), s, now)))
+            assertFalse(code, "approveAll" in s.calls)
+        }
+    }
+
+    @Test
+    fun aRepeatedRequestIdReturnsTheExistingRunBeforeTheSwitch() {
+        val t = McpRunTickets.Ticket("mr_" + "b".repeat(32), principal, "req-12345678", "daily", "running", null, now - 1000, now - 900, null, null, null, null)
+        val s = FakeSteps(existing = t, rule = null, approveAll = true)
+        val o = McpTypedOpDecision.decide(request(JSONObject().put("agentId", "daily").put("requestId", "req-12345678")), s, now)
+        assertTrue(o is Outcome.Existing)
+        assertFalse("approveAll" in s.calls)
     }
 
     private fun request(args: JSONObject = JSONObject().put("agentId", "daily"), tool: String = "run_agent", ageMs: Long = 100L) =

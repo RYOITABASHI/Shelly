@@ -105,6 +105,7 @@ Phase 1 の受け入れは「受理＋監査＋承認状態つきの記録＋同
 
 実測：
 - 判定コア：`McpTypedOpDecision.decide(req, steps, nowMs)`（`McpTypedOpDecision.kt:247-290`）は純関数だが、`Request` は `parseRequest`（HMAC・`ingress.kind=="mcp"`・32 hex principal 必須、`:118-147`）でしか作れない。判定順：設定 ON → op/引数 → epoch → target 有効 → **STOP-ALL（`halted`）** → taint（`tainted`）→ action-consent → native step 7 → requestId 冪等 → **常時許可（principal, op, target, bind）** → RN 生存なら引き渡し、そうでなければ `not_attended`。RN 側に同順の写し（`lib/mcp-server-bridge.ts:2178-2281`）＋ step 8b 全体承認省略スイッチ（`isApproveAllWithoutAskingOn`、正本は native `ApproveAllStore`）＋ 90 秒の承認ダイアログ。
+  - 2026-12-01 追記（ブランチ `feat/native-approval-skip`）：native の run_agent にも step 8b を入れた（`IngressDecision.STAGES[run_agent]` の最後に `APPROVE_ALL`）。常時許可に一致しなかった場合、スイッチ ON なら native がその場で 1 回だけ許可して起動し、OFF なら従来どおり引き渡し / `not_attended`。詳細は DEFERRED.md の同名の節。
 - 監査：`IngressAuditWriter.kt` は kind/event/フィールドが**閉じた集合**（`MCP_KINDS`・`NATIVE_MCP_KINDS`・`NATIVE_MCP_EVENTS`、`principal` は 32 hex、`code` は `^[a-z_]{1,32}$`）。callId・run handle・origin・correlation のフィールドは**現行に無い**。本文は一切書かない設計（`:188`）。
 - 常時許可：`McpAlwaysAllowStore.kt`（Keystore HMAC、`principal\0op\0target` キー、`TYPED_OPS=['run_agent']` 固定、principal 32 hex）。設定画面 `McpAlwaysAllowSection`（一覧・取消のみ）。
 - 全体承認省略スイッチ：`ApproveAllStore`（native、Keystore）／`lib/approve-all-without-asking.ts`。

@@ -275,6 +275,14 @@ Why not now: この VM からは端末を操作できない。Kotlin・Shizuku �
 - スイッチの切り替え・STOP-ALL・承認の送信は `ApprovalSwitchCore` の 1 つのロックと世代番号で直列化（下の「すべての承認を省略」と共通）。実行中のヘッドレスコマンドは STOP-ALL では止めない（自分のタイムアウト、最大 90 秒で終わる。RN 経路と同じ）。
 - 同期が必要な重複: `McpRawToolDecision.kt` の各関数に「KEEP IN SYNC」（`__tests__/fixtures/mcp-raw-tool-cases.json` と `__tests__/mcp-raw-tool-native.test.ts` が検査）。ゲート判定そのものは TS 1 か所（`lib/mcp-raw-gate.ts`、資産は `pnpm build:mcp-raw-gate` で再生成）。
 
+### native の run_agent でも「すべての承認を省略」が効くようにした — 実装済み・実機未検証（2026-12-01、ブランチ `feat/native-approval-skip`）(P1、セキュリティ)
+
+- 何をしたか（オーナー承認済み）: これまで RN 専用だった run_agent の step 8b（全体承認省略スイッチ）を、headless の native 判定にも入れた。Shelly が前面にいない・RN が止まっている間でも、スイッチ ON なら MCP の run_agent が `not_attended` で落ちずに起動する。service_control / request_pipeline_refire と submit_instruction はすでに native で効いており、run_agent だけが抜けていた。raw ツールは別スイッチ「MCP: 承認なしで実行」で、従来から native で効いている。
+- 判定順: `IngressDecision.STAGES[run_agent]` の最後に `APPROVE_ALL`（RN と同じく常時許可の後）。そこまで来るのは、設定・epoch・対象・STOP-ALL・taint・action-consent・native step 7・冪等をすべて通り、常時許可に一致しなかった要求だけ。native step 7 が CLEARABLE とするのはアクションを宣言していないエージェントだけなので、アクションを宣言したエージェントは従来どおり RN（生存時）か `not_attended` に行く。スイッチはルールを書かない 1 回限りの許可（RN の 'once' と同じ）で、ラン自体は外部入力扱いのまま。
+- 原子性: スイッチは判定がその段に来た時点で ApprovalSwitchCore のトークンとして読み、起動（許可の再確認・チケット書き込み・監査行・intent）全体を `ApprovalSwitches.withApproveAllToken` の中で行う。判定の後に OFF / STOP-ALL / スイッチの書き込みがあれば何も書かずに `not_attended`（専用の文言）で答える。ロック順は commitLock → ApprovalSwitchCore → McpRunTickets で、ランチャー入口の switch → tickets と同じ向き。サービス開始時の再確認はタップ時と同じ（`McpRunAuthorization` の ruleId なしの許可）。監査行は `mcp_typed_op_executing` に `code: "approve_all"`。
+- 変えていないもの: 書き込み系 3 操作（stage_install / update_delivery_script / update_pipeline_config）は従来どおり毎回承認、STOP-ALL で両スイッチ OFF、taint 付きは対象外、常時許可ルールの扱い。
+- 実機で確認すること: スイッチ ON・Shelly を背面にした状態で、アクションなしのエージェントへ MCP の run_agent → 起動し `run_agent … auto-approved once (approveAllWithoutAsking)` が logcat に出る。OFF では `not_attended`。STOP-ALL 中は `halted`。アクションを宣言したエージェントは従来どおり。Gradle の JVM テスト（`McpTypedOpDecisionTest`、`IngressDecisionTest`）は CI で確認。
+
 ### 「すべての承認を省略」マスタースイッチ — 実装済み・実機 / Gradle 未検証（2026-11-19、ブランチ `feat/mcp-skip-approval`）(P1、セキュリティ)
 
 - 何をしたか: オーナー要望で、設定 → Agents の「すべての承認を省略（危険）」（`settings.approveAllWithoutAsking` は表示用の写し、正本は native の Keystore HMAC スイッチ `ApproveAllStore`）。ON の間、有人実行の CLI ステップのエスカレーション・実行ごとのアクション（draft / notify / webhook / api-call / social-post / cli / intent）・AI ペインとウィジェットの登録確認・MCP の run_command / write_file / run_agent を、表示せずに許可で答える。オーナーの決定で、自分の POLICY-001「ask」ルールとホーム内の destructive（`rm -rf ~/x` 等）も答える。ON にすると「MCP: 承認なしで実行」も ON になる。
