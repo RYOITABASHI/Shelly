@@ -207,7 +207,7 @@ describe('lock-screen prompt (native only; source invariants)', () => {
 
   it('approval only after the keyguard was dismissed; deny without authentication', () => {
     expect(act).toContain('km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback()');
-    expect(act).toMatch(/override fun onDismissSucceeded\(\) \{\s*if \(e\.machine\.dismissSucceeded\(/);
+    expect(act).toMatch(/override fun onDismissSucceeded\(\) \{\s*val approved = synchronized\(IngressHaltCoordinator\.lock\) \{\s*IngressHaltCoordinator\.owns\(e\.callId\) && e\.machine\.dismissSucceeded\(/);
     expect(act).toContain('override fun onDismissCancelled() = authFailed(e)');
     expect(act).toContain('override fun onDismissError() = authFailed(e)');
     expect(act).toContain('if (e.machine.deny(System.currentTimeMillis()))');

@@ -142,7 +142,7 @@ class TerminalSessionService : Service() {
         Log.i(TAG, "Service created sessions=${sessionRegistry.size} ids=${sessionRegistry.keys.joinToString(",")}")
         createNotificationChannel()
         instance = this
-        runCatching { StopAllSwitches.enforceAtStart(applicationContext, "service start") }
+        runCatching { IngressHaltCoordinator.reconcile(applicationContext) }
         // A council-executor that outlived an app restart: the STOP-ALL watcher
         // covers it from its persisted launch identity (ManagedServiceSupervisor).
         runCatching { ManagedServiceSupervisor.adoptPersisted(applicationContext) }
@@ -799,14 +799,19 @@ class TerminalSessionService : Service() {
             // target, rule; McpRunLauncher.authorizeStart, under the ticket lock
             // shared with token revoke). Anything else skips it.
             var mcpStarted = false
+            var mcpHaltGeneration: Long? = null
             var mcpActionsPreapproved = false
             // Taken the moment the run returns (before any cleanup): bounds which
             // run log / result file belong to this MCP run.
             var runEndMs = 0L
             try {
                 if (mcpRunHandle != null) {
-                    mcpStarted = McpRunTickets.markRunning(applicationContext, mcpRunHandle, agentId, mcpPrincipal) {
-                        McpRunLauncher.authorizeStart(applicationContext, mcpRunHandle, agentId, mcpPrincipal) { mcpActionsPreapproved = it }
+                    mcpStarted = synchronized(IngressHaltCoordinator.lock) {
+                        mcpHaltGeneration = IngressHaltCoordinator.generation()
+                        McpRunTickets.markRunning(applicationContext, mcpRunHandle, agentId, mcpPrincipal) {
+                            if (IngressHaltCoordinator.halted(applicationContext)) McpRunTickets.REASON_HALTED
+                            else McpRunLauncher.authorizeStart(applicationContext, mcpRunHandle, agentId, mcpPrincipal) { mcpActionsPreapproved = it }
+                        }
                     }
                 }
                 if (mcpRunHandle != null && !mcpStarted) {
@@ -820,6 +825,7 @@ class TerminalSessionService : Service() {
                         tainted = tainted,
                         unattended = unattended || mcpActionsPreapproved,
                         mcpActionsPreapproved = mcpActionsPreapproved,
+                        mcpHaltGeneration = mcpHaltGeneration,
                         notificationText = notificationText,
                         notificationPackage = notificationPackage,
                         origin = origin,

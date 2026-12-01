@@ -53,6 +53,8 @@ object LauncherSubmissionCore {
         McpRunTickets.SUB_DENIED_BY_USER -> "denied_by_user"
         McpRunTickets.SUB_EXPIRED -> "expired"
         McpRunTickets.SUB_CONSUMED -> "consumed"
+        IngressHaltCoordinator.STOP_ALL -> IngressHaltCoordinator.STOP_ALL
+        "cancelled" -> "cancelled"
         STATE_STALE -> "stale"
         else -> "unknown"
     }

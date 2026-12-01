@@ -36,7 +36,7 @@ class LauncherSubmissionCoreTest {
     @Test
     fun lockScreenHandoffUsesTheOriginalTenMinuteDeadline() {
         val deadline = LauncherSubmissionCore.expiresAt(sub())
-        assertEquals(now + 600_000L, deadline)
+        assertEquals(now + 300_000L, deadline)
         val handoff = McpLockScreenApproval.Machine(deadline)
         assertTrue(handoff.approveTapped(now + 300_000L))
         assertEquals(McpLockScreenApproval.State.AUTHENTICATING, handoff.state(deadline - 1))

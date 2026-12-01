@@ -4,7 +4,7 @@
  *  - runAgentOrchestratedBody re-checks the kill-switch before every step and
  *    the run waiter aborts on it, so a chain halted mid-run schedules nothing
  *    further, never runs the final (action) step, and records 'skipped';
- *  - haltAllAgents also terminates in-flight runs via haltInflightRunsCommand,
+ *  - haltAllAgents waits for the native halt coordinator,
  *    which tolerates a missing locks dir, garbage / stale pid files and
  *    already-dead processes, and never signals a non-agent process.
  *
@@ -15,6 +15,7 @@ jest.mock('@/lib/home-path', () => ({
 }));
 
 const mockTerminalEmulator = {
+  haltIngress: jest.fn(async (_ids: string[]): Promise<string[]> => []),
   cancelAgent: jest.fn(async () => undefined),
   execCommand: jest.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' })),
   runAgent: jest.fn(async () => undefined),
@@ -31,11 +32,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
-import { spawnSync } from 'child_process';
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
-import { haltAllAgents, haltInflightRunsCommand, runAgentNow } from '@/lib/agent-manager';
+import { haltAllAgents, runAgentNow } from '@/lib/agent-manager';
 import { generateRunScript } from '@/lib/agent-executor';
 import { useAgentStore } from '@/store/agent-store';
 import { Agent } from '@/store/types';
@@ -174,36 +171,26 @@ describe('haltAllAgents — in-flight termination', () => {
     useAgentStore.getState().setHalted(false);
   });
 
-  it('kills in-flight runs after writing the sentinel, with the live shell $HOME', async () => {
+  it('calls native halt with the FGS absent and waits for its acknowledgement', async () => {
     useAgentStore.getState().setAgents([makeAgent(AGENT_ID)]);
-    const commands: string[] = [];
-    await haltAllAgents(async (cmd) => {
-      commands.push(cmd);
-      return '';
-    });
+    let acknowledge!: (failures: string[]) => void;
+    mockTerminalEmulator.haltIngress.mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve; }));
+    const shell = jest.fn(async () => '');
+    const completed = jest.fn();
+    const halt = haltAllAgents(shell).then(completed);
     expect(useAgentStore.getState().halted).toBe(true);
-    const sentinelIdx = commands.findIndex((c) => c.includes('.halted'));
-    const killIdx = commands.indexOf(haltInflightRunsCommand());
-    expect(sentinelIdx).toBeGreaterThanOrEqual(0);
-    expect(killIdx).toBeGreaterThan(sentinelIdx);
-    const kill = haltInflightRunsCommand();
-    expect(kill).toContain('d="$HOME/.shelly/agents/locks"');
-    expect(kill).not.toContain('/home/shelly-test');
-    expect(kill).not.toMatch(/set -e/);
+    expect(mockTerminalEmulator.haltIngress).toHaveBeenCalledWith([AGENT_ID]);
+    expect(completed).not.toHaveBeenCalled();
+    acknowledge([]);
+    await halt;
+    expect(completed).toHaveBeenCalledTimes(1);
+    expect(shell).not.toHaveBeenCalled();
   });
 
-  it('a failed termination command is reported, not swallowed (alarms and sentinel still applied)', async () => {
-    useAgentStore.getState().setAgents([makeAgent(AGENT_ID)]);
-    const commands: string[] = [];
-    await expect(
-      haltAllAgents(async (cmd) => {
-        commands.push(cmd);
-        if (cmd === haltInflightRunsCommand()) throw new Error('exec failed');
-        return '';
-      }),
-    ).rejects.toThrow(/in-flight run termination failed/);
+  it('surfaces native termination failures while keeping the halt flag', async () => {
+    mockTerminalEmulator.haltIngress.mockResolvedValueOnce(['run termination failed']);
+    await expect(haltAllAgents(jest.fn())).rejects.toThrow(/run termination failed/);
     expect(useAgentStore.getState().halted).toBe(true);
-    expect(commands.some((c) => c.includes('.halted'))).toBe(true);
   });
 
   it('the generated .sh records the lock holder start time and refuses to dispatch once halted', () => {
@@ -214,85 +201,6 @@ describe('haltAllAgents — in-flight termination', () => {
     expect(dispatch.slice(0, 600)).toContain('[ -f "${HOME:-}/.shelly/agents/.halted" ]');
   });
 
-  // Real bash + /proc (Linux CI; Git Bash's MSYS /proc also works). Skipped
-  // when no bash with a readable /proc/self/stat is on PATH.
-  const hasProc = spawnSync('bash', ['-c', 'test -r /proc/self/stat && test -r /proc/$$/cmdline'], { encoding: 'utf8' }).status === 0;
-  (hasProc ? it : it.skip)('real bash, production launch shape: kills a SOURCED run + its children, spares others, keeps live pid files', () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-halt-inflight-'));
-    // 1) No locks dir at all: exits 0.
-    let r = spawnSync('bash', ['-c', haltInflightRunsCommand()], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
-    expect(r.status).toBe(0);
-
-    const agents = path.join(home, '.shelly/agents');
-    const locks = path.join(agents, 'locks');
-    fs.mkdirSync(locks, { recursive: true });
-    fs.mkdirSync(path.join(home, 'tmp'), { recursive: true });
-    fs.mkdirSync(path.join(home, 'models'), { recursive: true });
-    // The run script takes the lock with the REAL generated acquire function,
-    // starts a child, then blocks — like a step waiting on curl/node.
-    const acquire = acquireLockFunction(generateRunScript(makeAgent('live')));
-    fs.writeFileSync(
-      path.join(agents, 'run-agent-live.sh'),
-      [
-        'LOCK_FILE="$HOME/.shelly/agents/locks/live.pid"',
-        'LOCK_DIR="$LOCK_FILE.lockdir"',
-        acquire,
-        'shelly_try_acquire_lock_file',
-        'sleep 30 </dev/null >/dev/null 2>&1 &',
-        'echo $! > "$HOME/child.pid"',
-        // local_llm_start_idle_watcher's shape: a background subshell meant to
-        // outlive the run (it unloads llama-server later).
-        '( while :; do sleep 1; done ) </dev/null >/dev/null 2>&1 &',
-        'echo $! > "$HOME/models/llama-server-watcher.pid"',
-        'sleep 30',
-      ].join('\n') + '\n',
-    );
-    // shelly-exec.c's shape: `bash <tmp cmd file>`, and the cmd file SOURCES
-    // the script, so the lock holder's cmdline never names run-agent-*.
-    fs.writeFileSync(path.join(home, 'tmp/.shelly-exec-cmd-x1'), 'export HOME\n. "$HOME/.shelly/agents/run-agent-live.sh"\n');
-    fs.writeFileSync(path.join(locks, 'garbage.pid'), 'not-a-pid\n');
-    fs.writeFileSync(path.join(locks, 'empty.pid'), '');
-    fs.writeFileSync(path.join(locks, 'stale.pid'), '4194000\n');
-    fs.mkdirSync(path.join(locks, 'stale.pid.lockdir'));
-    fs.writeFileSync(path.join(home, 'halt-inflight.sh'), haltInflightRunsCommand());
-    // Background jobs get /dev/null stdio so an orphan can't hold spawnSync's pipe.
-    const script = [
-      'cd "$HOME"',
-      'bash "$HOME/tmp/.shelly-exec-cmd-x1" </dev/null >/dev/null 2>&1 & agent=$!',
-      'sleep 30 </dev/null >/dev/null 2>&1 & other=$!',
-      // An unrecognised live pid (no start-time record) and a "recycled" one
-      // (start time does not match) must both be left alone.
-      'echo "$other" > .shelly/agents/locks/other.pid',
-      'echo "$other" > .shelly/agents/locks/recycled.pid',
-      'mkdir -p .shelly/agents/locks/recycled.pid.lockdir; echo 1 > .shelly/agents/locks/recycled.pid.lockdir/starttime',
-      'for i in $(seq 100); do [ -s .shelly/agents/locks/live.pid.lockdir/starttime ] && [ -s models/llama-server-watcher.pid ] && break; sleep 0.1; done',
-      'child=$(cat child.pid)',
-      'bash "$HOME/halt-inflight.sh"; rc=$?',
-      'sleep 0.3',
-      'kill -0 "$agent" 2>/dev/null && echo AGENT_ALIVE || echo AGENT_DEAD',
-      'kill -0 "$child" 2>/dev/null && echo CHILD_ALIVE || echo CHILD_DEAD',
-      'watcher=$(cat models/llama-server-watcher.pid)',
-      'kill -0 "$watcher" 2>/dev/null && echo WATCHER_ALIVE || echo WATCHER_DEAD',
-      'kill "$watcher" 2>/dev/null',
-      'kill -0 "$other" 2>/dev/null && echo OTHER_ALIVE || echo OTHER_DEAD',
-      'echo "RC=$rc"',
-      'kill "$other" "$child" "$agent" 2>/dev/null',
-    ].join('\n');
-    r = spawnSync('bash', ['-c', script], { env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 30_000 });
-    expect(r.stdout).toContain('RC=0');
-    expect(r.stdout).toContain('AGENT_DEAD');
-    expect(r.stdout).toContain('CHILD_DEAD');
-    expect(r.stdout).toContain('WATCHER_ALIVE');
-    expect(r.stdout).toContain('OTHER_ALIVE');
-    // Dead holders' pid files (and lockdirs) are cleaned; a live pid's never.
-    expect(fs.existsSync(path.join(locks, 'live.pid'))).toBe(false);
-    expect(fs.existsSync(path.join(locks, 'stale.pid'))).toBe(false);
-    expect(fs.existsSync(path.join(locks, 'stale.pid.lockdir'))).toBe(false);
-    expect(fs.existsSync(path.join(locks, 'other.pid'))).toBe(true);
-    expect(fs.existsSync(path.join(locks, 'recycled.pid'))).toBe(true);
-    expect(fs.existsSync(path.join(locks, 'recycled.pid.lockdir'))).toBe(true);
-    expect(fs.existsSync(path.join(locks, 'garbage.pid'))).toBe(true);
-  }, 40_000);
 });
 
 describe('single run (escalation ladder) — STOP-ALL mid-wait', () => {

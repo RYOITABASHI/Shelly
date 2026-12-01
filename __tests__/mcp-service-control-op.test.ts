@@ -102,7 +102,7 @@ it('still lets status and stop through under STOP-ALL (after the tap)', async ()
   h.halted = true;
   mockServiceControl.mockResolvedValueOnce(nativeStatus({ code: 'not_running', state: 'stopped', pid: null, startedAt: null, supervised: false }));
   expect(await approve({ action: 'stop', serviceId: 'article-delivery' })).toMatchObject({ ok: true, data: { code: 'not_running', state: 'stopped' } });
-  expect(mockServiceControl).toHaveBeenCalledWith('stop', 'article-delivery', TEST_PRINCIPAL);
+  expect(mockServiceControl).toHaveBeenCalledWith('stop', 'article-delivery', TEST_PRINCIPAL, expect.any(String));
 });
 
 it('honors a denial without calling native', async () => {
@@ -135,7 +135,7 @@ it('returns status after the tap and audits it', async () => {
       startedAt: 1_764_000_000_000, lastHeartbeatAt: 1_764_000_100_000, supervised: true,
     },
   });
-  expect(mockServiceControl).toHaveBeenCalledWith('status', 'article-delivery', TEST_PRINCIPAL);
+  expect(mockServiceControl).toHaveBeenCalledWith('status', 'article-delivery', TEST_PRINCIPAL, expect.any(String));
   expect(audits()).toEqual([['approval_requested', 'status', 'article-delivery'], ['status', 'status', 'article-delivery']]);
 });
 
@@ -209,7 +209,7 @@ describe('approval ladder', () => {
     mockServiceControl.mockResolvedValueOnce(started());
     expect(await callTool(tool, START)).toMatchObject({ ok: true, data: { code: 'started' } });
     expect(current()).toBeNull();
-    expect(mockServiceControl).toHaveBeenCalledWith('start', 'article-delivery', TEST_PRINCIPAL);
+    expect(mockServiceControl).toHaveBeenCalledWith('start', 'article-delivery', TEST_PRINCIPAL, expect.any(String));
     expect(audits()).toEqual([['always_allowed', 'start', 'article-delivery']]);
     expect(h.logs.some((l) => l.includes(`always-allow rule r_00000000000000a1 matched service_control ${START_TARGET}`))).toBe(true);
   });

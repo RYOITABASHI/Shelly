@@ -24,6 +24,7 @@ export type McpApprovalDecision = 'deny' | 'once' | 'always';
 
 export interface McpApprovalRequest {
   id: string;
+  ingressOwner?: string;
   kind: 'run_command' | 'write_file' | 'stage_install' | 'update_delivery_script' | 'update_pipeline_config' | 'run_agent' | 'service_control' | 'request_pipeline_refire' | 'put_stream_feed' | 'submit_instruction';
   /** Short one-line description shown as the modal title. */
   summary: string;
@@ -57,6 +58,7 @@ interface McpApprovalState {
    *  (MCP token regeneration: nothing accepted under the old token may
    *  still be approvable). */
   denyAll: () => void;
+  dismissIngress: () => void;
 }
 
 export const useMcpApprovalStore = create<McpApprovalState>((set, get) => ({
@@ -94,6 +96,12 @@ export const useMcpApprovalStore = create<McpApprovalState>((set, get) => ({
       target?.onDismiss?.();
     } catch {
       // closing never fails
+    }
+  },
+  dismissIngress: () => {
+    const { current, queue } = get();
+    for (const request of current ? [current, ...queue] : queue) {
+      if (request.ingressOwner) get().dismiss(request.id);
     }
   },
   denyAll: () => {

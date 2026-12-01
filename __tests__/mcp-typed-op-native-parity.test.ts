@@ -133,11 +133,12 @@ describe('headless consumer wiring (structural)', () => {
     // After a successful move nothing is written.
     expect(handOff).toMatch(/if \(result is McpHandoffMove\.Result\.Moved\) \{[\s\S]*?return\s*\}/);
     // Results are published create-if-absent too.
-    const write = consumer.slice(consumer.indexOf('private fun writeResult'), consumer.indexOf('private fun writeHandoffToken'));
-    expect(write).toMatch(/Os\.open\(\s*final\.path,\s*OsConstants\.O_WRONLY or OsConstants\.O_CREAT or OsConstants\.O_EXCL/);
+    const coordinator = kt('IngressHaltCoordinator.kt');
+    const write = coordinator.slice(coordinator.indexOf('private fun publish'), coordinator.indexOf('fun complete'));
+    expect(write).toMatch(/Os\.open\(\s*file\.path,\s*OsConstants\.O_WRONLY or OsConstants\.O_CREAT or OsConstants\.O_EXCL/);
     expect(write).not.toMatch(/Os\.rename/);
     // No hard links anywhere in the consumer (SELinux denies apps `link` on app_data_file: build 2964).
-    expect(consumer).not.toMatch(/Os\.link\(/);
+    expect(consumer + coordinator).not.toMatch(/Os\.link\(/);
   });
 
   // Build 2964: the hard-link handoff failed on device and was reported as not_attended.
@@ -184,7 +185,7 @@ describe('headless consumer wiring (structural)', () => {
     const stop = consumer.slice(consumer.indexOf('fun stop(clearPending'), consumer.indexOf('private fun startObserver'));
     expect(stop).toMatch(/stopped = true\s*\/\/[\s\S]*?synchronized\(commitLock\) \{ \}/);
     const exec = consumer.slice(consumer.indexOf('private fun execute'), consumer.indexOf('private fun recheck'));
-    expect(exec).toMatch(/synchronized\(commitLock\) \{\s*McpRunLauncher\.launch/);
+    expect(exec).toMatch(/val result = commit \{\s*if \(!IngressHaltCoordinator\.begin[^\n]+\n\s*McpRunLauncher\.launch/);
     expect(exec).toMatch(/!isCurrent\(\)\) refusal = McpTypedOpDecision\.REVOKED/);
     expect(exec).toMatch(/McpTypedOpDecision\.isExpired\(request\.receivedAtMs/);
   });
@@ -215,7 +216,7 @@ describe('headless consumer wiring (structural)', () => {
     const service = kt('TerminalSessionService.kt');
     const module = kt('TerminalEmulatorModule.kt');
     const tickets = kt('McpRunTickets.kt');
-    expect(service).toMatch(/McpRunTickets\.markRunning\(applicationContext, mcpRunHandle, agentId, mcpPrincipal\) \{\s*McpRunLauncher\.authorizeStart\(applicationContext, mcpRunHandle, agentId, mcpPrincipal\) \{ mcpActionsPreapproved = it \}\s*\}/);
+    expect(service).toMatch(/McpRunTickets\.markRunning\(applicationContext, mcpRunHandle, agentId, mcpPrincipal\) \{\s*if \(IngressHaltCoordinator\.halted\(applicationContext\)\) McpRunTickets\.REASON_HALTED\s*else McpRunLauncher\.authorizeStart\(applicationContext, mcpRunHandle, agentId, mcpPrincipal\) \{ mcpActionsPreapproved = it \}\s*\}/);
     expect(tickets).toMatch(/fun markRunning\(context: Context, handle: String, agentId: String, principal: String\?, authorize: \(\) -> String\?\): Boolean/);
     const mark = tickets.slice(tickets.indexOf('fun markRunning('), tickets.indexOf('fun markEndedWithoutRun('));
     expect(mark.indexOf('authorize()')).toBeGreaterThan(mark.indexOf('mayStart('));
@@ -229,11 +230,11 @@ describe('headless consumer wiring (structural)', () => {
     expect(auth).toMatch(/if \(!f\.typedOpsOn\) return McpRunTickets\.REASON_DISABLED/);
     expect(auth).toMatch(/if \(f\.declaresActions\) \{\s*if \(grant\.policyPin == null \|\| f\.policyPin == null \|\| f\.policyPin != grant\.policyPin\) return[^\n]*\n\s*if \(grant\.ruleId != null && !f\.policyVerified\) return/);
     expect(launcher).toMatch(/AgentPolicySeal\.read\(context\)[\s\S]*?McpRunAuthorization\.isSealed\(/);
-    expect(module).toMatch(/policyPin = policyPin,/);
+    expect(module).toMatch(/policyPin = authorization\["policyPin"\],/);
     expect(launch.indexOf('McpRunAuthorization.register')).toBeLessThan(launch.indexOf('startForegroundService'));
     expect(consumer).toMatch(/McpRunLauncher\.launch\(app, x\.agentId, handle, request\.principal, x\.requestId, grant\)/);
-    expect(module).toMatch(/McpRunLauncher\.launch\(requireReactContext\(\), agentId, runHandle, principal, requestId, grant\)/);
-    expect(module).toMatch(/AsyncFunction\("runAgentForMcp"\) \{ agentId: String, runHandle: String, principal: String, requestId: String\?, deadlineMs: Double\?, approvedBind: String\?, ruleId: String\?, policyPin: String\? ->/);
+    expect(module).toMatch(/McpRunLauncher\.launch\(context, agentId, runHandle, principal, requestId, grant\)/);
+    expect(module).toMatch(/AsyncFunction\("runAgentForMcp"\) \{ agentId: String, runHandle: String, principal: String, requestId: String\?, deadlineMs: Double\?, approvedBind: String\?, ruleId: String\?, authorization: Map<String, String\?> ->/);
   });
 
   it('the supervisor owns exactly one consumer and replaces it on a new key', () => {

@@ -145,10 +145,12 @@ class LauncherIngressProvider : ContentProvider() {
                 textSha256 = s?.textSha256, textCodePoints = s?.textCodePoints, duplicate = duplicate,
             )
 
+        var reserved: String? = null
+        var presentation: McpRunTickets.Submission? = null
         fun attempt(approveAll: Boolean): Answer {
             val facts = object : LauncherIngressCore.Facts {
                 override fun ingressEnabled(): Boolean = v.entry.enabled
-                override fun halted(): Boolean = StopAllSwitches.halted(ctx)
+                override fun halted(): Boolean = IngressHaltCoordinator.halted(ctx)
                 override fun exemptionBound(): Boolean = TrustedCallerStore.exemptionBound(v.entry, IngressDecision.OP_SUBMIT_INSTRUCTION)
                 override fun matchRule(principalWire: String): String? = try {
                     McpAlwaysAllowStore.findMatch(
@@ -162,7 +164,7 @@ class LauncherIngressProvider : ContentProvider() {
             }
             return McpRunTickets.submissionTransaction<Answer>(
                 ctx, principal.wire,
-                body = { mine, now ->
+                body = body@{ mine, now ->
                     when (val d = LauncherIngressCore.decide(principal, payload, mine, now, facts)) {
                         is LauncherIngressCore.Decision.Deny -> Pair(Answer.Deny(d.reason, d.code), McpRunTickets.SubmissionWrite.None)
                         is LauncherIngressCore.Decision.Duplicate -> Pair(Answer.Duplicate(d.existing), McpRunTickets.SubmissionWrite.None)
@@ -177,6 +179,15 @@ class LauncherIngressProvider : ContentProvider() {
                                 certDigest = v.certDigest, schemaVersion = LauncherIngressCore.SCHEMA_VERSION,
                                 approvedVia = d.via, ruleId = d.ruleId,
                             )
+                            if (!d.approved) {
+                                if (!IngressHaltCoordinator.acquire(ctx, s.id, LauncherSubmissionCore.expiresAt(s))) {
+                                    return@body Pair(
+                                        Answer.Deny(LauncherIngressCore.Reason.PRESENTATION_UNAVAILABLE, IngressHaltCoordinator.UNAVAILABLE),
+                                        McpRunTickets.SubmissionWrite.None,
+                                    )
+                                }
+                                reserved = s.id
+                            }
                             val kind = if (d.approved) "launcher_submit_accepted" else "launcher_submit_pending"
                             val code = when (d.via) {
                                 "rule" -> "approved_rule"
@@ -194,7 +205,7 @@ class LauncherIngressProvider : ContentProvider() {
                                         // first so its disk write does not sit between the re-checks below
                                         // and the audit line.
                                         !LauncherRateHistory.record(ctx, s.acceptedAt) -> { rateNotKeptAtCommit = true; false }
-                                        StopAllSwitches.halted(ctx) -> { haltedAtCommit = true; false }
+                                        IngressHaltCoordinator.halted(ctx) -> { haltedAtCommit = true; false }
                                         TrustedCallerStore.entry(ctx, IngressOrigin.LAUNCHER) != v.entry -> { entryChangedAtCommit = true; false }
                                         // An always-allow approval needs its rule to still be there.
                                         d.via == "rule" && facts.matchRule(principal.wire) != d.ruleId -> { ruleChangedAtCommit = true; false }
@@ -267,64 +278,73 @@ class LauncherIngressProvider : ContentProvider() {
         // audit lines included) runs under the registry lock: a revocation in
         // Settings is either before (nothing answered from the old registration)
         // or after the whole call.
-        return synchronized(TrustedCallerStore) {
-            // Verification ran before the lock: the registration must still be the
-            // one that verified, or nothing (not even a nonce duplicate) is answered.
-            val answer = if (TrustedCallerStore.entry(ctx, IngressOrigin.LAUNCHER) != v.entry) {
-                Answer.Deny(LauncherIngressCore.Reason.VERIFY_FAILED, "verify_changed")
-            } else {
-                val token = ApprovalSwitches.approveAllToken(ctx)
-                if (token != null) ApprovalSwitches.withApproveAllToken(ctx, token) { attempt(true) } ?: attempt(false) else attempt(false)
-            }
-
-            when (answer) {
-                is Answer.Written -> {
-                    // Presentation runs off the Binder thread after a successful park.
-                    if (answer.s.state == McpRunTickets.SUB_PENDING) LauncherApprovalNotifier.onPending(ctx, answer.s)
-                    toBundle(
-                        LauncherIngressCore.accepted(answer.s.id, answer.s.state == McpRunTickets.SUB_APPROVED, answer.s.untrusted, answer.kind, corr, false),
-                    )
+        val reply = synchronized(IngressHaltCoordinator.lock) {
+            val reconciled = IngressHaltCoordinator.reconcile(ctx)
+            synchronized(TrustedCallerStore) {
+                // Verification ran before the lock: the registration must still be the
+                // one that verified, or nothing (not even a nonce duplicate) is answered.
+                val answer = if (!reconciled) {
+                    Answer.AuditFailed
+                } else if (TrustedCallerStore.entry(ctx, IngressOrigin.LAUNCHER) != v.entry) {
+                    Answer.Deny(LauncherIngressCore.Reason.VERIFY_FAILED, "verify_changed")
+                } else {
+                    val token = ApprovalSwitches.approveAllToken(ctx)
+                    if (token != null) ApprovalSwitches.withApproveAllToken(ctx, token) { attempt(true) } ?: attempt(false) else attempt(false)
                 }
-                is Answer.Duplicate -> {
-                    val s = answer.existing
-                    // Phase 2: an approved submission Hayato already took (consumed) is still approved to the launcher.
-                    val approvedNow = s.state == McpRunTickets.SUB_APPROVED || s.state == McpRunTickets.SUB_CONSUMED
-                    val kind = if (approvedNow) "launcher_submit_accepted" else "launcher_submit_pending"
-                    if (approvedNow || s.state == McpRunTickets.SUB_PENDING) {
-                        if (!IngressAuditWriter.appendLauncherLine(ctx, line(kind, "duplicate", s, duplicate = true))) {
-                            return answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "audit_failed", null, s.correlationRef, s.id)
-                        }
-                        toBundle(LauncherIngressCore.accepted(s.id, approvedNow, s.untrusted, kind, s.correlationRef, true))
-                    } else {
-                        // The earlier submission was refused by a person or expired: the retry is not a new one (D7).
-                        if (!IngressAuditWriter.appendLauncherLine(ctx, line("launcher_submit_denied", "duplicate_closed", s, duplicate = true))) {
-                            return answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "audit_failed", null, s.correlationRef, s.id)
-                        }
-                        answerDenied(
-                            LauncherIngressCore.Reason.GATE_DENIED, "duplicate_closed", "launcher_submit_denied", s.correlationRef, s.id,
-                            mapOf<String, Any>("submission_id" to s.id, "duplicate" to true),
+
+                when (answer) {
+                    is Answer.Written -> {
+                        // Presentation runs off the Binder thread after a successful park.
+                        if (answer.s.state == McpRunTickets.SUB_PENDING) presentation = answer.s
+                        toBundle(
+                            LauncherIngressCore.accepted(answer.s.id, answer.s.state == McpRunTickets.SUB_APPROVED, answer.s.untrusted, answer.kind, corr, false),
                         )
                     }
-                }
-                is Answer.Deny -> {
-                    val audited = IngressAuditWriter.appendLauncherLine(ctx, line("launcher_submit_denied", answer.code))
-                    // §8 R8: a denial whose audit line could not be written is INTERNAL_ERROR,
-                    // except VERIFY_FAILED (the registration changed at commit), which stays
-                    // VERIFY_FAILED with no detail and no echo (and gets no denial record).
-                    when {
-                        answer.reason == LauncherIngressCore.Reason.VERIFY_FAILED ->
-                            answerDenied(answer.reason, answer.code, if (audited) "launcher_submit_denied" else null, null)
-                        !audited -> answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "audit_failed", null, corr)
-                        else -> answerDenied(answer.reason, answer.code, "launcher_submit_denied", corr)
+                    is Answer.Duplicate -> {
+                        val s = answer.existing
+                        // Phase 2: an approved submission Hayato already took (consumed) is still approved to the launcher.
+                        val approvedNow = s.state == McpRunTickets.SUB_APPROVED || s.state == McpRunTickets.SUB_CONSUMED
+                        val kind = if (approvedNow) "launcher_submit_accepted" else "launcher_submit_pending"
+                        if (approvedNow || s.state == McpRunTickets.SUB_PENDING) {
+                            if (!IngressAuditWriter.appendLauncherLine(ctx, line(kind, "duplicate", s, duplicate = true))) {
+                                return answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "audit_failed", null, s.correlationRef, s.id)
+                            }
+                            toBundle(LauncherIngressCore.accepted(s.id, approvedNow, s.untrusted, kind, s.correlationRef, true))
+                        } else {
+                            // The earlier submission was refused by a person or expired: the retry is not a new one (D7).
+                            if (!IngressAuditWriter.appendLauncherLine(ctx, line("launcher_submit_denied", "duplicate_closed", s, duplicate = true))) {
+                                return answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "audit_failed", null, s.correlationRef, s.id)
+                            }
+                            answerDenied(
+                                LauncherIngressCore.Reason.GATE_DENIED, "duplicate_closed", "launcher_submit_denied", s.correlationRef, s.id,
+                                mapOf<String, Any>("submission_id" to s.id, "duplicate" to true),
+                            )
+                        }
                     }
+                    is Answer.Deny -> {
+                        val audited = IngressAuditWriter.appendLauncherLine(ctx, line("launcher_submit_denied", answer.code))
+                        // §8 R8: a denial whose audit line could not be written is INTERNAL_ERROR,
+                        // except VERIFY_FAILED (the registration changed at commit), which stays
+                        // VERIFY_FAILED with no detail and no echo (and gets no denial record).
+                        when {
+                            answer.reason == LauncherIngressCore.Reason.VERIFY_FAILED ->
+                                answerDenied(answer.reason, answer.code, if (audited) "launcher_submit_denied" else null, null)
+                            !audited -> answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "audit_failed", null, corr)
+                            else -> answerDenied(answer.reason, answer.code, "launcher_submit_denied", corr)
+                        }
+                    }
+                    is Answer.RecordFailed -> {
+                        IngressAuditWriter.appendLauncherLine(ctx, line("launcher_submit_denied", "internal_error", answer.s))
+                        answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "internal_error", null, corr)
+                    }
+                    Answer.AuditFailed -> answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "audit_failed", null, corr)
+                }.also {
+                    if (presentation == null) reserved?.let { IngressHaltCoordinator.teardown(it) }
                 }
-                is Answer.RecordFailed -> {
-                    IngressAuditWriter.appendLauncherLine(ctx, line("launcher_submit_denied", "internal_error", answer.s))
-                    answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "internal_error", null, corr)
-                }
-                Answer.AuditFailed -> answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "audit_failed", null, corr)
             }
         }
+        presentation?.let { LauncherApprovalNotifier.onPending(ctx, it) }
+        return reply
     }
 
     // ── get_stream_feed (C7 answer shape: StreamFeedCore.readResponse) ────

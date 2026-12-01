@@ -34,57 +34,60 @@ object LauncherSubmissions {
             ?: return LauncherSubmissionCore.decisionResult(false, "invalid", null)
         if (!McpRunTickets.isSubmissionId(id)) return LauncherSubmissionCore.decisionResult(false, "invalid", null)
         return try {
-            synchronized(TrustedCallerStore) {
-                var plan: LauncherSubmissionCore.DecisionPlan? = null
-                val out = McpRunTickets.submissionUpdate<String>(
-                    context, id,
-                    body = { cur, _, now ->
-                        val p = LauncherSubmissionCore.planUserDecision(
-                            cur, d, now,
-                            halted = StopAllSwitches.halted(context),
-                            registrationValid = cur != null &&
-                                LauncherSubmissionCore.registrationValid(TrustedCallerStore.entry(context, IngressOrigin.LAUNCHER), cur),
-                        )
-                        plan = p
-                        when (p) {
-                            is LauncherSubmissionCore.DecisionPlan.Refuse ->
-                                Pair(LauncherSubmissionCore.decisionResult(false, p.code, cur?.let { LauncherSubmissionCore.viewState(it, now) }), McpRunTickets.SubmissionChange.None)
-                            is LauncherSubmissionCore.DecisionPlan.Write -> Pair(
-                                LauncherSubmissionCore.decisionResult(true, p.auditCode, p.next.state),
-                                McpRunTickets.SubmissionChange.Rewrite(p.next, p.dropText) {
-                                    IngressAuditWriter.appendLauncherLine(context, LauncherSubmissionCore.recordLine(p.auditKind, p.auditCode, p.next))
-                                },
+            synchronized(IngressHaltCoordinator.lock) {
+                if (!IngressHaltCoordinator.reconcile(context)) return LauncherSubmissionCore.decisionResult(false, "store_failed", null)
+                synchronized(TrustedCallerStore) {
+                    var plan: LauncherSubmissionCore.DecisionPlan? = null
+                    val out = McpRunTickets.submissionUpdate<String>(
+                        context, id,
+                        body = { cur, _, now ->
+                            val p = LauncherSubmissionCore.planUserDecision(
+                                cur, d, now,
+                                halted = IngressHaltCoordinator.halted(context),
+                                registrationValid = cur != null &&
+                                    LauncherSubmissionCore.registrationValid(TrustedCallerStore.entry(context, IngressOrigin.LAUNCHER), cur),
                             )
-                        }
-                    },
-                    onResult = { answer, result ->
-                        when (result) {
-                            McpRunTickets.SubmissionWriteResult.WRITTEN -> {
-                                val p = plan
-                                if (p is LauncherSubmissionCore.DecisionPlan.Write && p.addRule) {
-                                    // The existing C3 rule (launcher principal × submit_instruction × hayato), no bind.
-                                    val added = try {
-                                        McpAlwaysAllowStore.add(
-                                            context, p.next.principal, IngressDecision.OP_SUBMIT_INSTRUCTION, LauncherIngressCore.TARGET, null,
-                                            context.getString(R.string.launcher_review_rule_label),
-                                        )
-                                    } catch (e: Exception) {
-                                        null
-                                    }
-                                    val ruleOk = added != null && org.json.JSONObject(added).optBoolean("ok", false)
-                                    LauncherSubmissionCore.decisionResult(true, p.auditCode, p.next.state, if (ruleOk) "added" else "failed")
-                                } else {
-                                    answer
-                                }
+                            plan = p
+                            when (p) {
+                                is LauncherSubmissionCore.DecisionPlan.Refuse ->
+                                    Pair(LauncherSubmissionCore.decisionResult(false, p.code, cur?.let { LauncherSubmissionCore.viewState(it, now) }), McpRunTickets.SubmissionChange.None)
+                                is LauncherSubmissionCore.DecisionPlan.Write -> Pair(
+                                    LauncherSubmissionCore.decisionResult(true, p.auditCode, p.next.state),
+                                    McpRunTickets.SubmissionChange.Rewrite(p.next, p.dropText) {
+                                        IngressAuditWriter.appendLauncherLine(context, LauncherSubmissionCore.recordLine(p.auditKind, p.auditCode, p.next))
+                                    },
+                                )
                             }
-                            McpRunTickets.SubmissionWriteResult.NOT_WRITTEN -> answer
-                            McpRunTickets.SubmissionWriteResult.REFUSED_BY_AUDIT -> LauncherSubmissionCore.decisionResult(false, "audit_failed", null)
-                            McpRunTickets.SubmissionWriteResult.FAILED -> LauncherSubmissionCore.decisionResult(false, "store_failed", null)
-                        }
-                    },
-                )
-                if (plan is LauncherSubmissionCore.DecisionPlan.Write) LauncherApprovalNotifier.refreshAsync(context)
-                out ?: LauncherSubmissionCore.decisionResult(false, "store_failed", null)
+                        },
+                        onResult = { answer, result ->
+                            when (result) {
+                                McpRunTickets.SubmissionWriteResult.WRITTEN -> {
+                                    val p = plan
+                                    if (p is LauncherSubmissionCore.DecisionPlan.Write && p.addRule) {
+                                        // The existing C3 rule (launcher principal × submit_instruction × hayato), no bind.
+                                        val added = try {
+                                            McpAlwaysAllowStore.add(
+                                                context, p.next.principal, IngressDecision.OP_SUBMIT_INSTRUCTION, LauncherIngressCore.TARGET, null,
+                                                context.getString(R.string.launcher_review_rule_label),
+                                            )
+                                        } catch (e: Exception) {
+                                            null
+                                        }
+                                        val ruleOk = added != null && org.json.JSONObject(added).optBoolean("ok", false)
+                                        LauncherSubmissionCore.decisionResult(true, p.auditCode, p.next.state, if (ruleOk) "added" else "failed")
+                                    } else {
+                                        answer
+                                    }
+                                }
+                                McpRunTickets.SubmissionWriteResult.NOT_WRITTEN -> answer
+                                McpRunTickets.SubmissionWriteResult.REFUSED_BY_AUDIT -> LauncherSubmissionCore.decisionResult(false, "audit_failed", null)
+                                McpRunTickets.SubmissionWriteResult.FAILED -> LauncherSubmissionCore.decisionResult(false, "store_failed", null)
+                            }
+                        },
+                    )
+                    if (plan is LauncherSubmissionCore.DecisionPlan.Write) LauncherApprovalNotifier.refreshAsync(context)
+                    out ?: LauncherSubmissionCore.decisionResult(false, "store_failed", null)
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "decision failed type=${e.javaClass.simpleName}")

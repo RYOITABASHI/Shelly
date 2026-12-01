@@ -637,7 +637,7 @@ class TerminalEmulatorModule : Module() {
             // old one's sendEvent no longer reaches JS.
             activeInstanceRef = WeakReference(this@TerminalEmulatorModule)
             // STOP-ALL that survived a restart keeps both approval switches off.
-            appContext.reactContext?.let { runCatching { StopAllSwitches.enforceAtStart(it, "app start") } }
+            appContext.reactContext?.let { runCatching { IngressHaltCoordinator.reconcile(it) } }
             for (session in sessions.values) {
                 session.emitEvent = ::emitEvent
             }
@@ -1237,7 +1237,7 @@ class TerminalEmulatorModule : Module() {
         // or a rule removed in between never starts a run. [policyPin] (the
         // policy.json hash RN evaluated, "absent" when missing, null = unknown)
         // must still match the file for an agent that declares actions.
-        AsyncFunction("runAgentForMcp") { agentId: String, runHandle: String, principal: String, requestId: String?, deadlineMs: Double?, approvedBind: String?, ruleId: String?, policyPin: String? ->
+        AsyncFunction("runAgentForMcp") { agentId: String, runHandle: String, principal: String, requestId: String?, deadlineMs: Double?, approvedBind: String?, ruleId: String?, authorization: Map<String, String?> ->
             // Shared with the headless McpTypedOpConsumer (McpRunLauncher): the
             // accepted ticket before the intent, no origin / tainted extras, and
             // one requestId create-if-absent across both paths. RN already
@@ -1254,11 +1254,19 @@ class TerminalEmulatorModule : Module() {
                     bind = approvedBind,
                     ruleId = ruleId,
                     target = if (ruleId != null) "agent:$agentId" else null,
-                    policyPin = policyPin,
+                    policyPin = authorization["policyPin"],
                 )
-                McpRunLauncher.launch(requireReactContext(), agentId, runHandle, principal, requestId, grant) {
-                    System.currentTimeMillis().toDouble() <= deadlineMs
-                } == McpRunLauncher.Result.Started
+                val context = requireReactContext()
+                val callId = authorization["callId"] ?: return@AsyncFunction false
+                synchronized(IngressHaltCoordinator.lock) {
+                    if (!IngressHaltCoordinator.begin(context, callId, IngressHaltCoordinator.State.TICKETED, "run_agent", runHandle)) {
+                        false
+                    } else {
+                        McpRunLauncher.launch(context, agentId, runHandle, principal, requestId, grant) {
+                            System.currentTimeMillis().toDouble() <= deadlineMs
+                        } == McpRunLauncher.Result.Started
+                    }
+                }
             }
         }
 
@@ -1482,9 +1490,13 @@ class TerminalEmulatorModule : Module() {
         // status of a service in the closed ManagedServices registry. Only the
         // action and the id cross this boundary; what runs is fixed natively.
         // The MCP bridge calls this only after the owner's approval tap.
-        AsyncFunction("serviceControl") Coroutine { action: String, serviceId: String, principal: String? ->
+        AsyncFunction("serviceControl") Coroutine { action: String, serviceId: String, principal: String?, callId: String? ->
             withContext(Dispatchers.IO) {
-                ManagedServiceSupervisor.control(requireReactContext(), action, serviceId, principal)
+                val context = requireReactContext()
+                if (callId != null && !IngressHaltCoordinator.begin(context, callId, IngressHaltCoordinator.State.STARTED, "service_control")) {
+                    return@withContext mapOf("code" to "halted")
+                }
+                ManagedServiceSupervisor.control(context, action, serviceId, principal)
             }
         }
 
@@ -1494,9 +1506,13 @@ class TerminalEmulatorModule : Module() {
         // recovery script decides on today's run and records the request
         // (RunRecovery.requestRefire, via McpPipelineRefire — the headless
         // typed-op drain runs the same body). Returns {code, requestId?}.
-        AsyncFunction("requestPipelineRefire") Coroutine { pipelineId: String, principal: String? ->
+        AsyncFunction("requestPipelineRefire") Coroutine { pipelineId: String, principal: String?, callId: String? ->
             withContext(Dispatchers.IO) {
-                McpPipelineRefire.request(requireReactContext(), pipelineId, principal).toMap()
+                val context = requireReactContext()
+                if (callId != null && !IngressHaltCoordinator.begin(context, callId, IngressHaltCoordinator.State.STARTED, "request_pipeline_refire")) {
+                    return@withContext mapOf("code" to "halted")
+                }
+                McpPipelineRefire.request(context, pipelineId, principal).toMap()
             }
         }
 
@@ -1572,14 +1588,32 @@ class TerminalEmulatorModule : Module() {
             null
         }
 
-        // STOP-ALL (lib/agent-manager.ts haltAllAgents, before AND after the
-        // `.halted` write): "MCP: Run without approval" and "Skip all
-        // approvals" go OFF here unconditionally, under ApprovalSwitchCore's
-        // lock, whether or not the MCP server is running. Returns true when
-        // both are verifiably off.
-        AsyncFunction("turnOffApprovalSwitchesForStopAll") {
-            val context = appContext.reactContext ?: return@AsyncFunction false
-            StopAllSwitches.turnOff(context, "STOP-ALL")
+        AsyncFunction("haltIngress") Coroutine { agentIds: List<String> ->
+            withContext(Dispatchers.IO) { IngressHaltCoordinator.halt(requireReactContext(), agentIds) }
+        }
+
+        AsyncFunction("resumeIngress") {
+            IngressHaltCoordinator.resume(requireReactContext())
+        }
+
+        AsyncFunction("ingressInstallGate") { callId: String ->
+            IngressHaltCoordinator.installGate(requireReactContext(), callId, start = false)
+        }
+
+        AsyncFunction("ingressHandoffLive") { callId: String ->
+            IngressHaltCoordinator.isLive(requireReactContext(), callId)
+        }
+
+        AsyncFunction("completeIngressHandoff") { callId: String, body: String ->
+            IngressHaltCoordinator.complete(requireReactContext(), callId, body)
+        }
+
+        AsyncFunction("attachIngressPresentation") { callId: String, deadline: Double ->
+            IngressHaltCoordinator.attachRn(requireReactContext(), callId, deadline.toLong())
+        }
+
+        View(IngressHaltCoordinator.TeardownView::class) {
+            Prop("ownerId") { view: IngressHaltCoordinator.TeardownView, id: String -> view.ownerId = id }
         }
 
         // "Skip all approvals" master switch (ApproveAllStore, Keystore-HMAC'd).
@@ -1761,9 +1795,9 @@ class TerminalEmulatorModule : Module() {
         }
 
         AsyncFunction("stageInstallApk") Coroutine {
-                apkPath: String, approvedSha256: String, expectedSha256: String?, deadlineMs: Double, generation: Double ->
+                apkPath: String, approvedSha256: String, expectedSha256: String?, deadlineMs: Double, generation: Double, callId: String? ->
             withContext(Dispatchers.IO) {
-                StageInstall.install(requireReactContext(), apkPath, approvedSha256, expectedSha256, deadlineMs.toLong(), generation)
+                StageInstall.install(requireReactContext(), apkPath, approvedSha256, expectedSha256, deadlineMs.toLong(), generation, callId)
             }
         }
 
@@ -2089,8 +2123,15 @@ class TerminalEmulatorModule : Module() {
             McpAlwaysAllowStore.match(requireReactContext(), principal, op, target, bind)
         }
 
-        AsyncFunction("mcpAlwaysAllowAdd") { principal: String, op: String, target: String, bind: String?, label: String, actionPolicyPin: String? ->
-            McpAlwaysAllowStore.add(requireReactContext(), principal, op, target, bind, label, actionPolicyPin = actionPolicyPin)
+        AsyncFunction("mcpAlwaysAllowAdd") { principal: String, op: String, target: String, bind: String?, label: String, actionPolicyPin: String?, callId: String? ->
+            val context = requireReactContext()
+            synchronized(IngressHaltCoordinator.lock) {
+                if (callId != null && !IngressHaltCoordinator.isLive(context, callId, op, principal)) {
+                    """{"ok":false,"code":"failed"}"""
+                } else {
+                    McpAlwaysAllowStore.add(context, principal, op, target, bind, label, actionPolicyPin = actionPolicyPin)
+                }
+            }
         }
 
         AsyncFunction("mcpAlwaysAllowRemove") { ids: List<String> ->
@@ -2109,8 +2150,11 @@ class TerminalEmulatorModule : Module() {
         // audit line itself; the previous feed is kept on any failure. Returns
         // {"ok":true,"sha256","bytes","receivedAt"} or {"ok":false,"code"}.
         // No content is ever returned, logged or audited here.
-        AsyncFunction("streamFeedPut") { feedJson: String, expectedSha256: String, expectedBytes: Double, principal: String, deadlineMs: Double ->
+        AsyncFunction("streamFeedPut") { feedJson: String, expectedSha256: String, expectedBytes: Double, principal: String, deadlineMs: Double, callId: String? ->
             val ctx = requireReactContext()
+            if (callId != null && !IngressHaltCoordinator.begin(ctx, callId, IngressHaltCoordinator.State.STARTED, StreamFeedCore.OP)) {
+                return@AsyncFunction """{"ok":false,"code":"halted"}"""
+            }
             val p = if (McpAlwaysAllowStore.isValidPrincipal(principal)) principal else null
             // The same full validator as the headless path (StreamFeedCore.validate).
             val args = org.json.JSONObject().put("feedJson", feedJson).put("expectedSha256", expectedSha256).put("expectedBytes", expectedBytes)
@@ -3126,7 +3170,7 @@ class TerminalEmulatorModule : Module() {
         // plain AsyncFunction it held Expo's one queue for that long, and with
         // it writeToSession, createSession and agent approvals. Everything up to
         // the permit still runs on that queue, in call order. See ExecLanes.
-        AsyncFunction("execCommand") Coroutine { command: String, timeoutMs: Int?, lane: String? ->
+        AsyncFunction("execCommand") Coroutine { command: String, timeoutMs: Int?, lane: String?, ingressCallId: String? ->
             val context = appContext.reactContext
                 ?: throw IllegalStateException("No React context")
             val timeout = timeoutMs ?: 120_000
@@ -3157,14 +3201,21 @@ class TerminalEmulatorModule : Module() {
             // process is really gone, as it did on the queue.
             val result = ExecLanes.named(lane).withPermit {
                 withContext(Dispatchers.IO) {
-                    ShellyJNI.execSubprocess(
-                        "/system/bin/linker64",
-                        bashPath,
-                        libPath,
-                        homePath,
-                        wrappedCommand,
-                        timeout
-                    )
+                    if (ingressCallId == null) {
+                        ShellyJNI.execSubprocess("/system/bin/linker64", bashPath, libPath, homePath, wrappedCommand, timeout)
+                    } else {
+                        try {
+                            ShellyJNI.execSubprocessGated(
+                                "/system/bin/linker64", bashPath, libPath, homePath, wrappedCommand, timeout,
+                                IngressHaltCoordinator.lock,
+                            ) {
+                                val refusal = IngressHaltCoordinator.installGate(context, ingressCallId, start = true)
+                                if (refusal != null) throw IngressHaltCoordinator.StartRefused(refusal)
+                            }
+                        } catch (refused: IngressHaltCoordinator.StartRefused) {
+                            arrayOf("1", org.json.JSONObject().put("error", refused.code).toString(), "")
+                        }
+                    }
                 }
             }
 

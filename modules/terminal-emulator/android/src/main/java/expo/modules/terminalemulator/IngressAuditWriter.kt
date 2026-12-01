@@ -191,6 +191,7 @@ object IngressAuditWriter {
      */
     val NATIVE_MCP_KINDS: Set<String> = setOf(
         "mcp_typed_op_executing", "mcp_typed_op_handed_off", "mcp_typed_op_handoff_failed", "mcp_typed_op_dropped",
+        "mcp_typed_op_lifecycle",
         // Headless raw tools (McpRawToolConsumer, "MCP: Run without approval"):
         // about to run (written BEFORE the command / write; a failed write
         // stops it), finished (code ok / failed), refused (code), handed to RN
@@ -199,7 +200,7 @@ object IngressAuditWriter {
         "mcp_raw_tool_handed_off", "mcp_raw_tool_handoff_failed", "mcp_raw_tool_dropped",
     )
     /** Events only native lines carry: [MCP_EVENTS] plus the raw tools. No command, path or content is ever written. */
-    val NATIVE_MCP_EVENTS: Set<String> = MCP_EVENTS + setOf("mcp_run_command", "mcp_write_file")
+    val NATIVE_MCP_EVENTS: Set<String> = MCP_EVENTS + setOf("mcp_run_command", "mcp_write_file", "mcp_typed_op_lifecycle")
     private val RULE_ID_RE = Regex("^r_[0-9a-f]{16}$")
     private val TARGET_RE = Regex("^agent:[A-Za-z0-9_-]{1,128}$")
 
@@ -253,6 +254,13 @@ object IngressAuditWriter {
         val line = buildNativeMcpLine(System.currentTimeMillis(), kind, event, agentId, principal, code, ruleId, target)
             ?: return false
         return append(context, agentId, MCP_AGENTLESS_FILE, line)
+    }
+
+    internal fun appendTypedLifecycle(context: Context, callId: String, principal: String, code: String): Boolean {
+        if (!MCP_CALL_ID_RE.matches(callId)) return false
+        val line = buildNativeMcpLine(System.currentTimeMillis(), "mcp_typed_op_lifecycle", "mcp_typed_op_lifecycle",
+            null, principal, code) ?: return false
+        return append(context, null, MCP_AGENTLESS_FILE, JSONObject(line).put("callId", callId).toString())
     }
 
     // ---- service_control lines (ManagedServiceSupervisor + RN bridge; pure) ---------

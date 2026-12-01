@@ -158,8 +158,11 @@ describe('M2/M3/L1/L5 native gating', () => {
     expect(module_).toContain('AsyncFunction("wakeCodexRemoteHost")');
     const mgr = fs.readFileSync(path.resolve(__dirname, '../lib/agent-manager.ts'), 'utf8');
     const halt = mgr.slice(mgr.indexOf('export async function haltAllAgents'), mgr.indexOf('export async function resumeAllAgents'));
-    expect(halt).toContain('await wakeCodexRemoteHost();');
-    expect(halt.indexOf('writeFileCommand(haltSentinelPath()')).toBeLessThan(halt.indexOf('await wakeCodexRemoteHost();'));
+    expect(halt).toContain('await TerminalEmulator.haltIngress(');
+    const coordinator = fs.readFileSync(path.resolve(__dirname, '../modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/IngressHaltCoordinator.kt'), 'utf8');
+    const nativeHalt = coordinator.slice(coordinator.indexOf('fun halt(context:'));
+    expect(nativeHalt.indexOf('CodexRemoteHost.wake()')).toBeGreaterThan(nativeHalt.indexOf('durableWrite(file, "halted'));
+    expect(mgr.slice(mgr.indexOf('export async function resumeAllAgents'))).toContain('await wakeCodexRemoteHost();');
   });
 
   it('M3: both pid paths reject <= 1 and self', () => {

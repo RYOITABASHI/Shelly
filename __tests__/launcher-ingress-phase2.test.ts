@@ -44,6 +44,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
   for (const k of Object.keys(native)) delete native[k];
+  native.attachIngressPresentation = jest.fn(async () => "lease");
   useMcpApprovalStore.setState({ current: null, queue: [] });
   __resetLauncherApprovalForTests();
   toast.mockReset();
@@ -222,7 +223,7 @@ describe('D8: no new approval store, decision kind or rule format', () => {
 describe('background notification (P2-A1 (b))', () => {
   it('the Provider hands a pending submission to the notifier, which posts off the Binder thread and carries no text', () => {
     const provider = kt('LauncherIngressProvider.kt');
-    expect(provider).toContain('if (answer.s.state == McpRunTickets.SUB_PENDING) LauncherApprovalNotifier.onPending(ctx, answer.s)');
+    expect(provider).toContain('presentation?.let { LauncherApprovalNotifier.onPending(ctx, it) }');
     const n = kt('LauncherApprovalNotifier.kt');
     expect(n).toContain('Executors.newSingleThreadScheduledExecutor');
     expect(n).toMatch(/fun onPending\(context: Context, submission: McpRunTickets\.Submission\) \{[\s\S]*executor\.execute \{[\s\S]*if \(!AgentAddHandoff\.isForeground\(\)\) post\(app, remaining\)/);
@@ -255,7 +256,7 @@ describe('states: consumed and stale (§3, R7)', () => {
 
   it('consumed is a stored state; stale is derived from the approval time and never written', () => {
     expect(tickets).toContain('const val SUB_CONSUMED = "consumed"');
-    expect(tickets).toContain('val SUBMISSION_STATES: Set<String> = setOf(SUB_PENDING, SUB_APPROVED, SUB_DENIED_BY_USER, SUB_EXPIRED, SUB_CONSUMED)');
+    expect(tickets).toContain('val SUBMISSION_STATES: Set<String> = setOf(SUB_PENDING, SUB_APPROVED, SUB_DENIED_BY_USER, SUB_EXPIRED, SUB_CONSUMED, IngressHaltCoordinator.STOP_ALL, "cancelled")');
     expect(tickets).not.toMatch(/SUB_STALE|"stale"\)/);
     expect(core).toContain('now - (cur.decidedAt ?: cur.acceptedAt) > LauncherIngressLimits.STALE_AFTER_MS');
     expect(tickets).toMatch(/fun withConsumed\(s: Submission, now: Long\): Submission\? \{\s+if \(LauncherSubmissionCore\.viewState\(s, now\) != SUB_APPROVED\) return null/);
@@ -452,7 +453,7 @@ describe('gate round 2 fixes', () => {
     // The enumerated paths: duplicate audit failures, closed duplicate, deny (verify / unaudited / audited), record failed, audit failed.
     const calls = [...rest.matchAll(/answerDenied\(\s*LauncherIngressCore\.Reason\.(\w+)|answerDenied\(answer\.reason/g)].map((m) => m[1] ?? 'answer.reason');
     expect(calls).toEqual(['INTERNAL_ERROR', 'INTERNAL_ERROR', 'GATE_DENIED', 'answer.reason', 'INTERNAL_ERROR', 'answer.reason', 'INTERNAL_ERROR', 'INTERNAL_ERROR']);
-    expect(rest).toContain('IngressAuditWriter.appendLauncherLine(ctx, line("launcher_submit_denied", "internal_error", answer.s))\n                    answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "internal_error", null, corr)');
+    expect(rest).toMatch(/IngressAuditWriter\.appendLauncherLine\(ctx, line\("launcher_submit_denied", "internal_error", answer\.s\)\)\s+answerDenied\(LauncherIngressCore\.Reason\.INTERNAL_ERROR, "internal_error", null, corr\)/);
     expect(rest).toContain('Answer.AuditFailed -> answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "audit_failed", null, corr)');
   });
 
@@ -499,7 +500,7 @@ describe('gate round 3 fixes', () => {
   it('the new overlays use theme colors', () => {
     expect(read('components/LauncherInboxModal.tsx')).not.toMatch(/rgba\(/);
     const modal = read('components/McpApprovalModal.tsx');
-    const launcherBranch = modal.slice(modal.indexOf('if (launcher && current) {'), modal.indexOf('\n  return (\n    <Modal visible={current !== null}'));
+    const launcherBranch = modal.slice(modal.indexOf('if (launcher && current) {'), modal.indexOf('\n  return (\n    <Modal key={owner'));
     expect(launcherBranch).not.toMatch(/rgba\(/);
     expect(launcherBranch).toContain('withAlpha(colors.background, 0.92)');
   });
@@ -507,4 +508,16 @@ describe('gate round 3 fixes', () => {
   it('the fact sheet says denial records are best effort', () => {
     expect(read('docs/superpowers/launcher-ingress-phase2-fact-sheet.md')).toContain('**拒否レコードはベストエフォート**');
   });
+});
+
+it('does not enqueue a second prompt while native is waiting for teardown acknowledgement', async () => {
+  native.launcherSubmissionPending = jest.fn(async () => JSON.stringify({ v: 1, halted: false, ids: [ID_A, ID_B] }));
+  native.launcherSubmissionPrompt = jest.fn(async (id: string) => prompt(id));
+  native.attachIngressPresentation.mockResolvedValueOnce('first-lease').mockResolvedValueOnce(null);
+  expect(await maybePromptLauncherSubmission('inbox', ID_A)).toBe(true);
+  const current = useMcpApprovalStore.getState().current!;
+  useMcpApprovalStore.getState().dismiss(current.id);
+  expect(await maybePromptLauncherSubmission('inbox', ID_B)).toBe(false);
+  expect(useMcpApprovalStore.getState().current).toBeNull();
+  expect(native.attachIngressPresentation).toHaveBeenLastCalledWith(ID_B, expect.any(Number));
 });

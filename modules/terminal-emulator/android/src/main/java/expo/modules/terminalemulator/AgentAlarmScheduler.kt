@@ -487,7 +487,9 @@ object AgentAlarmScheduler {
     }
 
     /** Arm the alarm at an explicit time; migrates off any legacy broadcast alarm. */
+    @Synchronized
     fun schedule(context: Context, agentId: String, intervalMs: Long, triggerAtMs: Long, cron: String?) {
+        if (StopAllSwitches.halted(context)) return
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         // Migration: drop any alarm previously armed via the broadcast trampoline so
         // the same request code isn't double-armed at both a receiver and the service.
@@ -515,15 +517,32 @@ object AgentAlarmScheduler {
         return true
     }
 
+    @Synchronized
+    internal fun cancelForHalt(context: Context, agentIds: List<String>): Boolean {
+        val persisted = context.getSharedPreferences(BOOT_SCHEDULES, Context.MODE_PRIVATE).all.keys
+        val known = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).all.keys - "_next_id"
+        var ok = true
+        for (id in (agentIds + persisted + known).toSet()) {
+            if (!McpRunTickets.isValidAgentId(id)) continue
+            if (!runCatching { cancel(context, id, strict = true) }.isSuccess) ok = false
+        }
+        return ok
+    }
+
     /** Cancel BOTH the new service alarm and any legacy broadcast alarm. */
-    fun cancel(context: Context, agentId: String) {
+    fun cancel(context: Context, agentId: String, strict: Boolean = false) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        try { am.cancel(runServicePendingIntent(context, agentId, 0L, null)) } catch (_: Exception) {}
-        try { am.cancel(legacyBroadcastPendingIntent(context, agentId)) } catch (_: Exception) {}
-        // Cancellation is authoritative even if boot autostart is currently off:
-        // retaining an old entry would resurrect the agent if the flag is later
-        // enabled, and makes delete/pause cleanup dependent on unrelated state.
-        forgetScheduleForBoot(context, agentId)
+        val service = runCatching { am.cancel(runServicePendingIntent(context, agentId, 0L, null)) }
+        val legacy = runCatching { am.cancel(legacyBroadcastPendingIntent(context, agentId)) }
+        // Cancellation is authoritative even if boot autostart is currently off.
+        if (strict) {
+            val removed = context.getSharedPreferences(BOOT_SCHEDULES, Context.MODE_PRIVATE).edit().remove(agentId).commit()
+            service.getOrThrow()
+            legacy.getOrThrow()
+            check(removed)
+        } else {
+            forgetScheduleForBoot(context, agentId)
+        }
         // Continuous mode: a loop with no armed alarm is not running — drop its
         // ongoing "iteration N · next hh:mm" notification (pause / delete /
         // STOP-ALL / circuit breaker all funnel through here).

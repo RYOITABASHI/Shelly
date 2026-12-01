@@ -374,7 +374,7 @@ describe('RN ladder', () => {
       stored: true, sha256: sha(FEED), bytes: Buffer.byteLength(FEED), receivedAt: 1_764_000_000_000, untrusted: true,
     } });
     expect(current()).toBeNull();
-    expect(mockStreamFeedPut).toHaveBeenCalledWith(FEED, sha(FEED), Buffer.byteLength(FEED), TEST_PRINCIPAL, expect.any(Number));
+    expect(mockStreamFeedPut).toHaveBeenCalledWith(FEED, sha(FEED), Buffer.byteLength(FEED), TEST_PRINCIPAL, expect.any(Number), expect.any(String));
     expect(audits()).toEqual(['always_allowed']);
   });
 

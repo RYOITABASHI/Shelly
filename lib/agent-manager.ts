@@ -141,6 +141,7 @@ import {
   type AgentRollbackHandle,
   type RollbackRunCommand,
 } from '@/lib/agent-rollback';
+import { useMcpApprovalStore } from '@/store/mcp-approval-store';
 import TerminalEmulator from '@/modules/terminal-emulator/src/TerminalEmulatorModule';
 import * as Notifications from 'expo-notifications';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -2486,7 +2487,7 @@ export function executorPidFromRunId(runId: string | undefined, agentId: string)
  * recorded, (2) `locks/<id>.pid` still names it (a later alarm run that took
  * the lock is never touched) and (3) /proc/<pid>/cmdline is this agent's
  * shelly-plan-executor (pid reuse guard, same identity check STOP-ALL's
- * haltInflightRunsCommand uses for executors). TERM (the executor kills its
+ * native STOP-ALL uses for executors). TERM (the executor kills its
  * broker children and CLI drivers — TERM, 3 s grace, KILL of each driver's
  * whole tree — writes a skipped log, releases the lock), up to ~8 s, then
  * KILL.
@@ -2820,7 +2821,7 @@ async function runAgentViaPlanExecutor(
     finalLog = waited.log;
     ourRunId = waited.runId;
   } catch (error) {
-    // STOP-ALL: haltInflightRunsCommand kills the executor, which records its
+    // STOP-ALL: native STOP-ALL kills the executor, which records its
     // own skipped run; end like the serial chain does (no throw).
     if (error instanceof AgentsHaltedError) {
       halted = true;
@@ -3901,7 +3902,7 @@ async function waitForAgentRunCompletion(
     } catch (error) {
       lastError = error;
     }
-    // STOP-ALL: haltAllAgents kills the run; don't wait out the deadline.
+    // STOP-ALL: native STOP-ALL kills the run; don't wait out the deadline.
     if (agentsHalted()) throw new AgentsHaltedError();
     if (waitedMs > options.timeoutMs) break;
     await delay(options.pollMs);
@@ -4070,46 +4071,7 @@ export async function cleanupOrphanAgentFiles(
 const haltSentinelPath = () => `${agentsDir()}/.halted`;
 
 /**
- * STOP-ALL (2026-10-30, DEFERRED.md「STOP-ALL が実行中のチェーンを止めない」):
- * terminate every in-flight agent run — legacy/attended `run-agent-<id>.sh`
- * runs and PlanSpec executor processes alike. Both write their pid to
- * `locks/<id>.pid` (the .sh's LOCK_FILE, the executor's acquireLock), the same
- * file generateStopCommand reads.
- *
- * Identifying the owner: on device the .sh is SOURCED by the cmd-file bash
- * shelly-exec.c execs (`linker64 libbash.so <tmp cmd file>`), so its pid's
- * cmdline never names the script. A pid is therefore only signalled when
- *  - its /proc start time equals the one the .sh (v73+) recorded in
- *    `<pidfile>.lockdir/starttime` when it took the lock (a recycled pid has a
- *    different start time), or
- *  - its cmdline names `shelly-plan-executor` (node's argv carries the path).
- * A .sh from before v73 has no starttime record and is left alone (its
- * final-action dispatch still sees `.halted`).
- *
- * Killing: the run's descendants are collected by walking /proc/<pid>/stat
- * ppid links BEFORE signalling, then TERM goes to the run itself (the
- * executor's handler kills its broker children and records the run) and,
- * after 1s, KILL to the run and every collected descendant, so nothing it
- * spawned is orphaned. Each victim's start time is recorded at collection and
- * re-checked before the KILL, so a pid recycled in that second is spared.
- * Shared local-LLM processes a run may have started are meant to outlive it
- * and are spared together with everything below them: llama-server
- * ($HOME/models/llama-server.pid, or a cmdline naming it) and its idle
- * watcher subshell ($HOME/models/llama-server-watcher.pid, see
- * local_llm_start_idle_watcher in lib/agent-executor.ts), which is what
- * eventually unloads the model.
- *
- * Never exits non-zero: a missing locks dir, empty/garbage/stale pid files and
- * already-dead processes are skipped. A pid file is removed (with its
- * `.lockdir`) only when its pid is no longer alive — never for a live
- * process, whether or not it was recognised, so per-agent single-flight and
- * the MAX_CONCURRENT accounting stay intact. Uses the live shell `$HOME`,
- * never the JS getHomePath() cache (see deleteAgent for the /data/user/0
- * alias bug).
- */
-/**
- * Shell helpers shared by STOP-ALL (haltInflightRunsCommand) and the attended
- * executor stop (stopOurExecutorRun): `stat_field <pid> <n>`, `cmdline_of
+ * Shell helpers for the attended executor stop (stopOurExecutorRun): `stat_field <pid> <n>`, `cmdline_of
  * <pid>`, the llama-server `spare` list and `tree <pid>` (prints
  * "pid:starttime" for the root and every descendant, spared ones and their
  * subtrees excluded).
@@ -4143,48 +4105,6 @@ const PROC_TREE_SHELL_HELPERS: readonly string[] = [
   '  echo "$out"',
   '}',
 ];
-
-export function haltInflightRunsCommand(): string {
-  return [
-    'd="$HOME/.shelly/agents/locks"',
-    ...PROC_TREE_SHELL_HELPERS,
-    'is_run() {',
-    '  [ -d "/proc/$1" ] || return 1',
-    '  st=""; { read -r st < "$2.lockdir/starttime"; } 2>/dev/null',
-    '  case "$st" in ""|*[!0-9]*) ;; *) [ "$st" = "$(stat_field "$1" 20)" ] && return 0;; esac',
-    // `shelly image` (scripts/shelly-image.js) holds locks/image-<pid>.pid; its
-    // command line names the script (the shelly helper runs it as a child).
-    '  case "$(cmdline_of "$1")" in *shelly-plan-executor*|*shelly-image.js*) return 0;; esac',
-    '  return 1',
-    '}',
-    'victims=""',
-    'for f in "$d"/*.pid; do',
-    '  [ -f "$f" ] || continue',
-    '  pid=""; { read -r pid < "$f"; } 2>/dev/null',
-    '  case "$pid" in ""|*[!0-9]*|0|1) continue;; esac',
-    '  [ "$pid" = "$$" ] && continue',
-    '  is_run "$pid" "$f" || continue',
-    '  victims="$victims $(tree "$pid")"',
-    '  kill -TERM "$pid" 2>/dev/null || true',
-    'done',
-    'if [ -n "$victims" ]; then',
-    '  sleep 1',
-    '  for v in $victims; do',
-    '    vp="${v%%:*}"; vs="${v#*:}"',
-    '    [ "$vp" = "$$" ] && continue',
-    '    [ -n "$vs" ] && [ "$vs" = "$(stat_field "$vp" 20)" ] && kill -KILL "$vp" 2>/dev/null',
-    '  done',
-    'fi',
-    'for f in "$d"/*.pid; do',
-    '  [ -f "$f" ] || continue',
-    '  pid=""; { read -r pid < "$f"; } 2>/dev/null',
-    '  case "$pid" in ""|*[!0-9]*) continue;; esac',
-    '  [ -d "/proc/$pid" ] && continue',
-    '  rm -f "$f"; rm -rf "$f.lockdir"',
-    'done',
-    'exit 0',
-  ].join('\n');
-}
 
 /**
  * Pause / resume a single agent (Phase 0 §2.5). Persists `enabled` to the agent's
@@ -4238,74 +4158,27 @@ export async function setAgentEnabled(
  * runs stay blocked. Per-agent `enabled` is preserved so resume can restore it.
  */
 export async function haltAllAgents(
-  runCommand: (cmd: string) => Promise<string>
+  _runCommand: (cmd: string) => Promise<string>
 ): Promise<void> {
   const store = useAgentStore.getState();
-  const failures: string[] = [];
-  // Flip the in-memory flag FIRST so an attended chain in flight stops at its
-  // next step / poll check while the alarms below are still being torn down.
   store.setHalted(true);
-  // "MCP: Run without approval" and "Skip all approvals" go OFF natively now,
-  // whether or not MCP is running (native also forces both OFF at start while
-  // `.halted` exists, and the MCP raw consumer on every rescan).
+  let failures: string[] = [];
   try {
-    const off = await TerminalEmulator.turnOffApprovalSwitchesForStopAll?.();
-    if (off === false) failures.push('approval switches could not be confirmed off');
+    failures = await TerminalEmulator.haltIngress(store.agents.map((agent) => agent.id));
   } catch (error) {
-    failures.push(`approval switches: ${String(error)}`);
+    failures = [String(error)];
   }
+  useMcpApprovalStore.getState().dismissIngress();
   try {
-    // Mirror only (native is the truth). Dynamic import: see runAgent's
-    // savepoint note (a static settings-store import breaks pure jest suites).
     const { useSettingsStore } = await import('@/store/settings-store');
-    const s = useSettingsStore.getState();
-    if (s.settings.mcpSkipApproval === true || s.settings.approveAllWithoutAsking === true) {
-      s.updateSettings({ mcpSkipApproval: false, approveAllWithoutAsking: false });
+    const settings = useSettingsStore.getState();
+    if (settings.settings.mcpSkipApproval || settings.settings.approveAllWithoutAsking) {
+      settings.updateSettings({ mcpSkipApproval: false, approveAllWithoutAsking: false });
     }
   } catch {
     // The Settings rows re-read native when opened.
   }
-  for (const a of store.agents) {
-    if (a.schedule || isContinuousAgent(a)) {
-      try {
-        await uninstallSchedule(a.id);
-      } catch (error) {
-        // Keep halting the rest, but fail loudly after every cancellation has
-        // been attempted so the UI cannot report an unqualified success.
-        failures.push(`alarm cancellation failed for ${a.id}: ${String(error)}`);
-      }
-    }
-  }
-  try {
-    await runCommand(`set -e\n${writeFileCommand(haltSentinelPath(), 'halted\n')}`);
-  } catch (error) {
-    failures.push(`halt sentinel write failed: ${String(error)}`);
-  }
-  // Again AFTER the sentinel: native serializes enable / disable / STOP-ALL
-  // under one lock and an enable re-checks `.halted` inside it, so a Settings
-  // enable that slipped in before the sentinel existed is turned off here,
-  // and none can follow (ApprovalSwitchCore.kt).
-  try {
-    const off = await TerminalEmulator.turnOffApprovalSwitchesForStopAll?.();
-    if (off === false) failures.push('approval switches could not be confirmed off after the sentinel');
-  } catch (error) {
-    failures.push(`approval switches (after the sentinel): ${String(error)}`);
-  }
-  // After the sentinel: a run killed here cannot be relaunched (native and the
-  // executor both refuse on `.halted`), and an executor that survives the
-  // signal sees the sentinel at its next step/group check.
-  try {
-    await runCommand(haltInflightRunsCommand());
-  } catch (error) {
-    failures.push(`in-flight run termination failed: ${String(error)}`);
-  }
-  // "Keep ChatGPT connected": let the native supervisor see the sentinel now
-  // (it latches, turns the switch off and stops the host) instead of on its
-  // next poll.
-  await wakeCodexRemoteHost();
-  if (failures.length > 0) {
-    throw new Error(`STOP-ALL could not be fully applied: ${failures.join('; ')}`);
-  }
+  if (failures.length) throw new Error(`STOP-ALL could not be fully applied: ${failures.join(', ')}`);
 }
 
 async function wakeCodexRemoteHost(): Promise<void> {
@@ -4322,12 +4195,13 @@ export async function resumeAllAgents(
   runCommand: (cmd: string) => Promise<string>
 ): Promise<void> {
   const store = useAgentStore.getState();
-  store.setHalted(false);
   try {
-    await runCommand(`rm -f ${shellQuote(haltSentinelPath())}`);
+    await TerminalEmulator.resumeIngress();
+    store.setHalted(false);
     await TerminalEmulator.reconcileManagedServicesAfterResume?.();
   } catch (error) {
     logWarn('AgentManager', 'STOP-ALL resume could not clear the halt or request service reconcile', error);
+    if (useAgentStore.getState().halted) return;
   }
   // Resuming agents never turns Keep ChatGPT connected back on (STOP-ALL
   // turned it off); this only refreshes the supervisor's view.

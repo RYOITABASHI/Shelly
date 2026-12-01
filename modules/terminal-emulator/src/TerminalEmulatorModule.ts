@@ -129,8 +129,13 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   resolveApproveAllAction?(runId: string, requestSha256: string, actionNonce: string, token: string): Promise<boolean>;
   /** Is the master-switch token still current (before RN fires an intent)? */
   checkApproveAllToken?(token: string): Promise<boolean>;
-  /** STOP-ALL: both approval switches OFF natively. Resolves true when verifiably off. */
-  turnOffApprovalSwitchesForStopAll?(): Promise<boolean>;
+  /** STOP-ALL. An empty failure list acknowledges native latch, drains and cleanup. */
+  haltIngress(agentIds: string[]): Promise<string[]>;
+  resumeIngress(): Promise<void>;
+  ingressInstallGate(callId: string): Promise<'stop_all_active' | 'revoked' | 'expired' | null>;
+  ingressHandoffLive(callId: string): Promise<boolean>;
+  completeIngressHandoff(callId: string, body: string): Promise<boolean>;
+  attachIngressPresentation(callId: string, deadline: number): Promise<string | null>;
   setNotificationReplyEnabled(enabled: boolean): Promise<void>;
   sendNotificationReply(packageName: string, replyText: string): Promise<boolean>;
   findDmPairingCandidates(code: string): Promise<Array<{
@@ -155,7 +160,7 @@ declare class TerminalEmulatorModuleType extends NativeModule {
    *  service start was accepted. Optional: absent on builds without it. */
   reconcileAgentSchedules?(): Promise<boolean>;
   /** `lane: 'long'` is for the CLI installer only; everything else runs one at a time. See ExecLanes. */
-  execCommand(command: string, timeoutMs?: number, lane?: 'long'): Promise<{ exitCode: number; stdout: string; stderr: string }>;
+  execCommand(command: string, timeoutMs?: number, lane?: 'long', ingressCallId?: string): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   readDir(path: string): Promise<string>;
   getHomeDir(): Promise<string>;
   getAppVersionInfo(): Promise<{ packageName: string; versionName: string; versionCode: number }>;
@@ -168,9 +173,9 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   resolveStageInstallPath(apkPath: string, deadlineMs: number): Promise<
     { path: string; sha256: string } | { error: string; code?: 'timeout' }
   >;
-  stageInstallApk(apkPath: string, approvedSha256: string, expectedSha256: string | null, deadlineMs: number, generation: number): Promise<
+  stageInstallApk(apkPath: string, approvedSha256: string, expectedSha256: string | null, deadlineMs: number, generation: number, callId?: string): Promise<
     { sessionId: number; packageName?: string; versionCode?: number } |
-    { error: string; code?: 'digest_changed' | 'timeout' | 'revoked' }
+    { error: string; code?: 'digest_changed' | 'timeout' | 'revoked' | 'stop_all_active' | 'expired' }
   >;
   getStageInstallResult(sessionId: number, waitMs?: number): Promise<
     | { status: 'pending' }
@@ -556,14 +561,14 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   /** True when a rule allows (principal, op, target) with this binding hash. Never writes. */
   mcpAlwaysAllowMatch?(principal: string, op: string, target: string, bind: string | null): Promise<boolean>;
   /** ONLY the MCP bridge after a human "always allow" tap. Returns JSON {ok, code, id?}. */
-  mcpAlwaysAllowAdd?(principal: string, op: string, target: string, bind: string | null, label: string, actionPolicyPin?: string | null): Promise<string>;
+  mcpAlwaysAllowAdd?(principal: string, op: string, target: string, bind: string | null, label: string, actionPolicyPin?: string | null, callId?: string): Promise<string>;
   /** Settings revoke. Returns status JSON plus `ok`. */
   mcpAlwaysAllowRemove?(ids: string[]): Promise<string>;
   /** Token cascade: null removes every rule. Resolves true only when confirmed. */
   mcpAlwaysAllowPurgeExcept?(principal: string | null): Promise<boolean>;
   /** put_stream_feed store (StreamFeedStore.kt), called by the RN MCP bridge only after a tap or a rule match.
    *  Native re-validates and re-checks STOP-ALL and deadlineMs (epoch ms; 0 = refuse) right before the rename. Resolves JSON {ok:true, sha256, bytes, receivedAt} or {ok:false, code}. */
-  streamFeedPut?(feedJson: string, expectedSha256: string, expectedBytes: number, principal: string, deadlineMs: number): Promise<string>;
+  streamFeedPut?(feedJson: string, expectedSha256: string, expectedBytes: number, principal: string, deadlineMs: number, callId?: string): Promise<string>;
   /** Trusted callers of the launcher ingress (TrustedCallerStore.kt). Status JSON. */
   trustedCallerList?(): Promise<string>;
   /** Register / update an origin's caller (package + 1..4 SHA-256 pins). Status JSON plus `ok`, `code`. */
@@ -597,7 +602,7 @@ declare class TerminalEmulatorModuleType extends NativeModule {
     deadlineMs: number | null,
     approvedBind: string,
     ruleId: string | null,
-    policyPin: string | null,
+    authorization: { callId: string; policyPin: string | null },
   ): Promise<boolean>;
   /** Ticket JSON {v, handle, principal, requestId?, agentId, state, reason?, acceptedAt,
    *  startedAt?, finishedAt?, exitCode?, runLog?, outputFile?}, or null. Untrusted data. */
@@ -614,9 +619,9 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   /** MCP service_control (ManagedServiceSupervisor.kt): start / stop / status of a registered
    *  service. Untrusted shape: parse with lib/mcp-service-control.ts parseServiceControlResult.
    *  Optional: absent on builds without the native method. */
-  serviceControl?(action: string, serviceId: string, principal: string | null): Promise<unknown>;
+  serviceControl?(action: string, serviceId: string, principal: string | null, callId?: string): Promise<unknown>;
   /** Search parity item 4 (MCP request_pipeline_refire): {code, requestId}. */
-  requestPipelineRefire?(pipelineId: string, principal: string | null): Promise<unknown>;
+  requestPipelineRefire?(pipelineId: string, principal: string | null, callId?: string): Promise<unknown>;
   /** Per-agent MCP ingress taint (AgentIngressTaint.kt). Use lib/agent-ingress-taint.ts.
    *  Write methods return status JSON {status: 'empty'|'ok'|'unreadable'|'overflow', overflow, entries}. */
   markAgentIngress?(agentId: string, source: 'mcp', principal: string): Promise<string>;

@@ -33,7 +33,7 @@ const REASON_RE = /^[A-Za-z_]{1,32}$/;
 const CORRELATION_REF_RE = /^[A-Za-z0-9._:/-]{1,256}$/;
 
 /** Every state the inbox can show (`stale` is derived; `denied` is a synchronous refusal, from the audit log). */
-export const LAUNCHER_INBOX_STATES = ['pending_approval', 'approved', 'consumed', 'stale', 'denied_by_user', 'expired', 'denied'] as const;
+export const LAUNCHER_INBOX_STATES = ['pending_approval', 'approved', 'consumed', 'stale', 'denied_by_user', 'expired', 'denied', 'stop_all_active', 'cancelled'] as const;
 export type LauncherInboxState = (typeof LAUNCHER_INBOX_STATES)[number];
 
 export type LauncherInboxItem = {
@@ -302,7 +302,9 @@ export async function maybePromptLauncherSubmission(trigger: PromptTrigger, id?:
     if (!target) return false;
     const prompt = await fetchLauncherPrompt(target);
     if (!prompt || launcherPromptOpen()) return false;
-    enqueuePrompt(prompt);
+    const lease = await TerminalEmulator.attachIngressPresentation(prompt.id, prompt.expiresAt);
+    if (!lease) return false;
+    enqueuePrompt(prompt, lease);
     logInfo('LauncherApproval', `prompt shown ${submissionTag(prompt.id)} (${trigger})`);
     return true;
   } finally {
@@ -310,7 +312,7 @@ export async function maybePromptLauncherSubmission(trigger: PromptTrigger, id?:
   }
 }
 
-function enqueuePrompt(prompt: LauncherPrompt): void {
+function enqueuePrompt(prompt: LauncherPrompt, lease: string): void {
   const requestId = `launcher-${prompt.id}-${Date.now()}`;
   let closedByExpiry = false;
   const store = useMcpApprovalStore.getState();
@@ -321,6 +323,7 @@ function enqueuePrompt(prompt: LauncherPrompt): void {
   }, Math.max(0, prompt.expiresAt - Date.now()));
   store.enqueue({
     id: requestId,
+    ingressOwner: lease,
     kind: 'submit_instruction',
     summary: '',
     detail: prompt.text,

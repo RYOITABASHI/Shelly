@@ -164,7 +164,7 @@ describe('decision (fact sheet §3, D1)', () => {
 
   it('the approve-all switch is used under its decision token (STOP-ALL cannot race it)', () => {
     expect(provider).toMatch(/ApprovalSwitches\.withApproveAllToken\(ctx, token\) \{ attempt\(true\) \} \?: attempt\(false\)/);
-    expect(provider).toContain('override fun halted(): Boolean = StopAllSwitches.halted(ctx)');
+    expect(provider).toContain('override fun halted(): Boolean = IngressHaltCoordinator.halted(ctx)');
   });
 
   it('the exemption is bound to the current pin digest and op (D1); changing the identity drops it', () => {
@@ -293,7 +293,8 @@ describe('review fixes (Codex gate, 2026-11-26)', () => {
 
   it('decision and commit run under the registry lock; a revoked rule is re-checked at commit', () => {
     const submit = provider.slice(provider.indexOf('private fun submit('), provider.indexOf('// ── get_stream_feed'));
-    const lock = submit.indexOf('return synchronized(TrustedCallerStore) {');
+    const lock = submit.indexOf('synchronized(TrustedCallerStore) {');
+    expect(submit.indexOf('synchronized(IngressHaltCoordinator.lock) {')).toBeLessThan(lock);
     expect(lock).toBeGreaterThan(0);
     expect(submit.indexOf('ApprovalSwitches.approveAllToken(ctx)')).toBeGreaterThan(lock);
     // The registration is re-checked under the lock before any decision (nonce duplicates included).
@@ -306,7 +307,7 @@ describe('review fixes (Codex gate, 2026-11-26)', () => {
     expect(submit.indexOf('Answer.AuditFailed -> answerDenied(LauncherIngressCore.Reason.INTERNAL_ERROR, "audit_failed", null, corr)', lock)).toBeGreaterThan(lock);
     expect(submit.slice(lock).indexOf('return when (answer)')).toBe(-1);
     // The `when` sits one level inside the synchronized block (12 spaces), not after it (8).
-    expect(submit.indexOf('\n            when (answer) {')).toBeGreaterThan(lock);
+    expect(submit.indexOf('\n                when (answer) {')).toBeGreaterThan(lock);
     expect(submit.indexOf('\n        when (answer)')).toBe(-1);
     expect(registry.match(/@Synchronized\s+fun (setCaller|setExemption|removeCaller)\(/g)).toHaveLength(3);
     expect(provider).toContain('d.via == "rule" && facts.matchRule(principal.wire) != d.ruleId -> { ruleChangedAtCommit = true; false }');
@@ -332,7 +333,7 @@ describe('review fixes (Codex gate, 2026-11-26)', () => {
     const kept = w.indexOf('!LauncherRateHistory.record(ctx, s.acceptedAt) -> { rateNotKeptAtCommit = true; false }');
     expect(kept).toBeGreaterThan(0);
     // First, so its disk write is not between the STOP-ALL / registration / rule re-checks and the audit line.
-    expect(kept).toBeLessThan(w.indexOf('StopAllSwitches.halted(ctx) -> { haltedAtCommit = true; false }'));
+    expect(kept).toBeLessThan(w.indexOf('IngressHaltCoordinator.halted(ctx) -> { haltedAtCommit = true; false }'));
     expect(kept).toBeLessThan(w.indexOf('IngressAuditWriter.appendLauncherLine(ctx, line(kind, code, s))'));
     expect(provider).toContain('rateNotKeptAtCommit -> Answer.Deny(LauncherIngressCore.Reason.INTERNAL_ERROR, "rate_history_failed")');
     expect(provider).toContain('fun record(ctx: Context, t: Long): Boolean {');
@@ -359,7 +360,7 @@ describe('review fixes (C5 gate)', () => {
 
   it('STOP-ALL and the registration are re-checked at the commit boundary, before the audit line', () => {
     const w = provider.slice(provider.indexOf('McpRunTickets.SubmissionWrite.Write(s, p.text) {'));
-    const halted = w.indexOf('StopAllSwitches.halted(ctx) -> { haltedAtCommit = true; false }');
+    const halted = w.indexOf('IngressHaltCoordinator.halted(ctx) -> { haltedAtCommit = true; false }');
     const entry = w.indexOf('TrustedCallerStore.entry(ctx, IngressOrigin.LAUNCHER) != v.entry');
     const audit = w.indexOf('IngressAuditWriter.appendLauncherLine(ctx, line(kind, code, s))');
     expect(halted).toBeGreaterThan(0);

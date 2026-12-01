@@ -28,7 +28,7 @@ object LauncherIngressCore {
     const val KEY_NONCE = "submission_nonce"
 
     /** The reason values shared with the launcher (fact sheet §1.3; the補完 values are D7). */
-    enum class Reason { VERIFY_FAILED, PAYLOAD_TOO_LARGE, INVALID_PAYLOAD, STOP_ALL_ACTIVE, GATE_DENIED, DISABLED, BUSY, INTERNAL_ERROR }
+    enum class Reason { VERIFY_FAILED, PAYLOAD_TOO_LARGE, INVALID_PAYLOAD, STOP_ALL_ACTIVE, GATE_DENIED, PRESENTATION_UNAVAILABLE, DISABLED, BUSY, INTERNAL_ERROR }
 
     private val NONCE_RE = Regex("^[A-Za-z0-9_-]{8,64}$")
     // C0 controls except tab / LF / CR, DEL, C1, and the bidi embedding /

@@ -115,17 +115,18 @@ describe('the master switch is native', () => {
     expect(callers).toEqual(['lib/approve-all-without-asking.ts']);
   });
 
-  it('STOP-ALL turns both switches off natively, first', () => {
+  it('STOP-ALL writes the latch and confirms both switches off in the native coordinator', () => {
     const src = read('lib/agent-manager.ts');
-    const halt = src.slice(src.indexOf('export async function haltAllAgents'));
-    const sentinel = halt.indexOf('writeFileCommand(haltSentinelPath()');
-    expect(halt.indexOf('turnOffApprovalSwitchesForStopAll')).toBeGreaterThan(0);
-    expect(halt.indexOf('turnOffApprovalSwitchesForStopAll')).toBeLessThan(sentinel);
-    // ...and again after the sentinel, so an enable that raced it is turned off.
-    expect(halt.indexOf('turnOffApprovalSwitchesForStopAll', sentinel)).toBeGreaterThan(sentinel);
-    const kt = read('modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/TerminalEmulatorModule.kt');
-    expect(kt).toContain('StopAllSwitches.turnOff(context, "STOP-ALL")');
-    expect(kt).toContain('StopAllSwitches.enforceAtStart(it, "app start")');
+    const halt = src.slice(src.indexOf('export async function haltAllAgents'), src.indexOf('export async function resumeAllAgents'));
+    expect(halt).toContain('await TerminalEmulator.haltIngress(');
+    expect(halt).not.toContain('writeFileCommand(haltSentinelPath()');
+    const nativeDir = 'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator';
+    const kt = read(`${nativeDir}/TerminalEmulatorModule.kt`);
+    const coordinator = read(`${nativeDir}/IngressHaltCoordinator.kt`);
+    expect(kt).toContain('withContext(Dispatchers.IO) { IngressHaltCoordinator.halt(requireReactContext(), agentIds) }');
+    const nativeHalt = coordinator.slice(coordinator.indexOf('fun halt(context:'));
+    expect(nativeHalt.indexOf('StopAllSwitches.turnOff(context, "STOP-ALL")')).toBeGreaterThan(nativeHalt.indexOf('durableWrite(file, "halted'));
+    expect(kt).toContain('IngressHaltCoordinator.reconcile(it)');
     // STOP-ALL is unconditional (no isOn() first) and goes through the core lock.
     const store = read('modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/McpSkipApprovalStore.kt');
     const turnOff = store.slice(store.indexOf('fun turnOff('), store.indexOf('fun halted('));

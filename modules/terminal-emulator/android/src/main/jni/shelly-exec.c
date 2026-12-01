@@ -77,16 +77,16 @@ static ssize_t read_all(int fd, char **out) {
     return (ssize_t)len;
 }
 
-JNIEXPORT jobjectArray JNICALL
-Java_expo_modules_terminalemulator_ShellyJNI_execSubprocess(
+static jobjectArray exec_subprocess(
         JNIEnv *env,
-        jclass  clazz __attribute__((unused)),
         jstring linkerPathJ,
         jstring bashPathJ,
         jstring ldLibPathJ,
         jstring homePathJ,
         jstring commandJ,
-        jint    timeoutMs)
+        jint    timeoutMs,
+        jobject monitor,
+        jobject beforeFork)
 {
     const char *linkerPath = (*env)->GetStringUTFChars(env, linkerPathJ, NULL);
     const char *bashPath   = (*env)->GetStringUTFChars(env, bashPathJ,   NULL);
@@ -182,7 +182,21 @@ Java_expo_modules_terminalemulator_ShellyJNI_execSubprocess(
         close(cmdFileFd);
     }
 
+    /* Check and fork in one monitor interval. The child never calls JNI. */
+    if (monitor) {
+        jclass runnable = (*env)->FindClass(env, "java/lang/Runnable");
+        jmethodID run = runnable ? (*env)->GetMethodID(env, runnable, "run", "()V") : NULL;
+        if (!run || (*env)->MonitorEnter(env, monitor) != JNI_OK) goto refused_start;
+        (*env)->CallVoidMethod(env, beforeFork, run);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->MonitorExit(env, monitor);
+            goto refused_start;
+        }
+    }
     pid_t pid = fork();
+    int fork_errno = errno;
+    if (monitor && pid != 0) (*env)->MonitorExit(env, monitor);
+    errno = fork_errno;
 
     if (pid < 0) {
         LOGE("fork: %s", strerror(errno));
@@ -494,6 +508,10 @@ Java_expo_modules_terminalemulator_ShellyJNI_execSubprocess(
 
     return result;
 
+refused_start:
+    close(stdout_pipe[0]); close(stdout_pipe[1]);
+    close(stderr_pipe[0]); close(stderr_pipe[1]);
+    unlink(cmdFilePath);
 release_strings:
     if (linkerPath) (*env)->ReleaseStringUTFChars(env, linkerPathJ, linkerPath);
     if (bashPath)   (*env)->ReleaseStringUTFChars(env, bashPathJ,   bashPath);
@@ -501,6 +519,23 @@ release_strings:
     if (homePath)   (*env)->ReleaseStringUTFChars(env, homePathJ,   homePath);
     if (command)    (*env)->ReleaseStringUTFChars(env, commandJ,    command);
     return NULL;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_expo_modules_terminalemulator_ShellyJNI_execSubprocess(
+        JNIEnv *env, jclass clazz __attribute__((unused)),
+        jstring linker, jstring bash, jstring libs, jstring home, jstring command, jint timeout)
+{
+    return exec_subprocess(env, linker, bash, libs, home, command, timeout, NULL, NULL);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_expo_modules_terminalemulator_ShellyJNI_execSubprocessGated(
+        JNIEnv *env, jclass clazz __attribute__((unused)),
+        jstring linker, jstring bash, jstring libs, jstring home, jstring command, jint timeout,
+        jobject monitor, jobject beforeFork)
+{
+    return exec_subprocess(env, linker, bash, libs, home, command, timeout, monitor, beforeFork);
 }
 
 /*

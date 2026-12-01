@@ -41,6 +41,7 @@ internal object McpLockScreenPrompt {
     ) {
         @Volatile var closed = false
             internal set
+        internal var teardown: (() -> Unit)? = null
         internal val closeListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     }
 
@@ -49,6 +50,12 @@ internal object McpLockScreenPrompt {
     private val nextId = java.util.concurrent.atomic.AtomicInteger(0)
 
     fun get(handle: String?): Entry? = handle?.let { entries[it] }
+
+    fun invalidate(callId: String) {
+        for (entry in entries.values) {
+            if (entry.callId == callId) entry.machine.invalidate()
+        }
+    }
 
     /**
      * Null when the prompt can be shown now: notifications on and (Android 14+)
@@ -102,11 +109,25 @@ internal object McpLockScreenPrompt {
     }
 
     /** Removes the prompt: notification cancelled, an open activity finishes. Idempotent. */
-    fun close(context: Context, entry: Entry) {
-        if (entries.remove(entry.handle) == null && entry.closed) return
+    fun close(context: Context, entry: Entry, acknowledged: () -> Unit = {}) {
+        val app = context.applicationContext
         entry.closed = true
-        runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(entry.notificationId) }
-        for (l in entry.closeListeners) runCatching { l() }
+        entry.machine.invalidate()
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            entries.remove(entry.handle)
+            runCatching { app.getSystemService(NotificationManager::class.java)?.cancel(entry.notificationId) }
+            val prior = entry.teardown
+            entry.teardown = { prior?.invoke(); acknowledged() }
+            entry.ackIfDestroyed()
+            for (listener in entry.closeListeners) runCatching { listener() }
+        }
+    }
+
+    internal fun Entry.ackIfDestroyed() {
+        if (!closed || closeListeners.isNotEmpty()) return
+        val callback = teardown
+        teardown = null
+        callback?.invoke()
     }
 
     fun auditLine(context: Context, entry: Entry, code: String) {

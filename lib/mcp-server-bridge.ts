@@ -195,7 +195,7 @@ async function approveInstallClassTool(
     return 'once';
   }
   const remaining = Number.isFinite(deadlineMs) ? deadlineMs - Date.now() : installApprovalTimeoutMs;
-  return (await requestApprovalDetailed(request, remaining, installApprovalTimeoutMs)).decision;
+  return (await requestApprovalDetailed(request, remaining, installApprovalTimeoutMs, callId)).decision;
 }
 
 /** When a tap for an install-class op stops counting: the approval deadline. */
@@ -203,20 +203,10 @@ function installApprovalExpiresAt(deadlineMs: number): number {
   return Number.isFinite(deadlineMs) ? deadlineMs : Date.now() + installApprovalTimeoutMs;
 }
 
-/**
- * The live checks the shared install execution boundary (lib/mcp-install-
- * execution.ts) re-runs at commit time for one request: the queue epoch it
- * arrived under, STOP-ALL, the exec/write setting and the wall clock.
- * STOP-ALL is read from the agent store's halted flag — the flag
- * haltAllAgents flips first, before its sentinel write — so a halt that
- * lands after approval is visible to the boundary in the same instant.
- * Presentation, stores and audit writes stay in this file; the boundary
- * only gets these.
- */
-function installExecutionGate(epoch: number): InstallExecutionGate {
+function installExecutionGate(epoch: number, callId: string): InstallExecutionGate {
   return {
     isRevoked: () => epoch !== queueEpoch,
-    halted: () => useAgentStore.getState().halted,
+    halted: async () => (await TerminalEmulator.ingressInstallGate(callId)) !== null,
     execEnabled,
     now: () => Date.now(),
   };
@@ -711,11 +701,16 @@ async function requestApproval(request: Omit<ApprovalRequestInput, 'alwaysAllowa
 
 /** requestApproval plus whether the answer was the timeout (exactly one
  *  resolution wins: a tap after the timeout is a no-op). */
-function requestApprovalDetailed(
+async function requestApprovalDetailed(
   request: ApprovalRequestInput,
   timeoutMs: number = approvalTimeoutMs,
   capMs: number = approvalTimeoutMs,
+  callId?: string,
 ): Promise<{ decision: McpApprovalDecision; timedOut: boolean }> {
+  const lease = callId ? await TerminalEmulator.attachIngressPresentation(
+    callId, Date.now() + Math.max(0, Math.min(capMs, timeoutMs)),
+  ) : undefined;
+  if (callId && !lease) return { decision: 'deny', timedOut: false };
   return new Promise((resolve) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     let settled = false;
@@ -738,6 +733,11 @@ function requestApprovalDetailed(
       ...request,
       origin: { principal: request.origin.principal, clientNameSelfReported: request.origin.clientNameSelfReported },
       id,
+      ingressOwner: lease ?? undefined,
+      onDismiss: () => {
+        clearTimeout(timer);
+        settle('deny');
+      },
       resolve: (decision) => {
         clearTimeout(timer);
         settle(decision);
@@ -1066,16 +1066,16 @@ async function callTool(
     case 'service_control':
       return serviceControlTool(args, epoch, ingress, callId, deadlineMs);
     case 'request_pipeline_refire':
-      return pipelineRefireTool(args, epoch, ingress, deadlineMs);
+      return pipelineRefireTool(args, epoch, ingress, callId, deadlineMs);
     case 'update_pipeline_config':
       return updatePipelineConfigTool(args, epoch, ingress, callId, deadlineMs,
         (requestFileMtimeMs ?? (deadlineMs - INSTALL_CLASS_PRE_APPROVAL_MS)) + PIPELINE_CONFIG_RESULT_TIMEOUT_MS);
     case 'stage_install_result':
       return stageInstallResultTool(epoch, ingress);
     case 'run_agent':
-      return runAgentTool(args, epoch, ingress, deadlineMs);
+      return runAgentTool(args, epoch, ingress, callId, deadlineMs);
     case 'put_stream_feed':
-      return streamFeedTool(args, epoch, ingress, deadlineMs);
+      return streamFeedTool(args, epoch, ingress, callId, deadlineMs);
     case 'get_run_result':
       return getRunResultTool(args, epoch, ingress);
     default:
@@ -1187,7 +1187,7 @@ async function stageInstallTool(
       normalizedArgs: { path: resolved.path, expectedSha256: expectedSha256 ?? null },
       approvalDeadlineMs: approvalDeadline,
     };
-    const prepared = prepareInstallExecution(installExecutionGate(epoch), executionBinding, resolved.sha256, {
+    const prepared = prepareInstallExecution(installExecutionGate(epoch, callId), executionBinding, resolved.sha256, {
       path: resolved.path,
       sha256: resolved.sha256,
       expectedSha256: expectedSha256 ?? null,
@@ -1215,7 +1215,7 @@ async function stageInstallTool(
         // Execution-start re-check: the stop facets and the approval
         // expiry, re-run at the moment the installer session would be
         // created (the boundary's contract point for the actual start).
-        const startRefusal = prepared.recheckAtExecutionStart();
+        const startRefusal = await prepared.recheckAtExecutionStart();
         if (startRefusal === 'revoked') return refuse('revoked', REVOKED_ERROR);
         if (startRefusal === 'halted') return haltedResult();
         if (startRefusal === 'expired') return timeout();
@@ -1225,13 +1225,14 @@ async function stageInstallTool(
         // install before creating a session.
         const generation = TerminalEmulator.stageInstallGeneration();
         const install = await TerminalEmulator.stageInstallApk(
-          snapshot.path, snapshot.sha256, snapshot.expectedSha256, deadline, generation,
+          snapshot.path, snapshot.sha256, snapshot.expectedSha256, deadline, generation, callId,
         );
         if (epoch !== queueEpoch || ('error' in install && install.code === 'revoked')) {
           return refuse('revoked', REVOKED_ERROR);
         }
         if ('error' in install) {
-          if (install.code === 'timeout') return timeout();
+          if (install.code === 'stop_all_active') return haltedResult();
+          if (install.code === 'timeout' || install.code === 'expired') return timeout();
           return refuse(install.code ?? 'staging_failed', redactForMcp(install.error));
         }
 
@@ -1335,7 +1336,7 @@ async function updateDeliveryScriptTool(
       normalizedArgs: { stagedPath, expectedSha256, expectedBytes },
       approvalDeadlineMs: deadlineMs,
     };
-    const prepared = prepareInstallExecution(installExecutionGate(epoch), executionBinding, expectedSha256,
+    const prepared = prepareInstallExecution(installExecutionGate(epoch, callId), executionBinding, expectedSha256,
       { stagedPath, expectedSha256, expectedBytes, targetName });
     if (Date.now() >= deadlineMs) return timeout();
     await audit('approval_requested');
@@ -1358,7 +1359,7 @@ async function updateDeliveryScriptTool(
       async (snapshot): Promise<ToolResult> => {
         // Execution-start re-check: the stop facets and the approval
         // expiry, re-run at the moment the replacement would run.
-        const startRefusal = prepared.recheckAtExecutionStart();
+        const startRefusal = await prepared.recheckAtExecutionStart();
         if (startRefusal === 'revoked') return revoked();
         if (startRefusal === 'halted') return refuse('halted', STOP_ALL_ERROR);
         if (startRefusal === 'expired') return timeout();
@@ -1417,7 +1418,7 @@ fi
 mv -f "$tmp" "$target" 2>/dev/null || fail NATIVE_ERROR
 printf '{"status":"%s","sha256":"%s","bytes":%s,"backup":%s,"previousSha256":%s}\n' \
   "$status" "$expected" "$measured_bytes" "$backed_up" "$previous"
-        `, 60_000);
+        `, 60_000, undefined, callId);
         if (epoch !== queueEpoch) return revoked();
 
         let outcome;
@@ -1429,6 +1430,9 @@ printf '{"status":"%s","sha256":"%s","bytes":%s,"backup":%s,"previousSha256":%s}
             // The native shell can emit startup text around the result.
           }
         }
+        if (outcome?.error === 'stop_all_active') return refuse('halted', STOP_ALL_ERROR);
+        if (outcome?.error === 'revoked') return revoked();
+        if (outcome?.error === 'expired') return timeout();
         if (typeof outcome?.error === 'string' && Object.prototype.hasOwnProperty.call(DELIVERY_SCRIPT_ERRORS, outcome.error)) {
           const [code, message] = DELIVERY_SCRIPT_ERRORS[outcome.error as keyof typeof DELIVERY_SCRIPT_ERRORS];
           const diagnostic = code === 'syntax_error' ? redactForMcp(result.stderr).trim().slice(0, 300) : '';
@@ -1478,7 +1482,7 @@ printf '{"status":"%s","sha256":"%s","bytes":%s,"backup":%s,"previousSha256":%s}
  * writes every start / stop outcome itself.
  */
 async function serviceControlTool(
-  args: Record<string, unknown>, epoch: number, ingress: McpIngress, _callId: string, deadlineMs: number,
+  args: Record<string, unknown>, epoch: number, ingress: McpIngress, callId: string, deadlineMs: number,
 ): Promise<ToolResult> {
   const lineBase = { kind: 'mcp_service_control', event: 'mcp_service_control', principal: ingress.principal };
   const audit = async (code: string, fields: { action?: string; serviceId?: string } = {}): Promise<void> => {
@@ -1535,7 +1539,7 @@ async function serviceControlTool(
     if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
     if (Date.now() >= deadlineMs) return refuse('timeout', 'the request expired before it could run');
 
-    const raw = await TerminalEmulator.serviceControl!(action, serviceId, ingress.principal);
+    const raw = await TerminalEmulator.serviceControl!(action, serviceId, ingress.principal, callId);
     if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
     const parsed = parseServiceControlResult(raw, serviceId);
     if (!parsed) return refuse('native_error', 'could not read the service state');
@@ -1596,12 +1600,12 @@ async function serviceControlTool(
       detail: t('mcp.approval_service_control_detail', { action, service: serviceId }),
       origin: ingress,
       alwaysAllowable: { op, targetLabel: label },
-    });
+    }, approvalExpiresAt - Date.now(), approvalTimeoutMs, callId);
     if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
     if (decision === 'deny') return refuse('denied', 'denied by user (or timed out waiting for a response)');
     if (Date.now() >= approvalExpiresAt) return refuse('timeout', 'the approval came after the request expired');
     if (decision === 'always') {
-      const added = await addMcpAlwaysAllowRule(ingress.principal, op, target, bind, label);
+      const added = await addMcpAlwaysAllowRule(ingress.principal, op, target, bind, label, null, callId);
       if (added.ok) {
         logInfo('MCPBridge', `always-allow rule ${added.id} ${added.code} for service_control ${target} (principal=${principalTag})`);
         await audit('always_allow_saved', fields);
@@ -1630,7 +1634,8 @@ async function serviceControlTool(
  * mcp_pipeline_refire line (code; requestId when accepted).
  */
 async function pipelineRefireTool(
-  args: Record<string, unknown>, epoch: number, ingress: McpIngress, deadlineMs: number,
+  args: Record<string, unknown>, epoch: number, ingress: McpIngress, callId: string,
+  deadlineMs: number,
 ): Promise<ToolResult> {
   const lineBase = { kind: 'mcp_pipeline_refire', event: 'mcp_pipeline_refire', principal: ingress.principal };
   const audit = async (code: string, fields: { pipelineId?: string; requestId?: string } = {}): Promise<void> => {
@@ -1682,7 +1687,7 @@ async function pipelineRefireTool(
     if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
     if (Date.now() >= deadlineMs) return refuse('timeout', 'the request expired before it could run');
 
-    const raw = await TerminalEmulator.requestPipelineRefire!(pipelineId, ingress.principal);
+    const raw = await TerminalEmulator.requestPipelineRefire!(pipelineId, ingress.principal, callId);
     if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
     const parsed = parsePipelineRefireResult(raw);
     if (!parsed) return refuse('native_error', 'could not read the re-run request outcome');
@@ -1732,12 +1737,12 @@ async function pipelineRefireTool(
       detail: t('mcp.approval_pipeline_refire_detail', { pipeline: pipelineId }),
       origin: ingress,
       alwaysAllowable: { op, targetLabel: label },
-    });
+    }, approvalExpiresAt - Date.now(), approvalTimeoutMs, callId);
     if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
     if (decision === 'deny') return refuse('denied', 'denied by user (or timed out waiting for a response)');
     if (Date.now() >= approvalExpiresAt) return refuse('timeout', 'the approval came after the request expired');
     if (decision === 'always') {
-      const added = await addMcpAlwaysAllowRule(ingress.principal, op, target, bind, label);
+      const added = await addMcpAlwaysAllowRule(ingress.principal, op, target, bind, label, null, callId);
       if (added.ok) {
         logInfo('MCPBridge', `always-allow rule ${added.id} ${added.code} for request_pipeline_refire ${target} (principal=${principalTag})`);
         await audit('always_allow_saved', fields);
@@ -1770,7 +1775,8 @@ async function pipelineRefireTool(
  * validates and checks STOP-ALL again and writes the storing / outcome lines.
  */
 async function streamFeedTool(
-  args: Record<string, unknown>, epoch: number, ingress: McpIngress, deadlineMs: number,
+  args: Record<string, unknown>, epoch: number, ingress: McpIngress, callId: string,
+  deadlineMs: number,
 ): Promise<ToolResult> {
   const lineBase = { kind: 'mcp_stream_feed', event: 'mcp_stream_feed', principal: ingress.principal };
   const audit = async (code: string): Promise<void> => {
@@ -1818,7 +1824,7 @@ async function streamFeedTool(
 
     let raw: unknown;
     try {
-      raw = await TerminalEmulator.streamFeedPut!(feedJson, expectedSha256, expectedBytes, ingress.principal, deadlineMs);
+      raw = await TerminalEmulator.streamFeedPut!(feedJson, expectedSha256, expectedBytes, ingress.principal, deadlineMs, callId);
     } catch {
       return refuse('native_error', 'the feed could not be stored');
     }
@@ -1871,12 +1877,12 @@ async function streamFeedTool(
       detail: t('mcp.approval_stream_feed_detail', { bytes: String(valid.bytes), sha: valid.sha256.slice(0, 12) }),
       origin: ingress,
       alwaysAllowable: { op, targetLabel: label },
-    }, dialogBudgetMs);
+    }, dialogBudgetMs, approvalTimeoutMs, callId);
     if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
     if (decision === 'deny') return refuse('denied', 'denied by user (or timed out waiting for a response)');
     if (Date.now() >= deadlineMs) return refuse('timeout', 'the approval came after the request expired');
     if (decision === 'always') {
-      const added = await addMcpAlwaysAllowRule(ingress.principal, op, target, null, label);
+      const added = await addMcpAlwaysAllowRule(ingress.principal, op, target, null, label, null, callId);
       if (added.ok) {
         logInfo('MCPBridge', `always-allow rule ${added.id} ${added.code} for put_stream_feed (principal=${principalTag})`);
         await audit('always_allow_saved');
@@ -2001,7 +2007,7 @@ const PIPELINE_CONFIG_SWAP_ERRORS = new Set([
 
 function swapPipelineConfig(
   stagedPath: string, expectedSha256: string, expectedBytes: number, target: string, previousSha256: string | null,
-  resultDeadlineMs: number,
+  resultDeadlineMs: number, callId: string,
 ) {
   return execCommand(String.raw`
 f=${shellQuote(stagedPath)}
@@ -2052,7 +2058,7 @@ fi
 mv -f "$tmp" "$target" 2>/dev/null || fail native_error
 printf '{"status":"%s","sha256":"%s","bytes":%s,"backupCreated":%s}\n' \
   "$status" "$measured_sha" "$measured_bytes" "$backed_up"
-`, 60_000);
+`, 60_000, undefined, callId);
 }
 
 // Requests can validate and wait for approval concurrently. Keep each swap
@@ -2163,7 +2169,7 @@ async function updatePipelineConfigTool(
       normalizedArgs: { stagedPath, expectedSha256, expectedBytes, rebuild: preparedConfig.snapshot.rebuildPairs },
       approvalDeadlineMs: deadlineMs,
     };
-    const prepared = prepareInstallExecution(installExecutionGate(epoch), executionBinding, expectedSha256,
+    const prepared = prepareInstallExecution(installExecutionGate(epoch, callId), executionBinding, expectedSha256,
       preparedConfig.snapshot, { deferExecGate: true });
 
     await audit('approval_requested');
@@ -2206,7 +2212,7 @@ async function updatePipelineConfigTool(
           // during the queue wait stops the swap. Only the stop facets are
           // re-checked here; this caller's approval/result deadline
           // behaviour above is unchanged.
-          if (prepared.recheckAtExecutionStart({ approvalExpiry: false }) === 'halted') {
+          if (await prepared.recheckAtExecutionStart({ approvalExpiry: false }) === 'halted') {
             return refuseConfig('halted', STOP_ALL_ERROR);
           }
           const status = previousSha256 === null ? 'created' : 'updated';
@@ -2215,13 +2221,16 @@ async function updatePipelineConfigTool(
           let exitCode: number | null = null;
           try {
             const result = await swapPipelineConfig(
-              stagedPath, expectedSha256, expectedBytes, target, previousSha256, resultDeadlineMs,
+              stagedPath, expectedSha256, expectedBytes, target, previousSha256, resultDeadlineMs, callId,
             );
             exitCode = result.exitCode;
             outcome = pipelineShellOutcome(result.stdout) as Record<string, unknown> | null;
           } catch {
             // The rename can land before native execution delivers its record.
           }
+          if (outcome?.error === 'stop_all_active') return refuseConfig('halted', STOP_ALL_ERROR);
+          if (outcome?.error === 'revoked') return revoked();
+          if (outcome?.error === 'expired') return timeout();
           if (typeof outcome?.error === 'string' && PIPELINE_CONFIG_SWAP_ERRORS.has(outcome.error)) {
             return epoch !== queueEpoch ? revoked() : shellRefusal(outcome.error);
           }
@@ -2600,6 +2609,7 @@ async function launchRunAgent(
   approvedBind: string,
   deadlineMs: number,
   authorization: RunAuthorization,
+  callId: string,
 ): Promise<ToolResult> {
   return withLaunchLock(ingress.principal, async () => {
     if (epoch !== queueEpoch) return refuse(REVOKED);
@@ -2663,7 +2673,7 @@ async function launchRunAgent(
       // ticket and checks them again when the service actually starts the run.
       const nativeDeadline = Number.isFinite(deadlineMs) ? deadlineMs : null;
       const ruleId = authorization.via === 'rule' ? authorization.ruleId : null;
-      sent = (await TerminalEmulator.runAgentForMcp(agentId, handle, ingress.principal, requestId, nativeDeadline, approvedBind, ruleId, denyNow.policyPin)) === true;
+      sent = (await TerminalEmulator.runAgentForMcp(agentId, handle, ingress.principal, requestId, nativeDeadline, approvedBind, ruleId, { callId, policyPin: denyNow.policyPin })) === true;
     } catch (e) {
       logError('MCPBridge', 'run_agent launch failed', e);
     }
@@ -2691,6 +2701,7 @@ async function runAgentTool(
   args: Record<string, unknown>,
   epoch: number,
   ingress: McpIngress,
+  callId: string,
   deadlineMs: number = Number.POSITIVE_INFINITY,
 ): Promise<ToolResult> {
   // 1. setting
@@ -2729,7 +2740,7 @@ async function runAgentTool(
     const rule = findAlwaysAllowMatch((await listMcpAlwaysAllowRules()).rules, ingress.principal, 'run_agent', target, bind);
     if (rule && (rule.actionPolicyPin === undefined || rule.actionPolicyPin === deny.policyPin)) {
       logInfo('MCPBridge', `always-allow rule ${rule.id} matched run_agent ${agentId} (principal=${ingress.principal.slice(0, 8)})`);
-      return launchRunAgent(agentId, requestId, epoch, ingress, bind, deadlineMs, { via: 'rule', ruleId: rule.id, target, actionPolicyPin: rule.actionPolicyPin });
+      return launchRunAgent(agentId, requestId, epoch, ingress, bind, deadlineMs, { via: 'rule', ruleId: rule.id, target, actionPolicyPin: rule.actionPolicyPin }, callId);
     }
     logError('MCPBridge', `always-allow rule matched run_agent ${agentId} but could not be listed; asking instead`);
   }
@@ -2740,7 +2751,7 @@ async function runAgentTool(
   // and actions refused), exactly as after a tap.
   if (await isApproveAllWithoutAskingOn()) {
     logInfo('MCPBridge', `run_agent ${agentId} auto-approved once (approveAllWithoutAsking, principal=${ingress.principal.slice(0, 8)})`);
-    return launchRunAgent(agentId, requestId, epoch, ingress, bind, deadlineMs, { via: 'dialog' });
+    return launchRunAgent(agentId, requestId, epoch, ingress, bind, deadlineMs, { via: 'dialog' }, callId);
   }
   // 9. nobody to ask: refuse at once, never queue a dialog in the background.
   if (!appIsForeground()) {
@@ -2759,7 +2770,7 @@ async function runAgentTool(
     detail: `Agent: ${agent.name} (${agentId})\nDeclared actions: ${actions}\n\n${actionConsentText()}`,
     origin: ingress,
     alwaysAllowable: deny.ruleEligible && deny.policyPin !== null ? { op: 'run_agent', targetLabel: ruleLabel(agent.name) } : undefined,
-  }, dialogBudgetMs);
+  }, dialogBudgetMs, approvalTimeoutMs, callId);
   if (epoch !== queueEpoch) return refuse(REVOKED);
   if (decision === 'deny') {
     return timedOut
@@ -2779,17 +2790,17 @@ async function runAgentTool(
     return refuse({ code: 'target_changed', message: 'the safety policy changed while the approval was open; call run_agent again' });
   }
   if (decision === 'always' && deny.ruleEligible && denyAgain.ruleEligible && deny.policyPin !== null && denyAgain.policyPin === deny.policyPin) {
-    const added = await addMcpAlwaysAllowRule(ingress.principal, 'run_agent', target, bind, ruleLabel(agent.name), denyAgain.policyPin);
+    const added = await addMcpAlwaysAllowRule(ingress.principal, 'run_agent', target, bind, ruleLabel(agent.name), denyAgain.policyPin, callId);
     if (added.ok) {
       logInfo('MCPBridge', `always-allow rule ${added.id} ${added.code} for run_agent ${agentId} (principal=${ingress.principal.slice(0, 8)})`);
-      if (added.id) return launchRunAgent(agentId, requestId, epoch, ingress, bind, deadlineMs, { via: 'rule', ruleId: added.id, target, actionPolicyPin: denyAgain.policyPin });
+      if (added.id) return launchRunAgent(agentId, requestId, epoch, ingress, bind, deadlineMs, { via: 'rule', ruleId: added.id, target, actionPolicyPin: denyAgain.policyPin }, callId);
     } else {
       logError('MCPBridge', `always-allow rule not saved (${added.code}); running once`);
       showToast('mcp.always_allow_not_saved', 'The "always allow" rule could not be saved. The agent runs this once.');
     }
   }
   // 11. execute (exactly once).
-  return launchRunAgent(agentId, requestId, epoch, ingress, bind, deadlineMs, { via: 'dialog' });
+  return launchRunAgent(agentId, requestId, epoch, ingress, bind, deadlineMs, { via: 'dialog' }, callId);
 }
 
 // get_run_result long-poll waits. Each one is a single cleared setTimeout;
@@ -2909,6 +2920,8 @@ async function processRequestFile(name: string): Promise<void> {
       return;
     }
     const request = check.request;
+    const typedHandoff = TYPED_REQUEST_TOOLS.has(request.tool) ||
+      ['stage_install', 'update_delivery_script', 'update_pipeline_config', 'service_control', 'request_pipeline_refire'].includes(request.tool);
     let deadlineMs = Number.POSITIVE_INFINITY;
     if (request.tool === 'stage_install' || request.tool === 'update_delivery_script' || request.tool === 'update_pipeline_config') {
       // All three reach requests/ only by the native typed-op consumer's
@@ -2957,10 +2970,12 @@ async function processRequestFile(name: string): Promise<void> {
       deadlineMs = request.receivedAtMs + TYPED_REQUEST_DEADLINE_MS;
       // Stranded handoff: the client gave up; never run it late.
       if (Date.now() > deadlineMs) {
+        await TerminalEmulator.ingressHandoffLive(request.callId);
         logError('MCPBridge', `dropped expired typed request file ${name}`);
         return;
       }
     }
+    if (typedHandoff && !(await TerminalEmulator.ingressHandoffLive(request.callId))) return;
     let requestFileMtimeMs: number | null = null;
     if (request.tool === 'update_pipeline_config') {
       try {
@@ -2989,7 +3004,11 @@ async function processRequestFile(name: string): Promise<void> {
       if (epoch !== queueEpoch || snapshotToken !== token) return;
       response = JSON.stringify({ body, mac });
     }
-    await FileSystem.writeAsStringAsync(resultUri, response);
+    if (typedHandoff) {
+      await TerminalEmulator.completeIngressHandoff(request.callId, response);
+    } else {
+      await FileSystem.writeAsStringAsync(resultUri, response);
+    }
     logInfo('MCPBridge', `answered call ${request.callId} (tool=${request.tool}, ok=${result.ok}, principal=${request.ingress.principal.slice(0, 8)})`);
   } catch (e) {
     logError('MCPBridge', `failed to process request file ${name}`, e);

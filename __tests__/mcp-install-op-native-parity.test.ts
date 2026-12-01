@@ -326,7 +326,8 @@ describe('foreground for approval (native only; source invariants)', () => {
     const poll = consumer.slice(consumer.indexOf('private fun pollForeground'), consumer.indexOf('private fun revokeForegroundWaits'));
     expect(poll).toContain('McpInstallOpDecision.Outcome.Handoff -> handOff(w.request, w.name, w.claimed, null, install = true)');
     expect(poll).toContain('is McpInstallOpDecision.Outcome.Answer -> installAnswer(w.request, w.claimed, outcome)');
-    expect(poll).toContain('McpApprovalForeground.hide(w.overlay)');
+    expect(poll).toContain('closeForeground(w)');
+    expect(consumer).toContain('McpApprovalForeground.hide(w.overlay) { IngressHaltCoordinator.teardown(w.request.callId, lease = w.lease) }');
   });
 
   it('timeouts: 15 s wait, 3 s before the approval deadline, 200 ms polls', () => {
