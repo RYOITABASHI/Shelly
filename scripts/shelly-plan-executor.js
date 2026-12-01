@@ -1349,7 +1349,8 @@ function withoutResearchDirective(prompt) {
 }
 /** Local calendar date as YYYY-MM-DD. */
 function localIsoDate(now) {
-  return localDateTimeStamps(now).date;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 // ── untrusted-text hygiene ──────────────────────────────────────────────────
 // 2026-10-09 review M3: search-result titles and research summaries are
@@ -11498,6 +11499,17 @@ function makeLocalDateFormatter() {
 }
 
 const localDateFormatter = makeLocalDateFormatter();
+
+// The sourced-briefings port above (a generated copy of lib/agent-sources.ts)
+// computes its dates with process-local getters and cannot call the parts
+// machinery without breaking the port's identity with its TS source. Align
+// the process zone itself with the pinned zone so those getters agree.
+// Standalone launches carry SHELLY_TIME_ZONE in the environment; when this
+// file is required as a module by the recovery script the variable is
+// absent and the host process is left untouched.
+if (process.env.SHELLY_TIME_ZONE) {
+  process.env.TZ = process.env.SHELLY_TIME_ZONE;
+}
 
 function localDateParts(now) {
   const parts = {};
