@@ -211,6 +211,8 @@ object RunRecovery {
             append(shellQuote(script.absolutePath))
             append(" --home ")
             append(shellQuote(homeDir.absolutePath))
+            append(" --time-zone ")
+            append(shellQuote(java.util.TimeZone.getDefault().id))
             append(" --executor ")
             append(shellQuote(File(homeDir, ".shelly-plan-executor.js").absolutePath))
             for (a in args) {

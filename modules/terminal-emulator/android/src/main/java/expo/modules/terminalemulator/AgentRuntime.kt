@@ -602,7 +602,7 @@ object AgentRuntime {
     // v69: article candidate pool (<outputFolder>/_pool.json, read-only) and the main-study fingerprint with closed lists, both from the owner's article-pipelines.json entry; frontmatter poolCandidateId. JS-only (executor).
     // v70: article structure (frames with requirements, openings, closings) from the owner's article-pipelines.json entry, chosen once per run without repeating the last article's; frontmatter frame / opening / closing. JS-only (executor).
     // v71: type-repeat demotion of article pool candidates (typeRepeat in the owner's article-pipelines.json entry); history entries carry the main-study fingerprint's four axes. JS-only (executor).
-    private const val CURRENT_EXECUTOR_VERSION = 71
+    private const val CURRENT_EXECUTOR_VERSION = 72
     private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "dm-reply", "api-call", "social-post", "browser-pane", "__suppressed__")
     // docs/superpowers/DEFERRED.md "PlanSpec executor 経由の無人スケジュール実行に
     // local LLM autostart が無い": matches both lib/agent-executor.ts's
@@ -676,6 +676,8 @@ object AgentRuntime {
             append(shellQuote(libPath))
             append(" && export HOME=")
             append(shellQuote(homeDir.absolutePath))
+            append(" && export SHELLY_TIME_ZONE=")
+            append(shellQuote(java.util.TimeZone.getDefault().id))
             // Same reason as runPlanAgent: the exec-wrapper preload aborts node.
             append(" && unset LD_PRELOAD && /system/bin/linker64 ")
             append(shellQuote("$libPath/node"))
@@ -1324,6 +1326,8 @@ object AgentRuntime {
             append(shellQuote(libPath))
             append(" && export HOME=")
             append(shellQuote(homeDir.absolutePath))
+            append(" && export SHELLY_TIME_ZONE=")
+            append(shellQuote(java.util.TimeZone.getDefault().id))
             append(" && export SHELLY_LIB_DIR=")
             append(shellQuote(libPath))
             append(" && export SHELLY_CAP_BROKER=1 SHELLY_CAP_FS=1 SHELLY_CAP_EXEC=1")

@@ -4,6 +4,7 @@ jest.mock('@/lib/home-path', () => ({
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { spawnSync } from 'child_process';
 import { buildAgentPlanSpec, PLAN_SPEC_SCHEMA_VERSION } from '@/lib/agent-plan-spec';
 import {
   DEFAULT_MAX_STEPS as TS_DEFAULT_MAX_STEPS,
@@ -49,10 +50,25 @@ describe('shelly-plan-executor.js parity', () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const executor = require(scriptCopy);
     const version = executor.EXECUTOR_SCRIPT_VERSION;
-    expect(version).toBe(71);
+    expect(version).toBe(72);
     expect(fs.readFileSync(scriptCopy, 'utf8')).toContain(`SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=${version}`);
     expect(agentRuntime).toContain(`private const val CURRENT_EXECUTOR_VERSION = ${version}`);
     expect(agentRuntime).toContain('executorVersion != CURRENT_EXECUTOR_VERSION');
+  });
+
+  it.each([
+    ['Asia/Tokyo', '2026-12-01_070000.md'],
+    ['Invalid/Zone', '2026-11-30_220000.md'],
+  ])('uses the spawner timezone for draft destinations (%s)', (zone, expected) => {
+    const child = spawnSync(process.execPath, ['-e', `
+      const executor = require(process.argv[1]);
+      const plan = { agent: { id: 'agent-test' }, output: { outputDir: '/drafts', outputNameTemplate: '{date}_{time}' } };
+      const now = new Date('2026-11-30T22:00:00Z');
+      console.log(executor.resolveDraftDestination({}, plan, {}, now).dest);
+    `, scriptCopy], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC', SHELLY_TIME_ZONE: zone } });
+    expect(child.error).toBeUndefined();
+    expect(child.status).toBe(0);
+    expect(child.stdout.trim()).toBe(path.join('/drafts', expected));
   });
 
   it('keeps single-step broker filenames unchanged and discriminates later orchestration steps', () => {

@@ -194,6 +194,8 @@ describe('refire-request: acceptance (refireRequestDecision)', () => {
 
   it.each([
     ['bulk plan rewrite', 'accepted'],
+    ['JST morning with UTC process', 'accepted'],
+    ['JST morning with JST process', 'accepted'],
     ['env rewrite', 'accepted'],
     ['root edit', 'delivered'],
     ['folder edit', 'delivered'],
@@ -211,10 +213,11 @@ describe('refire-request: acceptance (refireRequestDecision)', () => {
     ['edit after request', 'accepted'],
   ])('checks the original slot after a post-launch %s', (scenario, code) => {
     const home = makeHome();
-    const date = '2026-11-29';
-    const morning = new Date(2026, 10, 29, 6, 5).getTime();
-    const rewrite = new Date(2026, 10, 29, 19, 24);
-    const now = new Date(2026, 10, 29, 21, 20).getTime();
+    const jst = scenario.startsWith('JST morning');
+    const date = jst ? '2026-12-01' : '2026-11-29';
+    const morning = jst ? Date.parse('2026-11-30T22:00:00Z') : new Date(2026, 10, 29, 6, 5).getTime();
+    const rewrite = jst ? new Date('2026-11-30T22:15:00Z') : new Date(2026, 10, 29, 19, 24);
+    const now = jst ? Date.parse('2026-12-01T00:20:00Z') : new Date(2026, 10, 29, 21, 20).getTime();
     const agents = path.join(home, '.shelly/agents');
     const planFile = path.join(agents, 'plans', `plan-agent-${AGENT}.json`);
     const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
@@ -257,7 +260,8 @@ describe('refire-request: acceptance (refireRequestDecision)', () => {
     if (scenario !== 'absence without hold evidence') {
       const held = path.join(agents, 'held', date, folder, file);
       fs.mkdirSync(path.dirname(held), { recursive: true });
-      fs.writeFileSync(held, Buffer.alloc(10888, 'a'));
+      const body = jst ? '---\nquality: fail\n---\n' : '';
+      fs.writeFileSync(held, body.padEnd(10888, 'a'));
       fs.writeFileSync(path.join(agents, 'recovery-feedback.json'), JSON.stringify({
         version: 1, entries: [{ pipelineId: PIPELINE, date, attempt: 1, topic: 'Morning topic', critique: { lint: ['HTML tag'] } }],
       }));
@@ -291,6 +295,38 @@ describe('refire-request: acceptance (refireRequestDecision)', () => {
       }
     } else if (scenario !== 'edit after request') rewritePlan();
 
+    if (jst) {
+      const runInZone = (tz: string, opts: Json) => {
+        const child = spawnSync(process.execPath, ['-e', `
+          const recovery = require(process.argv[1]);
+          const defaults = JSON.parse(process.argv[2]);
+          const candidates = JSON.parse(process.argv[3]);
+          console.log(JSON.stringify(recovery.runOp({
+            ...defaults,
+            optInCandidates: () => candidates,
+            procDeps: { pidAlive: () => false, cmdline: () => null, listPids: () => [] },
+          })));
+        `, scriptCopy, JSON.stringify({ home, executorPath: executorCopy, nowMs: now, ...opts }),
+        JSON.stringify(candidatesOn())], { encoding: 'utf8', env: { ...process.env, TZ: tz } });
+        expect(child.error).toBeUndefined();
+        expect(child.status).toBe(0);
+        return JSON.parse(child.stdout);
+      };
+      const accepted = runInZone('Asia/Tokyo', {
+        op: 'refire-request', agentId: AGENT, pipelineId: PIPELINE, principal: PRINCIPAL, definitionSha256: SHA,
+      });
+      expect(accepted.code).toBe('accepted');
+      expect(recoveryLines(home, 'plan_refire_requested')[0]).toMatchObject({ reason: 'held:post-save-quality' });
+      const utc = scenario.includes('UTC');
+      const swept = runInZone(utc ? 'UTC' : 'Asia/Tokyo', {
+        op: 'sweep', nowMs: now + MIN, optIns: OPT_INS, ...(utc ? { timeZone: 'Asia/Tokyo' } : {}),
+      });
+      expect(swept.pendingRequests).toBe(0);
+      expect(swept.refire).toHaveLength(1);
+      expect(recoveryLines(home, 'plan_refire_pending')[0]).toMatchObject({ requestId: accepted.requestId });
+      return;
+    }
+
     expect(request(home, now).code).toBe(code);
     if (code === 'accepted') {
       expect(recoveryLines(home, 'plan_refire_requested')[0].reason).toBe('held:post-save-quality');
@@ -300,6 +336,12 @@ describe('refire-request: acceptance (refireRequestDecision)', () => {
       rewritePlan();
     }
     expect(sweep(home, now + MIN).refire).toHaveLength(code === 'accepted' && scenario !== 'edit after request' ? 1 : 0);
+    if (scenario === 'edit after request') {
+      expect(sweep(home, now + 121 * MIN)).toMatchObject({ refire: [], pendingRequests: 0 });
+      expect(recoveryLines(home, 'plan_refire_request_expired')).toEqual([
+        expect.objectContaining({ why: 'pending-timeout' }),
+      ]);
+    }
   });
 
   it('accepts a failed run and a run S5 closed as orphaned without re-firing it', () => {
@@ -502,6 +544,19 @@ describe('refire-request: a sweep turns the request into the S5 re-fire', () => 
     expect(sweep(home, NOON + 3 * MIN, deadProcs, { optIns: 'garbage' })).toMatchObject({ refire: [], pendingRequests: 1 });
     expect(recoveryLines(home, 'plan_refire_request_expired')).toEqual([]);
     expect(sweep(home, NOON + 4 * MIN).refire).toHaveLength(1);
+  });
+
+  it('expires a request still blocked by unknown consent after two hours', () => {
+    const home = makeHome();
+    heldRun(home, NOON - 60 * MIN);
+    const accepted = request(home, NOON);
+    const unknown = { optIns: undefined };
+    expect(sweep(home, NOON + 120 * MIN, deadProcs, unknown)).toMatchObject({ refire: [], pendingRequests: 1 });
+    expect(sweep(home, NOON + 120 * MIN + 1, deadProcs, unknown)).toMatchObject({ refire: [], pendingRequests: 0 });
+    expect(recoveryLines(home, 'plan_refire_request_expired')).toEqual([
+      expect.objectContaining({ requestId: accepted.requestId, why: 'pending-timeout' }),
+    ]);
+    expect(sweep(home, NOON + 121 * MIN)).toMatchObject({ refire: [], pendingRequests: 0 });
   });
 
   it('refuses a request without the accepted definition hash', () => {

@@ -74,7 +74,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const RECOVERY_SCRIPT_VERSION = 2;
+const RECOVERY_SCRIPT_VERSION = 3;
 
 const AUDIT_FILE_NAME = 'plan-executor-audit.jsonl';
 const LAUNCH_FILE_NAME = 'run-launches.jsonl';
@@ -91,6 +91,8 @@ const PROGRESS_MAX_READ_BYTES = 640 * 1024;
 const FEEDBACK_TAIL_BYTES = 512 * 1024;
 const PLAN_MAX_BYTES = 1024 * 1024;
 const PIPELINES_MAX_BYTES = 256 * 1024;
+
+const REFIRE_REQUEST_PENDING_MAX_MS = 2 * 60 * 60 * 1000;
 
 /**
  * A re-fire intent whose re-fired run has no launch record is settled
@@ -815,7 +817,7 @@ function pipelineIdFor(home, plan) {
 
 /**
  * The local dates (one Date per calendar day) the run could have written its
- * draft on: every day from its plan_start to now. Pure.
+ * draft on: every pinned-zone day from its plan_start to now.
  */
 function writeDays(startMs, nowMs) {
   const out = [];
@@ -1039,7 +1041,7 @@ function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs, pipe
     let todayDest;
     let savedSlotMatches = false;
     for (const day of writeDays(run.startMs, nowMs)) {
-      const dest = executorModule.resolveDraftDestination(execPaths, plan, config, day).dest;
+      const dest = executorModule.resolveDraftDestination(execPaths, plan, config, day, localDateParts).dest;
       if (localDate(day.getTime()) === localDate(nowMs)) {
         todayDest = dest;
         savedSlotMatches = auditMatchesSavedSlot(savedEvents, dest, run.startMs, nowMs);
@@ -1090,11 +1092,13 @@ function deliveryFor(paths, plan, run, nowMs, executorSource, inputsAsOfMs, pipe
  * no template is parsed here. Throws when it throws (the caller: unverified).
  */
 function nameDependsOnTime(executorModule, execPaths, plan, config, dayMs) {
-  const d = new Date(dayMs);
-  const at = (h, m, s) => executorModule.resolveDraftDestination(execPaths, plan, config,
-    new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m, s)).dest;
-  const first = at(0, 0, 0);
-  return at(12, 34, 56) !== first || at(23, 59, 59) !== first;
+  const day = localDateParts(dayMs);
+  const at = (hour, minute, second) => executorModule.resolveDraftDestination(execPaths, plan, config,
+    new Date(localWallTime({ ...day, hour, minute, second })), localDateParts).dest;
+  const midnight = at(0, 0, 0);
+  const midday = at(12, 34, 56);
+  const end = at(23, 59, 59);
+  return midday !== midnight || end !== midnight;
 }
 
 /**
@@ -1203,9 +1207,60 @@ function refireDecision(input) {
   return { eligible: true, why: '' };
 }
 
+function makeLocalDateFormatter(timeZone) {
+  const options = {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  };
+  if (typeof timeZone === 'string' && timeZone) {
+    try {
+      return new Intl.DateTimeFormat('en-US', { ...options, timeZone });
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e;
+    }
+  }
+  return new Intl.DateTimeFormat('en-US', options);
+}
+
+let localDateFormatter;
+
+function localDateParts(ms) {
+  const parts = {};
+  for (const { type, value } of (localDateFormatter || makeLocalDateFormatter()).formatToParts(ms)) {
+    if (type !== 'literal') parts[type] = value;
+  }
+  return parts;
+}
+
 function localDate(ms) {
-  const d = new Date(ms);
-  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].join('-');
+  const { year, month, day } = localDateParts(ms);
+  // Preserve the existing day key stored on accepted requests.
+  return [year, Number(month), Number(day)].join('-');
+}
+
+function wallTimeAsUtc({ year, month, day, hour, minute, second }) {
+  return Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+}
+
+function localWallTime(parts) {
+  const wall = wallTimeAsUtc(parts);
+  const dayMs = 24 * 60 * 60 * 1000;
+  // Inspect the offsets on both sides of a transition. An overlap chooses
+  // the earlier instant. A gap advances by the transition if still on this day.
+  let exact = Infinity;
+  let after = Infinity;
+  for (const sample of [wall - dayMs, wall, wall + dayMs]) {
+    const instant = wall - (wallTimeAsUtc(localDateParts(sample)) - sample);
+    const actual = localDateParts(instant);
+    const actualWall = wallTimeAsUtc(actual);
+    if (actualWall === wall) exact = Math.min(exact, instant);
+    if (actualWall > wall && actual.year === parts.year && actual.month === parts.month && actual.day === parts.day) {
+      after = Math.min(after, instant);
+    }
+  }
+  const instant = Number.isFinite(exact) ? exact : after;
+  if (!Number.isFinite(instant)) throw new RangeError('Local wall time falls outside its calendar day');
+  return instant;
 }
 
 function newRefireRunId(agentId, nowMs) {
@@ -2203,7 +2258,10 @@ function defaultOptInCandidates(opts) {
   try {
     const r = spawnSync(process.execPath, [executor, '--web-search-opt-in-candidates'], {
       encoding: 'utf8',
-      env: Object.assign({}, process.env, { HOME: opts.home }),
+      env: Object.assign({}, process.env, {
+        HOME: opts.home,
+        SHELLY_TIME_ZONE: localDateFormatter.resolvedOptions().timeZone,
+      }),
       timeout: OPT_IN_CANDIDATES_TIMEOUT_MS,
       maxBuffer: 1024 * 1024,
     });
@@ -2324,7 +2382,7 @@ function opRefireRequest(opts) {
  * expired (halted, day-ended, superseded: a newer run started since,
  * opt-in-lapsed: the opt-in is off now or bound to another definition).
  * A request whose agent has a live executor, or whose consent could not be
- * checked, waits for a later sweep. ctx.candidates is the executor's opt-in
+ * checked, waits for a later sweep up to the pending timeout. ctx.candidates is the executor's opt-in
  * list, read once per sweep (lazily). Returns {refire: [...], pending: n}.
  */
 function consumeRefireRequests(opts, agentId, ctx) {
@@ -2357,10 +2415,28 @@ function consumeRefireRequests(opts, agentId, ctx) {
     const rq = run.refireRequested;
     const newer = runs.some((r) => r.startMs > run.startMs);
     let why = halted ? 'halted' : rq.date !== today ? 'day-ended' : newer ? 'superseded' : '';
-    let state = '';
-    if (!why && !alive) {
-      state = consent(rq);
+    let blocked = alive;
+    if (!why && !blocked) {
+      const state = consent(rq);
       if (state === 'lapsed') why = 'opt-in-lapsed';
+      blocked = state !== 'on';
+    }
+    let launch;
+    if (!why && !blocked) {
+      if (!launchMatch) launchMatch = matchLaunches(runs, readLaunches(paths, agentId));
+      launch = launchForRun(launchMatch, run);
+      // The hold and its destination must still be verifiable at dispatch.
+      if (rq.reason === 'held:post-save-quality') {
+        const { plan } = readPlan(paths);
+        const inputsAsOfMs = launch ? launch.startedAt : run.startMs - LAUNCH_MATCH_MS;
+        blocked = pipelineIdFor(opts.home, plan) !== rq.pipelineId ||
+          !deliveryFor(paths, plan, run, opts.nowMs, opts.executorModule, inputsAsOfMs, rq.pipelineId).qualityHeld;
+      }
+    }
+    // Two hours exceeds the executor's ~65-minute hard cap, so ordinary
+    // live runs have time to finish before a still-blocked request times out.
+    if (!why && blocked && opts.nowMs - tsMs(rq) > REFIRE_REQUEST_PENDING_MAX_MS) {
+      why = 'pending-timeout';
     }
     if (why) {
       try {
@@ -2375,24 +2451,14 @@ function consumeRefireRequests(opts, agentId, ctx) {
           why,
         });
         run.refireRequestClosed = true;
-      } catch (_) {}
+      } catch (_) {
+        if (why === 'pending-timeout') out.pending += 1;
+      }
       continue;
     }
-    if (alive || state !== 'on') {
+    if (blocked) {
       out.pending += 1;
       continue;
-    }
-    if (!launchMatch) launchMatch = matchLaunches(runs, readLaunches(paths, agentId));
-    const launch = launchForRun(launchMatch, run);
-    // The hold and its destination must still be verifiable at dispatch.
-    if (rq.reason === 'held:post-save-quality') {
-      const { plan } = readPlan(paths);
-      const inputsAsOfMs = launch ? launch.startedAt : run.startMs - LAUNCH_MATCH_MS;
-      if (pipelineIdFor(opts.home, plan) !== rq.pipelineId ||
-          !deliveryFor(paths, plan, run, opts.nowMs, opts.executorModule, inputsAsOfMs, rq.pipelineId).qualityHeld) {
-        out.pending += 1;
-        continue;
-      }
     }
     // The slot the re-fire's launch record carries: the scheduled occurrence
     // when the run was tied to one, else the run's own start (an ad-hoc run,
@@ -2672,7 +2738,16 @@ function runOp(rawOpts) {
     : opts.op === 'refire-result' ? opRefireResult : opts.op === 'refire-request' ? opRefireRequest : opts.op === 'hang-abort' ? opHangAbort
       : opts.op === 'hang-cancel' ? opHangCancel : null;
   if (!fn) return { ok: false, error: 'op' };
-  return withRecoveryLock(home, () => fn(opts));
+  return withRecoveryLock(home, () => {
+    // All recovery operations (including executor resolution) are synchronous.
+    const previous = localDateFormatter;
+    localDateFormatter = makeLocalDateFormatter(opts.timeZone);
+    try {
+      return fn(opts);
+    } finally {
+      localDateFormatter = previous;
+    }
+  });
 }
 
 function main(argv) {
@@ -2699,6 +2774,7 @@ function main(argv) {
       definitionSha256: a['definition-sha256'],
       optIns: a['opt-ins'],
       executorPath: a.executor,
+      timeZone: a['time-zone'],
     });
   } catch (e) {
     result = { ok: false, error: 'internal' };
