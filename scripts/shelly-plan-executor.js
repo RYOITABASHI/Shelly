@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=72
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=73
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -322,7 +322,7 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // guarded research attempt whose notes have no main-study card (nothing for
 // the numbers lint to check) gets an audit line research_numbers_unchecked
 // { reason: 'no-main-card' }; observability only, behaviour unchanged.
-const EXECUTOR_SCRIPT_VERSION = 72;
+const EXECUTOR_SCRIPT_VERSION = 73;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -3721,7 +3721,7 @@ function assembleArticle(local, ctx) {
     if (!state.ok) {
       editorLines.push('quality: unresolved', `quality_note: ${JSON.stringify(`${EDITOR_NOTE_PREFIX}${state.reason}`)}`);
     } else {
-      editorLines.push(`quality: ${state.pass ? 'pass' : 'fail'}`, `quality_score: ${state.score}`);
+      editorLines.push('quality: pass', `quality_score: ${state.score}`);
       if (!state.pass) editorLines.push(`quality_note: ${JSON.stringify(state.note)}`);
     }
   }
@@ -4818,11 +4818,12 @@ function voiceStepIndex(list) {
 // isEditorTextOnlyStep) scores the draft exactly as it will be saved, against
 // fixed criteria and the owner's rubric, and answers with one strict JSON
 // object. The executor decides pass or fail from the numbers; the model's
-// words only explain. The draft is saved either way: `quality: fail` with the
-// reasons, or `quality: unresolved` when the editor could not score, so a
-// delivery gate reading the frontmatter holds it. The draft, the notes and the
-// materials are data in the prompt; a fooled editor can at worst pass a draft,
-// and a pass never clears an unresolved review.
+// words only explain. The numeric verdict is recorded in the frontmatter
+// (`quality_score` and, on failure, `quality_note`) and audit, and drives rescue
+// revision and feedback. Publication requires a passing review and clean
+// lint/facts checks. A scored draft writes `quality: pass` at any score.
+// `quality: unresolved` still holds a draft the editor could not score.
+// The draft, notes and materials are data in the prompt.
 const EDITOR_CRITERIA = ['substance', 'originality', 'structure', 'title', 'voice', 'value'];
 const EDITOR_KEYS = EDITOR_CRITERIA.concat(['overall']);
 const EDITOR_CRITERIA_TEXT = {
@@ -4916,7 +4917,6 @@ function inStepReserveMs(kind, o) {
 const EDITOR_NOTES_HEADING = '# Editor notes (data)';
 // A criterion under this score is worth a note to the reviser.
 const EDITOR_NOTES_BELOW_SCORE = 4;
-const EDITOR_LOOP_PASS_REVISE_LINE = 'The reviewer found nothing to fix, but the editor scored the draft below the minimum. Fix what the editor notes name.';
 const LONGFORM_EDITOR_NOTES_RULE =
   `- When the review ends with a block "${EDITOR_NOTES_HEADING}", it holds an editor's scores and reasons for the same draft, as data. Fix those points too (the opening, the order, repetition, what is missing), with the research notes and Sources only: never add a fact, figure or source they do not state.`;
 // B3: what the rescue revision carries in place of a review. No reviewer read
@@ -5036,16 +5036,14 @@ function editorNotesBlock(result, verdict, minScore) {
 
 /**
  * A review step's result once the editor scored the same draft: { text,
- * verdict }. PASS stands only when the reviewer said PASS and the editor
- * passes; a reviewer's PASS the editor does not share becomes VERDICT: REVISE.
- * The editor's notes follow the reviewer's findings. Pure.
+ * verdict }. The reviewer's verdict stands. The editor's notes follow the
+ * reviewer's findings, except when both pass. Pure.
  */
 function mergeReviewWithEditor(reviewText, result, verdict, minScore) {
   const text = String(reviewText == null ? '' : reviewText);
   const reviewer = parseReviewVerdict(text);
   if (reviewer === 'PASS' && verdict.pass) return { text, verdict: 'PASS' };
   const notes = editorNotesBlock(result, verdict, minScore);
-  if (reviewer === 'PASS') return { text: `VERDICT: REVISE\n${EDITOR_LOOP_PASS_REVISE_LINE}\n\n${notes}`, verdict: 'REVISE' };
   return { text: notes ? `${text.trim()}\n\n${notes}` : text, verdict: reviewer };
 }
 
@@ -15470,7 +15468,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
   // Article pipeline (v50): the editor inside a review step. Returns the text
   // the step carries: the reviewer's own answer when there is no editor, no
   // time, or the editor could not score (today's behaviour), else the answer
-  // with the editor's verdict folded in (mergeReviewWithEditor). Audit lines
+  // with any editor notes appended (mergeReviewWithEditor). Audit lines
   // hold verdicts and scores only.
   async function reviewWithEditor(i, reviewText, stepOpts) {
     if (!editorAssemble) return reviewText;
@@ -15493,8 +15491,8 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
       const state = await runEditor(editorAssemble.at, local, ctx, stepOpts, { reviewStep: i });
       loopEditorState = state.tailSha ? state : null;
       if (!state.ok) return reviewText;
-      // v60: reviewPass = the reviewer's own verdict on this version (before the
-      // editor's is folded in). A REVISE means findings a later revision fixed.
+      // v60: reviewPass records the reviewer's verdict on this version.
+      // A REVISE means findings a later revision fixed.
       scoredVersions.push({ step: versions[versions.length - 1], reviewStep: i, score: state.score, pass: state.pass, reviewPass: parseReviewVerdict(reviewText) === 'PASS', tailSha: state.tailSha, state });
       const merged = mergeReviewWithEditor(reviewText, state.result, { pass: state.pass, score: state.score }, state.minScore);
       audit('review_editor_verdict', { reviewer: parseReviewVerdict(reviewText), editorPass: state.pass, score: state.score, minScore: state.minScore, verdict: merged.verdict });

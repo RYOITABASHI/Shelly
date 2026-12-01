@@ -602,7 +602,8 @@ object AgentRuntime {
     // v69: article candidate pool (<outputFolder>/_pool.json, read-only) and the main-study fingerprint with closed lists, both from the owner's article-pipelines.json entry; frontmatter poolCandidateId. JS-only (executor).
     // v70: article structure (frames with requirements, openings, closings) from the owner's article-pipelines.json entry, chosen once per run without repeating the last article's; frontmatter frame / opening / closing. JS-only (executor).
     // v71: type-repeat demotion of article pool candidates (typeRepeat in the owner's article-pipelines.json entry); history entries carry the main-study fingerprint's four axes. JS-only (executor).
-    private const val CURRENT_EXECUTOR_VERSION = 72
+    // v73: the editor's numeric verdict drives rescue and feedback. Review and publication proceed independently of the score; the score and note are still recorded. JS-only (executor).
+    private const val CURRENT_EXECUTOR_VERSION = 73
     private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "dm-reply", "api-call", "social-post", "browser-pane", "__suppressed__")
     // docs/superpowers/DEFERRED.md "PlanSpec executor 経由の無人スケジュール実行に
     // local LLM autostart が無い": matches both lib/agent-executor.ts's

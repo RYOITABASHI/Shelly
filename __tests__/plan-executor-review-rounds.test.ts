@@ -300,7 +300,7 @@ describe('a run with three review rounds', () => {
 
   it('the editor notes of review 3 reach revise 3, and the final review reads the fourth version', async () => {
     const s = setup({
-      local: [RESEARCH, FIRST, 'VERDICT: REVISE\n1. Fix the marker.', SECOND, 'VERDICT: REVISE\n1. Name the limits.', THIRD, 'VERDICT: PASS', FOURTH, 'VERDICT: PASS'],
+      local: [RESEARCH, FIRST, 'VERDICT: REVISE\n1. Fix the marker.', SECOND, 'VERDICT: REVISE\n1. Name the limits.', THIRD, 'VERDICT: REVISE\n1. Give an example.', FOURTH, 'VERDICT: PASS'],
       editor: [answer(), answer(), answer({ structure: 2, title: 2, overall: 2 }, EDITOR_REASON), answer()],
     });
     expect(await run(s)).toBe(0);
@@ -318,7 +318,7 @@ describe('a run with three review rounds', () => {
     expect(events(s.home, 'review_editor_verdict')).toMatchObject([
       { stepIndex: 2 },
       { stepIndex: 4 },
-      { stepIndex: 6, reviewer: 'PASS', editorPass: false, verdict: 'REVISE' },
+      { stepIndex: 6, reviewer: 'REVISE', editorPass: false, verdict: 'REVISE' },
     ]);
     expect(events(s.home, 'final_review')).toMatchObject([{ reviewStep: 6, draftStep: 7, verdict: 'PASS' }]);
     const fm = frontmatter(readResult(s.home));
