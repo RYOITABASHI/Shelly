@@ -14,7 +14,7 @@ object LauncherIngressLimits {
     /** Undecided submissions (pending approval) per launcher principal before BUSY (MAX_PENDING_APPROVALS). */
     const val MAX_PENDING = 8
     /** A pending submission not decided within this becomes `expired`. */
-    const val APPROVAL_WINDOW_MS = 300_000L
+    const val APPROVAL_WINDOW_MS = 10L * 60L * 1000L
     /** A repeated submission_nonce inside this returns the existing submission (requestId window). */
     const val NONCE_WINDOW_MS = 10L * 60L * 1000L
 

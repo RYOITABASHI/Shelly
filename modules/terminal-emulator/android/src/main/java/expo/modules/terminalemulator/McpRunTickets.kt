@@ -1217,7 +1217,7 @@ object McpRunTickets {
 
     /** A pending submission past [LauncherIngressLimits.APPROVAL_WINDOW_MS] is `expired`; nothing else changes. */
     fun applySubmissionExpiry(s: Submission, now: Long): Submission =
-        if (s.state == SUB_PENDING && now - s.acceptedAt >= LauncherIngressLimits.APPROVAL_WINDOW_MS) {
+        if (s.state == SUB_PENDING && now - s.acceptedAt > LauncherIngressLimits.APPROVAL_WINDOW_MS) {
             s.copy(state = SUB_EXPIRED, decidedAt = now)
         } else s
 
