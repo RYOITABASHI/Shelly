@@ -586,9 +586,9 @@ describe('a run with the editor in the review loop', () => {
     expect(fm).toContain('quality: fail\nquality_score: 3');
     // No extra model call for the switch: the review already passed that text,
     // and the score is reused. The restored version still fails, so the B3
-    // rescue asks the writer once (the 8th call, unanswered here: it stays).
-    expect(prompts(s, LOCAL_URL)).toHaveLength(8);
-    expect(prompts(s, LOCAL_URL)[7]).toContain('The first version says');
+    // rescue asks the writer twice (both dispatches fail here).
+    expect(prompts(s, LOCAL_URL)).toHaveLength(9);
+    for (const prompt of prompts(s, LOCAL_URL).slice(7)) expect(prompt).toContain('The first version says');
     expect(prompts(s, GROQ)).toHaveLength(3);
     expect(events(s.home, 'editor_rescue_result')).toMatchObject([{ adopted: false, reason: 'writer-failed', lastScore: 3 }]);
     expect(events(s.home, 'best_version_used')).toEqual([
@@ -649,6 +649,43 @@ describe('a run with the editor in the review loop', () => {
   const RESCUED = '# A title\n\nThe answer first: 3 entries. The rescued version puts the limits the paper names up front [1].';
   const RESCUE_REASON = 'The opening buries the answer.';
   const failing = answer({ substance: 3, originality: 3, structure: 2, title: 3, voice: 4, value: 3, overall: 3 }, RESCUE_REASON);
+
+  it.each(['retry succeeds', 'retry fails', 'window exhausted'])('B3: rescue writer dispatch failure (%s)', async (scenario) => {
+    const s = setup({ local: [...FINAL_PASS, RESCUED], editor: [answer(), answer(), failing, answer()] });
+    const replies = JSON.parse(fs.readFileSync(s.http, 'utf8'));
+    replies[LOCAL_URL].splice(7, 0, { exit: 3 });
+    if (scenario === 'retry fails') replies[LOCAL_URL][8] = { exit: 3 };
+    const env: Record<string, string> = {};
+    if (scenario === 'window exhausted') {
+      const preload = path.join(s.home, 'clock.cjs');
+      fs.writeFileSync(preload, `
+        const fs = require('fs');
+        const now = Date.now;
+        Date.now = () => {
+          const calls = process.env.SHELLY_TEST_FAKE_HTTP + '.calls';
+          const exhausted = fs.existsSync(calls) &&
+            fs.readFileSync(calls, 'utf8').split('127.0.0.1\\n').length > 4;
+          return now() + (exhausted ? 90_000 : 0);
+        };
+      `);
+      env.NODE_OPTIONS = `--require ${preload}`;
+      env.SHELLY_PLAN_EXECUTOR_RUN_CEILING_MS = String(180_000);
+      env.SHELLY_PLAN_EXECUTOR_CLI_MIN_RUN_MS = '1000';
+      // Short runs skip both review editors and the final review.
+      replies[LOCAL_URL] = [openAi(RESEARCH), openAi(FIRST), openAi('VERDICT: PASS'), { exit: 3 }, openAi(RESCUED)];
+      replies[GROQ] = [openAi(failing), openAi(answer())];
+    }
+    fs.writeFileSync(s.http, JSON.stringify(replies));
+    expect(await run(s, env)).toBe(0);
+    expect(readRunLog(s.home).status).toBe('success');
+    expect(prompts(s, LOCAL_URL).filter((p) => p.includes(executor.EDITOR_RESCUE_RULES)))
+      .toHaveLength(scenario === 'window exhausted' ? 1 : 2);
+    expect(events(s.home, 'editor_rescue_result')).toMatchObject([
+      scenario === 'retry succeeds'
+        ? { adopted: true, score: 4 }
+        : { adopted: false, reason: 'writer-failed', failKind: 'other' },
+    ]);
+  }, 60000);
 
   it('B3: a failed final editor gets one rescue revision from its notes; a higher score is saved, marked unreviewed', async () => {
     const s = setup({ local: [...FINAL_PASS, RESCUED], editor: [answer(), answer(), failing, answer()] });
