@@ -484,7 +484,8 @@ internal object IngressHaltCoordinator {
                     val dir = File(home, ".shelly/agents/locks")
                     val files = if (dir.exists()) dir.listFiles() else emptyArray()
                     runIds = (agentIds + files.orEmpty().filter { it.extension == "pid" }
-                        .map { it.nameWithoutExtension }).filter(McpRunTickets::isValidAgentId).toSet()
+                        .map { it.nameWithoutExtension })
+                        .filter { McpRunTickets.isValidAgentId(it) || ContinuousStopPolicy.isImageRunLock(it) }.toSet()
                     files != null
                 }
                 slot.owner?.also {
@@ -503,6 +504,20 @@ internal object IngressHaltCoordinator {
                             val pid = file.readText().trim().toIntOrNull()
                             pid == null || !File("/proc/$pid").isDirectory || ContinuousLoop.killInflightRun(home, id, strict = true)
                         }
+                    }
+                    // The retired shell sweep's tail: drop lock files whose
+                    // process is gone (any stem), with their lockdirs.
+                    attempt("run lock sweep") {
+                        val dir = File(home, ".shelly/agents/locks")
+                        val files = if (dir.exists()) dir.listFiles() else emptyArray()
+                        for (f in files.orEmpty()) {
+                            if (f.extension != "pid") continue
+                            val pid = runCatching { f.readText().trim().toIntOrNull() }.getOrNull() ?: continue
+                            if (pid <= 1 || File("/proc/$pid").isDirectory) continue
+                            runCatching { Os.unlink(f.path) }
+                            runCatching { File(f.path + ".lockdir").deleteRecursively() }
+                        }
+                        true
                     }
                 }
                 attempt("managed services") { ManagedServiceSupervisor.stopAllSupervised(context, "STOP-ALL") }

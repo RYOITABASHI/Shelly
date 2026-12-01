@@ -141,6 +141,16 @@ class ContinuousStopPolicyTest {
     }
 
     @Test
+    fun imageRunLocksAndCmdlinesAreRecognized() {
+        assertTrue(ContinuousStopPolicy.isImageRunLock("image-12345"))
+        assertFalse(ContinuousStopPolicy.isImageRunLock("image-"))
+        assertFalse(ContinuousStopPolicy.isImageRunLock("image-12a"))
+        assertFalse(ContinuousStopPolicy.isImageRunLock("agent-mwmss48v"))
+        assertTrue(ContinuousStopPolicy.isImageRunCmdline("/data/app/lib/node /home/.shelly-image.js --prompt x"))
+        assertFalse(ContinuousStopPolicy.isImageRunCmdline("/data/app/lib/node /home/.shelly-plan-executor.js"))
+    }
+
+    @Test
     fun serviceRecreationKeepsALiveLoopsNotification() {
         // Between iterations the service stops and is recreated: a loop that is
         // still continuous + enabled keeps its notification (and Stop button).

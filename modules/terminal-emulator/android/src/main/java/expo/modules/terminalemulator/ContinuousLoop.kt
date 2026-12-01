@@ -435,7 +435,8 @@ object ContinuousLoop {
         if (pid <= 1 || pid == android.os.Process.myPid() || !File("/proc/$pid").isDirectory) return false
         val recorded = try { File(pidFile.path + ".lockdir/starttime").readText().trim() } catch (_: Exception) { "" }
         val isRun = (recorded.isNotEmpty() && recorded.all { it.isDigit() } && recorded == statField(pid, 20)) ||
-            ContinuousStopPolicy.isOwnExecutorCmdline(cmdline(pid), agentId)
+            ContinuousStopPolicy.isOwnExecutorCmdline(cmdline(pid), agentId) ||
+            (ContinuousStopPolicy.isImageRunLock(agentId) && ContinuousStopPolicy.isImageRunCmdline(cmdline(pid)))
         if (!isRun) return false
         val spare = HashSet<Int>()
         for (name in listOf("models/llama-server.pid", "models/llama-server-watcher.pid")) {
