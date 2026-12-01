@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import { useTheme } from '@/lib/theme-engine';
@@ -47,13 +47,12 @@ export function TailcatTransferSheet({ onClose }: { onClose: () => void }) {
         }
       } finally { polling.current = false; }
     }, 750);
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') { void client.stop().then(setStatus).catch(() => {}); }
-    });
+    // Backgrounding does not stop the session (owner decision 2026-12-01): the
+    // receiver must switch apps to share the connection string. Stop, closing
+    // the sheet, the 10-minute lease and the 30 s idle timeout still end it.
     return () => {
       mounted.current = false;
       clearInterval(poll);
-      subscription.remove();
       void client.stop().then(setStatus).catch(() => {});
     };
   }, [setStatus]);
@@ -81,7 +80,7 @@ export function TailcatTransferSheet({ onClose }: { onClose: () => void }) {
       { text: t('common.cancel'), style: 'cancel' },
       { text: t('tailcat.start'), onPress: async () => {
         setBusy(true); setCopied(false);
-        try { setStatus(await client.start(mode, source?.path, address.trim())); }
+        try { setStatus(await client.start(mode, source?.path, address.trim(), source?.name)); }
         catch { if (mounted.current) reportError(); }
         finally { setBusy(false); }
       } },

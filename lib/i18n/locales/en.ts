@@ -30,7 +30,7 @@ const en: Record<string, string> = {
   "tailcat.copied": "Copied",
   "tailcat.stop": "Stop transfer",
   "tailcat.close": "Close",
-  "tailcat.limits": "One file up to 1 GB per session. The session ends after 10 minutes, on close, or when Shelly goes into the background. Files arrive in ~/tailcat-inbox. Shelly’s transfer format requires Shelly or its desktop companion; it is separate from tailcat cp. Tailcat is experimental.",
+  "tailcat.limits": "One file up to 1 GB per session. The session ends after 10 minutes, when you stop it or close this screen, or after 30 seconds without data; it keeps running while Shelly is in the background. Files arrive in ~/tailcat-inbox. Shelly’s transfer format requires Shelly or its desktop companion; it is separate from tailcat cp. Tailcat is experimental.",
 
   // ── Tabs ──────────────────────────────────────────────────────────
   'tab.projects': 'Projects',

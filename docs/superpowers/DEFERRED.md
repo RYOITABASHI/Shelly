@@ -17,6 +17,7 @@
 ## History
 
 - 2026-12-01: Codex (`feat/tailcat-transfer`) added the optional Tailcat pack, settings transfer screen, and single-file transfer helper. Android/APK verification remains open; see P1 “Tailcat temporary file transfer”.
+- 2026-12-01: PC CC rebased it onto main, ran the official Android Tailcat on the Fold (adb shell, real DERP relay) and fixed seven defects found there (linker64 argv, hard-link EACCES, stdin-close data loss, stalled-peer hang, stderr re-announce, picker cache name, missing `SHELLY_LIB_DIR` in `execCommand`); sessions now continue in the background (owner decision). Details in `docs/tailcat-transfer.md`.
 
 - 2026-11-29: ハヤト（Shelly開発）が AIPane の一時ジッター計装（2026-11-17 導入の `logAIPaneJitter`）を除去し、下記「AI ペインの前面ジッター perfetto 検証」を P3 に登録（計装なしで測る形に変更）。
 - 2026-11-28: PC CC（facade 席、ハヤト発注）が「overlay_display_devices の書き込み不能化と自動復帰」と「常駐証拠の端末内永続記録」を P1 に登録。設計案は shelly-hayato-bridge #6、実装はハヤトの確認後。
@@ -4389,8 +4390,9 @@ coreutils: /sdcard/Download/patch-codex.sh: Permission denied
 
 ### Tailcat temporary file transfer (2026-12-01)
 
-- Implemented in `feat/tailcat-transfer`: optional Android arm64 Tailcat 0.8.0 with an upstream SHA-256 pin; Settings transfer sheet; explicit send/receive confirmation; one file up to 1 GiB, app-private session state, SHA-256 receipt, no overwrite, cancellation, background stop, and 10-minute lease.
-- Pending: release APK build and Galaxy Z Fold6 verification of Android dynamic-linker execution, DNS/TLS discovery, two-device encrypted transfer, document-picker paths, background cancellation, existing Tailscale coexistence, and app-process death cleanup. No Android verification is claimed.
+- Implemented in `feat/tailcat-transfer`: optional Android arm64 Tailcat 0.8.0 with an upstream SHA-256 pin; Settings transfer sheet; explicit send/receive confirmation; one file up to 1 GiB, app-private session state, SHA-256 receipt, no overwrite, cancellation, 30 s idle timeout, and 10-minute lease. Sessions keep running in the background (owner decision 2026-12-01).
+- Verified on the Fold as the adb shell user (2026-12-01): official binary through linker64, relay discovery, encrypted transfer between two processes on one phone (1 MiB to 100 MiB, empty file), waiting and mid-transfer cancellation, and the settings sheet's command string.
+- Pending: the app's own process (untrusted_app domain) via a release build, pack installation from Settings, two-device transfer, document-picker paths, background behaviour, existing Tailscale coexistence, and app-process death cleanup.
 - Non-publishing development builds intentionally carry no optional-pack pins. They cannot install Tailcat from the sheet until a release build has published and pinned the pack; this retains existing verification policy.
 - Scope boundary: Shelly single-file protocol and desktop companion only; standard `tailcat cp` interoperability, directory transfer, GUI port sharing, QR scanning, and background transfers are outside this increment. Revisit when the base transfer passes on-device QA; no shell/SSH execution service is exposed.
 - → sync: README Status and `docs/tailcat-transfer.md`.

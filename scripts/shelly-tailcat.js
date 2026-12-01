@@ -12,6 +12,7 @@ const net = require('node:net');
 const TUNNEL_PORT = '43819';
 const MAX_BYTES = 1024 * 1024 * 1024;
 const TTL_MS = 10 * 60 * 1000;
+const IDLE_MS = 30 * 1000;
 const MAGIC = 'SHELLY-FILE-1';
 const ACTIVE = new Set(['starting', 'waiting', 'transferring', 'stopping']);
 const ID_RE = /^[a-f0-9]{32}$/;
@@ -54,6 +55,16 @@ function launch(bin, args, opts) {
   const android = fs.existsSync('/system/bin/linker64');
   return spawn(android ? '/system/bin/linker64' : bin, android ? [bin, ...args] : args, opts);
 }
+// Android forbids exec from app data, so the official Go binary runs through
+// linker64, which inserts its own path as os.Args[1]. Tailcat drops it only
+// when TERMUX_VERSION is set and argv[0] names the binary
+// (cmd/tailcat/argvfix_termux.go, v0.8.0). Verified on device 2026-12-01.
+function launchTailcat(bin, args, opts) {
+  if (!fs.existsSync('/system/bin/linker64')) return spawn(bin, args, opts);
+  return spawn('/system/bin/linker64', [bin, ...args], {
+    ...opts, argv0: bin, env: { ...(opts.env || process.env), TERMUX_VERSION: 'shelly' },
+  });
+}
 function validateName(name) {
   if (typeof name !== 'string' || name.length < 1 || Buffer.byteLength(name) > 240 ||
       name === '.' || name === '..' || /[\x00-\x1f\x7f/\\:]/.test(name)) throw new Error('invalid-file');
@@ -77,7 +88,11 @@ async function receive(input, dir, progress) {
   const temp = path.join(dir, '.incoming');
   const hash = crypto.createHash('sha256');
   try {
-    for await (const part of input) {
+    // Stop at the declared size instead of waiting for the sender's EOF: Tailcat
+    // can tear the stream down on stdin EOF before the last bytes arrive, so the
+    // sender keeps its side open until our receipt. Leave the socket open for it.
+    const chunks = typeof input.iterator === 'function' ? input.iterator({ destroyOnReturn: false }) : input;
+    for await (const part of chunks) {
       let chunk = Buffer.from(part);
       if (!info) {
         const nl = chunk.indexOf(10);
@@ -95,14 +110,20 @@ async function receive(input, dir, progress) {
       while (offset < chunk.length) offset += fs.writeSync(fd, chunk, offset, chunk.length - offset);
       received += chunk.length;
       progress(received, info.size);
+      if (received === info.size) break;
     }
     if (!info || received !== info.size || hash.digest('hex') !== info.sha256) throw new Error('incomplete-file');
     fs.fsyncSync(fd);
     fs.closeSync(fd); fd = undefined;
     const dest = path.join(dir, info.name);
-    // A private, new receive directory and exclusive link prevent overwriting an existing file.
-    fs.linkSync(temp, dest);
-    fs.unlinkSync(temp);
+    // Android's SELinux policy denies hard links in app data (EACCES on device,
+    // 2026-12-01), so no link()-based exclusive publish. The receive directory
+    // is new, 0700 and written only by this worker; refusing any existing entry
+    // (including the temp name itself) before rename keeps existing files intact.
+    let exists = true;
+    try { fs.lstatSync(dest); } catch (error) { if (error.code === 'ENOENT') exists = false; else throw error; }
+    if (exists) throw new Error('invalid-file');
+    fs.renameSync(temp, dest);
     return dest;
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
@@ -116,7 +137,8 @@ async function start(request) {
     if (!ADDR_RE.test(request.address || '') || typeof request.source !== 'string' || !path.isAbsolute(request.source)) throw new Error('invalid-request');
     const stat = fs.lstatSync(request.source);
     if (!stat.isFile() || stat.size > MAX_BYTES) throw new Error('invalid-file');
-    validateName(path.basename(request.source));
+    if (request.name !== undefined) validateName(request.name);
+    else validateName(path.basename(request.source));
   }
   const id = crypto.randomBytes(16).toString('hex');
   const dir = privateDir(runDir(id));
@@ -140,8 +162,13 @@ async function worker(id) {
   }
   let state = read(dir), child, listener, socket, stopped = false, expired = false, timer, forceTimer;
   let lastWrite = 0;
+  // Killing Tailcat on one side sends the peer nothing, so a stalled stream
+  // would otherwise hang (and keep a partial file) until the 10-minute lease.
+  // Armed while a connection is live; any received/sent byte re-arms it.
+  let lastActivity = 0;
   function update(patch) { state = { ...state, ...patch }; save(dir, state); }
   function progress(bytes, total) {
+    lastActivity = Date.now();
     if (Date.now() - lastWrite < 250 && bytes !== total) return;
     lastWrite = Date.now(); update({ phase: 'transferring', bytes, total });
   }
@@ -157,6 +184,8 @@ async function worker(id) {
     if (!stopped && (fs.existsSync(path.join(dir, 'stop')) || Date.now() >= state.expiresAt)) {
       stopped = true; expired = Date.now() >= state.expiresAt;
       update({ phase: 'stopping', address: undefined }); halt();
+    } else if (!stopped && lastActivity && Date.now() - lastActivity > IDLE_MS) {
+      lastActivity = 0; halt(); // Surfaces as transfer-failed through the catch below.
     }
   }, 250);
   process.once('SIGTERM', () => { stopped = true; halt(); });
@@ -173,6 +202,8 @@ async function worker(id) {
         listener.once('connection', (connection) => {
           socket = connection;
           listener.close(); // One connection per capability, even if it sends invalid data.
+          lastActivity = Date.now();
+          if (!stopped) update({ phase: 'transferring', address: undefined });
           resolve(connection);
         });
       });
@@ -181,40 +212,65 @@ async function worker(id) {
       await once(listener, 'listening');
       args = ['--key=new', 'serve', TUNNEL_PORT + ':127.0.0.1:' + listener.address().port];
     }
-    child = launch(binary(), args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, LD_PRELOAD: '', TAILCAT_ADDR_FILE: '', TAILCAT_STATUS_LOOP: '' } });
+    let sendFd, sendStat, sendHeader;
+    if (request.mode === 'send') {
+      // Open the selected file once. Replacement/symlink swaps cannot change this descriptor.
+      // Hash before connecting so a large file cannot idle out the receiver.
+      sendFd = fs.openSync(request.source, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+      sendStat = fs.fstatSync(sendFd);
+      if (!sendStat.isFile() || sendStat.size > MAX_BYTES) { fs.closeSync(sendFd); throw new Error('invalid-file'); }
+      const digest = crypto.createHash('sha256');
+      for await (const part of fs.createReadStream('', { fd: sendFd, autoClose: false, start: 0 })) digest.update(part);
+      sendHeader = { protocol: MAGIC, name: validateName(request.name !== undefined ? request.name : path.basename(request.source)), size: sendStat.size, sha256: digest.digest('hex') };
+      if (stopped) { fs.closeSync(sendFd); throw new Error('stopped'); }
+    }
+    child = launchTailcat(binary(), args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, LD_PRELOAD: '', TAILCAT_ADDR_FILE: '', TAILCAT_STATUS_LOOP: '' } });
     const closed = new Promise((resolve, reject) => {
       child.once('error', () => reject(new Error('launch-failed')));
       child.once('close', (code) => resolve(code));
     });
     closed.catch(() => {});
     // Do not persist raw CLI output: it can contain the connection credential.
-    let stderr = '';
+    // Publish the address once: later stderr lines must not move a live
+    // transfer back to 'waiting' or re-expose a consumed credential.
+    let stderr = '', announced = false;
     child.stderr.on('data', (chunk) => {
+      if (announced || request.mode !== 'receive') return;
       stderr = (stderr + chunk.toString('utf8')).slice(-8192);
       const match = stderr.match(/Server listening with new address: (tc[A-Za-z0-9_-]+)/);
-      if (match && request.mode === 'receive' && !stopped) update({ address: match[1], phase: 'waiting' });
+      if (!match) return;
+      announced = true; stderr = '';
+      if (!stopped && !socket) update({ address: match[1], phase: 'waiting' });
     });
     // Absorb EPIPE when cancellation/network failure closes stdin mid-write.
     child.stdin.on('error', () => {});
     if (request.mode === 'send') {
-      // Open the selected file once. Replacement/symlink swaps cannot change this descriptor.
-      const fd = fs.openSync(request.source, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
-      const stat = fs.fstatSync(fd);
-      if (!stat.isFile() || stat.size > MAX_BYTES) { fs.closeSync(fd); throw new Error('invalid-file'); }
-      const digest = crypto.createHash('sha256');
-      for await (const part of fs.createReadStream('', { fd, autoClose: false, start: 0 })) digest.update(part);
-      const header = { protocol: MAGIC, name: validateName(path.basename(request.source)), size: stat.size, sha256: digest.digest('hex') };
-      child.stdin.write(JSON.stringify(header) + '\n');
+      const fd = sendFd, stat = sendStat;
+      lastActivity = Date.now();
+      child.stdin.write(JSON.stringify(sendHeader) + '\n');
       let sent = 0;
       const source = fs.createReadStream('', { fd, autoClose: true, start: 0 });
       source.on('data', (part) => { sent += part.length; progress(sent, stat.size); });
       const reply = [];
       let replySize = 0;
-      child.stdout.on('data', (part) => { replySize += part.length; if (replySize <= 128) reply.push(part); else halt(); });
-      await pipeline(source, child.stdin);
-      const code = await closed;
-      if (code !== 0 || Buffer.concat(reply).toString() !== 'SHELLY-OK\n') throw new Error('transfer-failed');
+      const receipt = new Promise((resolve) => {
+        child.stdout.on('data', (part) => {
+          lastActivity = Date.now();
+          replySize += part.length;
+          if (replySize > 128) { halt(); resolve(false); return; }
+          reply.push(part);
+          if (Buffer.concat(reply).toString() === 'SHELLY-OK\n') resolve(true);
+        });
+      });
+      // Keep stdin open after the payload: closing it lets Tailcat drop the
+      // connection before the receiver has read everything (seen on device).
+      await pipeline(source, child.stdin, { end: false });
+      const ok = await Promise.race([receipt, closed.then(() => false)]);
+      if (!ok) throw new Error('transfer-failed');
+      lastActivity = 0;
       if (!stopped) update({ phase: 'complete', address: undefined });
+      child.stdin.end();
+      await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 5000))]);
     } else {
       child.stdout.resume();
       const connection = await Promise.race([
@@ -222,9 +278,12 @@ async function worker(id) {
         closed.then(() => { throw new Error('launch-failed'); }),
       ]);
       const file = await receive(connection, state.directory, progress);
+      lastActivity = 0;
       connection.end('SHELLY-OK\n');
-      await once(connection, 'close');
+      // The file is verified and saved; the receipt is sent. Report success
+      // before waiting for the peer to close, which it may never do cleanly.
       if (!stopped) update({ phase: 'complete', file, address: undefined });
+      await Promise.race([once(connection, 'close').catch(() => {}), new Promise((resolve) => setTimeout(resolve, 10000))]);
       // Tailcat owns the userspace TCP stack; give its final packets time to drain.
       await new Promise((resolve) => setTimeout(resolve, 5000));
     }

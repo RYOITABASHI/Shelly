@@ -30,7 +30,7 @@ const ja: Record<string, string> = {
   "tailcat.copied": "コピーしました",
   "tailcat.stop": "転送を停止",
   "tailcat.close": "閉じる",
-  "tailcat.limits": "1回につき1 GBまでのファイル1個に対応。10分経過・画面を閉じる・Shellyを背面に移すと接続を終了します。受信先は~/tailcat-inboxです。相手にもShellyまたはPC用の送受信処理が必要です。Tailcatは実験段階です。",
+  "tailcat.limits": "1回につき1 GBまでのファイル1個に対応。10分経過・この画面を閉じる・停止ボタン・30秒間通信がない場合に接続を終了します（Shellyを背面に移しても続きます）。受信先は~/tailcat-inboxです。相手にもShellyまたはPC用の送受信処理が必要です。Tailcatは実験段階です。",
 
   // ── Tabs ──────────────────────────────────────────────────────────
   'tab.projects': 'プロジェクト',

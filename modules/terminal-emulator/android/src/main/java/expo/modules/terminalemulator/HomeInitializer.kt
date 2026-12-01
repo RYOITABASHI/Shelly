@@ -3727,6 +3727,7 @@ patchCodex(libDir);
             sb.appendLine("        __h=\$(__shelly_python_stdlib \"\$__t\") || __h=\"\${__t%/*}/python3.13\"")
             sb.appendLine("        PYTHONHOME=\"\$__h\" PYTHONPATH=\"\$(__shelly_python_path \"\$__h\")\" _run \"\$__t\" \"\$@\" ;;")
             sb.appendLine("      vim|tmux|make|less|nano) LD_PRELOAD=\"\$SHELLY_LIB_DIR/libexec_wrapper.so\" _run \"\$__t\" \"\$@\" ;;")
+            sb.appendLine("      tailcat) __shelly_tailcat_run \"\$__t\" \"\$@\" ;;")
             sb.appendLine("      *) _run \"\$__t\" \"\$@\" ;;")
             sb.appendLine("    esac")
             sb.appendLine("    return \$?")
@@ -4027,7 +4028,13 @@ patchCodex(libDir);
             sb.appendLine("make() { local __t; __t=\$(__shelly_tool_path make dev-tools) || { __shelly_pack_hint make dev-tools; return 127; }; LD_PRELOAD=\"$libDir/libexec_wrapper.so\" _run \"\$__t\" \"\$@\"; }")
             sb.appendLine("less() { local __t; __t=\$(__shelly_tool_path less editor-tools) || { __shelly_pack_hint less editor-tools; return 127; }; LD_PRELOAD=\"$libDir/libexec_wrapper.so\" _run \"\$__t\" \"\$@\"; }")
             sb.appendLine("nano() { local __t; __t=\$(__shelly_tool_path nano editor-tools) || { __shelly_pack_hint nano editor-tools; return 127; }; LD_PRELOAD=\"$libDir/libexec_wrapper.so\" _run \"\$__t\" \"\$@\"; }")
-            sb.appendLine("tailcat() { local __t; __t=\$(__shelly_tool_path tailcat tailcat) || { __shelly_pack_hint tailcat tailcat; return 127; }; _run \"\$__t\" \"\$@\"; }")
+            // v295: the official Tailcat Go binary drops the path linker64 inserts
+            // as os.Args[1] only when TERMUX_VERSION is set and argv[0] names the
+            // binary (upstream cmd/tailcat/argvfix_termux.go); plain _run gives it
+            // the wrong arguments. Verified on device 2026-12-01.
+            sb.appendLine("__shelly_tailcat_run() { ( export TERMUX_VERSION=shelly; LD_LIBRARY_PATH=\"\$SHELLY_LD_LIBRARY_PATH\" exec -a \"\$1\" /system/bin/linker64 \"\$@\" ); }")
+            sb.appendLine("export -f __shelly_tailcat_run")
+            sb.appendLine("tailcat() { local __t; __t=\$(__shelly_tool_path tailcat tailcat) || { __shelly_pack_hint tailcat tailcat; return 127; }; __shelly_tailcat_run \"\$__t\" \"\$@\"; }")
             sb.appendLine("gh() { local __t; __t=\$(__shelly_tool_path gh dev-tools) || { __shelly_pack_hint gh dev-tools; return 127; }; LD_PRELOAD=\"$libDir/libexec_wrapper.so\" _run \"\$__t\" \"\$@\"; }")
             sb.appendLine("gpg() { LD_PRELOAD=\"$libDir/libexec_wrapper.so\" _run $libDir/gpg \"\$@\"; }")
             sb.appendLine("gpg-agent() { LD_PRELOAD=\"$libDir/libexec_wrapper.so\" _run $libDir/gpg-agent \"\$@\"; }")

@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import crypto from 'crypto';
-import { Readable } from 'stream';
+import { PassThrough, Readable } from 'stream';
 import { TailcatTransferClient, validTailcatAddress } from '@/lib/tailcat-transfer';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { receive, validateHeader } = require('../scripts/shelly-tailcat.js');
@@ -19,8 +19,27 @@ describe('Tailcat receive protocol', () => {
     for (let i = 0; i < wire.length; i += 137) chunks.push(wire.subarray(i, i + 137));
     const result = await receive(Readable.from(chunks), dir, () => {});
     expect(fs.readFileSync(result)).toEqual(data);
-    expect(fs.statSync(result).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX permission bits; Linux CI and Android check this.
+    if (process.platform !== 'win32') expect(fs.statSync(result).mode & 0o777).toBe(0o600);
     expect(fs.readdirSync(dir)).toEqual(['日本語 file.bin']);
+  });
+  it('completes at the declared size without waiting for EOF and leaves the stream open for the receipt', async () => {
+    // Tailcat can drop the stream when the sender closes stdin, so the sender
+    // keeps it open until our receipt; receive() must not wait for EOF.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-tailcat-'));
+    const data = crypto.randomBytes(4096);
+    const input = new PassThrough();
+    input.write(Buffer.concat([Buffer.from(header('open.bin', data)), data]));
+    const result = await receive(input, dir, () => {});
+    expect(fs.readFileSync(result)).toEqual(data);
+    expect(input.destroyed).toBe(false);
+    input.end();
+  });
+  it('refuses a name equal to its own temporary file', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-tailcat-'));
+    const data = Buffer.from('x');
+    await expect(receive(Readable.from([Buffer.concat([Buffer.from(header('.incoming', data)), data])]), dir, () => {})).rejects.toThrow('invalid-file');
+    expect(fs.readdirSync(dir)).toEqual([]);
   });
   it.each(['../escape', '/absolute', '..', 'a\\b', 'x:y', 'bad\nname'])('rejects unsafe filename %j before creating a file', async (name) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-tailcat-'));
@@ -64,9 +83,10 @@ describe('Tailcat UI lifecycle', () => {
   const status = { id: 'a'.repeat(32), mode: 'receive', phase: 'starting', bytes: 0, total: 0, expiresAt: Date.now() + 600000 };
   it('quotes filenames and credentials without allowing shell interpolation', async () => {
     const exec = jest.fn(async (_command: string) => ({ stdout: JSON.stringify(status), stderr: '', exitCode: 0 }));
-    await new TailcatTransferClient(exec).start('send', "/tmp/a'$(touch bad).txt", addr);
+    await new TailcatTransferClient(exec).start('send', "/tmp/a'$(touch bad).txt", addr, "写真 'x'.jpg");
+    expect(exec.mock.calls[0][0]).toContain("写真 '\\''x'\\''.jpg");
     expect(exec.mock.calls[0][0]).toContain("'\\''");
-    expect(exec.mock.calls[0][0]).toContain('node "$HOME/.shelly-tailcat.js"');
+    expect(exec.mock.calls[0][0]).toContain('SHELLY_LIB_DIR="$LD_LIBRARY_PATH" /system/bin/linker64 "$LD_LIBRARY_PATH/node" "$HOME/.shelly-tailcat.js"');
   });
   it('stops a session even when the sheet closes before startup returns', async () => {
     let release!: (value: any) => void;
