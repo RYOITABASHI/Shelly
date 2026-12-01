@@ -47,6 +47,7 @@ import { deleteProfileFact, loadUserProfile, resetUserProfile } from '@/lib/user
 import * as Clipboard from 'expo-clipboard';
 import { getOrCreateMCPToken, regenerateMCPToken } from '@/hooks/use-mcp-server-bridge';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
+import { TailcatTransferSheet } from './TailcatTransferSheet';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -78,6 +79,10 @@ interface SettingDef {
 const ALL_THEMES = getAllThemes().map((t) => t.id);
 
 const SECTIONS: { title: string; titleKey?: string; icon: string; items: SettingDef[] }[] = [
+  {
+    title: 'File transfer', titleKey: 'tailcat.title', icon: 'swap-horiz',
+    items: [{ key: 'tailcatTransfer', label: 'Tailcat', labelKey: 'tailcat.title', type: 'action', source: 'custom', actionLabel: 'Open', actionLabelKey: 'tailcat.open', descriptionKey: 'tailcat.description' }],
+  },
   {
     title: 'Terminal',
     titleKey: 'settings.section_terminal',
@@ -652,6 +657,7 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
   const [scouterEnabled, setScouterEnabled] = useState(false);
   const [notificationTriggerEnabled, setNotificationTriggerEnabled] = useState(false);
   const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
+  const [tailcatVisible, setTailcatVisible] = useState(false);
   const [profileFacts, setProfileFacts] = useState<string[] | null>(null);
   const cloudSyncBusyRef = useRef(false);
   useEffect(() => {
@@ -934,6 +940,7 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
     const dotfiles = dotfilesRef.current;
     logInfo('ConfigTUI', 'Action: ' + def.key);
     switch (def.key) {
+      case 'tailcatTransfer': setTailcatVisible(true); break;
       case 'rerunSetup': {
         resetSetup().then(() => {
           const session = useTerminalStore.getState().sessions[0];
@@ -1215,6 +1222,7 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
         </Animated.View>
       </KeyboardAvoidingView>
 
+      {tailcatVisible && <TailcatTransferSheet onClose={() => setTailcatVisible(false)} />}
       {/* Enum picker sheet */}
       {picker && (
         <EnumPickerSheet

@@ -83,6 +83,17 @@ function legacyAssetName(packId: string): string {
 // `pack_tools` map and HomeInitializer.kt's wrappers/shim list
 // (__tests__/optional-packs-bashrc-sync.test.ts enforces the latter).
 const STATIC_PACKS: Record<string, OptionalPackManifest> = {
+  tailcat: {
+    id: 'tailcat',
+    label: 'Tailcat',
+    description: 'Encrypted, temporary single-file transfers between Shelly devices.',
+    tools: ['tailcat'],
+    archiveAssetName: legacyAssetName('tailcat'),
+    downloadUrl: releaseDownloadUrl(legacyAssetName('tailcat')),
+    sha256: null,
+    approxSizeBytes: null,
+    published: true,
+  },
   'dev-tools': {
     id: 'dev-tools',
     label: 'Dev tools',

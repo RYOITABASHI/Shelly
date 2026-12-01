@@ -877,6 +877,22 @@ jobs:
           echo "SHELLY_EXPECTED_CERT_SHA256=${expected}" >> "${GITHUB_ENV}"
           echo "Signing mode: ${mode} (expected current signer SHA-256 ${expected})"
 
+      - name: Prepare pinned Tailcat optional payload
+        # Only builds that publish packs need it; keep PR builds independent of GitHub releases.
+        if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
+        run: |
+          set -euo pipefail
+          dest="${RUNNER_TEMP}/tailcat-payload"
+          mkdir -p "$dest"
+          url=$(node -p "require('./third-party/tailcat/android-arm64.json').url")
+          sha=$(node -p "require('./third-party/tailcat/android-arm64.json').sha256")
+          curl --fail --location --retry 3 "$url" -o "$dest/upstream.tar.gz"
+          printf '%s  %s\n' "$sha" "$dest/upstream.tar.gz" | sha256sum -c -
+          tar -xzf "$dest/upstream.tar.gz" -C "$dest" tailcat
+          test -s "$dest/tailcat"
+          chmod 755 "$dest/tailcat"
+          # Never put this optional payload in jniLibs: it must not enlarge the APK.
+
       - name: Build and publish optional tool pack archives
         # Fable5 roadmap item #6: archives for `shelly install <pack>`
         # (lib/optional-packs.ts, lib/optional-pack-installer.ts), built from
@@ -932,10 +948,12 @@ jobs:
             [less]=libless.so
             [unzip]=libunzip.so
             [rg]=librg.so
+            [tailcat]=tailcat
           )
           declare -A pack_tools=(
             [dev-tools]="python3 sqlite3 jq make gh"
             [editor-tools]="vim tmux nano less unzip rg"
+            [tailcat]="tailcat"
           )
 
           pins_entries=""
@@ -945,10 +963,14 @@ jobs:
             mkdir -p "${pack_dir}"
             for tool in ${pack_tools[$pack_id]}; do
               src="${jnilibs}/${tool_so[$tool]}"
+              if [ "$tool" = "tailcat" ]; then src="${RUNNER_TEMP}/tailcat-payload/tailcat"; fi
               test -f "${src}" || { echo "FATAL: ${src} not found for pack '${pack_id}' tool '${tool}'" >&2; exit 1; }
               cp "${src}" "${pack_dir}/${tool}"
               chmod 755 "${pack_dir}/${tool}"
             done
+            if [ "${pack_id}" = "tailcat" ]; then
+              cp third-party/tailcat/LICENSE "${pack_dir}/TAILCAT-LICENSE"
+            fi
             # python3 needs its stdlib next to the binary: HomeInitializer.kt's
             # python3() wrapper resolves PYTHONHOME from the resolved binary's
             # dir (…/packs/dev-tools/python3.13 for a pack install).
