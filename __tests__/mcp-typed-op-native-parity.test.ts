@@ -197,7 +197,7 @@ describe('headless consumer wiring (structural)', () => {
     const decide = dec.slice(dec.indexOf('fun decide(req: Request'), dec.indexOf('// ── Result files'));
     // After the rule miss, last; off = the old no-match path.
     expect(decide).toMatch(/Stage\.ALWAYS_ALLOW to \{[\s\S]*?if \(ruleId == null\) null else Outcome\.Execute/);
-    expect(decide).toMatch(/Stage\.APPROVE_ALL to \{\s*if \(s\.approveAllOn\(\)\) \{\s*Outcome\.Execute\(agentId\(\), args!!\.requestId, null, target\(\), bind!!, approveAll = true\)\s*\} else \{\s*noMatch\(agentId\(\)\)/);
+    expect(decide).toMatch(/Stage\.APPROVE_ALL to \{\s*if \(!s\.approveAllOn\(\)\) \{\s*noMatch\(agentId\(\)\)\s*\} else \{[\s\S]*?Outcome\.Execute\(agentId\(\), requestId, null, target\(\), bind!!, approveAll = true, step7Undecidable = step7Undecidable\)/);
     // The consumer reads the switch only as a token, when the decision asks.
     const proc = consumer.slice(consumer.indexOf('var approveAllToken: Long? = null'), consumer.indexOf('private fun refuse('));
     expect(proc).toMatch(/override fun approveAllOn\(\): Boolean \{\s*approveAllToken = try \{ ApprovalSwitches\.approveAllToken\(app\) \}/);
@@ -213,6 +213,41 @@ describe('headless consumer wiring (structural)', () => {
     const recheck = consumer.slice(consumer.indexOf('private fun recheck'), consumer.indexOf('private fun handOff'));
     expect(recheck).toContain('val approved = x.ruleId != null && steps.actionRule(principal, x.target, x.bind) == x.ruleId');
     expect(recheck).toContain('if (!approved && !x.approveAll && steps.matchRule(principal, x.target, x.bind) != x.ruleId)');
+  });
+
+  // Owner decision 2026-12-03: a step-7-UNDECIDABLE agent is no longer cut
+  // off before the switch. Three branches, pinned on the shared ladder:
+  //   UNDECIDABLE + switch on  -> approve_all launch (audited step7 undecidable)
+  //   UNDECIDABLE + switch off -> noMatch as before (RN dialog / not_attended)
+  //   POLICY_DENIED + on       -> refused at step 7, the switch never read
+  it('step 7 UNDECIDABLE falls through to the switch only; POLICY_DENIED stays final', () => {
+    const dec = kt('McpTypedOpDecision.kt');
+    const decide = dec.slice(dec.indexOf('fun decide(req: Request'), dec.indexOf('// ── Result files'));
+    const step7 = decide.slice(decide.indexOf('IngressDecision.Stage.STEP7 to'), decide.indexOf('IngressDecision.Stage.IDEMPOTENT to'));
+    expect(step7).toContain('McpTypedOpPolicy.Decision.POLICY_DENIED -> Outcome.Refuse(POLICY_DENIED, agentId())');
+    expect(step7).toContain('McpTypedOpPolicy.Decision.UNDECIDABLE -> { step7Undecidable = true; null }');
+    expect(step7).not.toMatch(/UNDECIDABLE -> noMatch/);
+    // No rule and no idempotency answer clears an undecidable agent before the switch.
+    const idem = decide.slice(decide.indexOf('IngressDecision.Stage.IDEMPOTENT to'), decide.indexOf('IngressDecision.Stage.ALWAYS_ALLOW to'));
+    expect(idem).toMatch(/if \(step7Undecidable\) \{\s*null/);
+    const rule = decide.slice(decide.indexOf('IngressDecision.Stage.ALWAYS_ALLOW to'), decide.indexOf('IngressDecision.Stage.APPROVE_ALL to'));
+    expect(rule).toMatch(/if \(step7Undecidable\) \{\s*null/);
+    // Switch off: the old no-match path, unchanged, for every agent.
+    const sw = decide.slice(decide.indexOf('IngressDecision.Stage.APPROVE_ALL to'));
+    expect(sw).toMatch(/^IngressDecision\.Stage\.APPROVE_ALL to \{\s*if \(!s\.approveAllOn\(\)\) \{\s*noMatch\(agentId\(\)\)/);
+    // The ladder order is unchanged: STOP_ALL and TAINT stay ahead of STEP7 and the switch.
+    const ing = kt('IngressDecision.kt');
+    expect(ing).toMatch(/OP_RUN_AGENT[\s\S]*?Stage\.STOP_ALL,\s*Stage\.TAINT,\s*Stage\.ACTION_CONSENT,\s*Stage\.STEP7,\s*Stage\.IDEMPOTENT,\s*Stage\.ALWAYS_ALLOW,\s*Stage\.APPROVE_ALL\s*,?\s*\)/);
+    // Launch-time recheck: a switch launch tolerates UNDECIDABLE; POLICY_DENIED refuses every launch.
+    const recheck = consumer.slice(consumer.indexOf('private fun recheck'), consumer.indexOf('private fun handOff'));
+    expect(recheck).toContain('McpTypedOpPolicy.Decision.POLICY_DENIED -> return McpTypedOpDecision.POLICY_DENIED');
+    expect(recheck).toContain('McpTypedOpPolicy.Decision.UNDECIDABLE -> if (x.approveAll) onUndecidable() else return McpTypedOpDecision.TARGET_CHANGED');
+    // Audit: the approve_all line carries step7 "undecidable".
+    const exec = consumer.slice(consumer.indexOf('private fun execute'), consumer.indexOf('private fun underApproveAll'));
+    expect(exec).toContain('step7 = if (x.approveAll && step7Undecidable) "undecidable" else null');
+    const audit = kt('IngressAuditWriter.kt');
+    expect(audit).toContain('val NATIVE_STEP7_VALUES: Set<String> = setOf("undecidable")');
+    expect(audit).toMatch(/if \(step7 != null && step7 !in NATIVE_STEP7_VALUES\) return null/);
   });
 
   it('the audit line is written inside beforeWrite, before the launch, and a failed write refuses', () => {

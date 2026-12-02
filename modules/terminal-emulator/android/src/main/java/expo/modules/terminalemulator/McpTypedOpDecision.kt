@@ -269,6 +269,12 @@ object McpTypedOpDecision {
             val target: String,
             val bind: String,
             val approveAll: Boolean = false,
+            /**
+             * Step 7 could not clear this agent natively (UNDECIDABLE) and
+             * only the switch answered it. Always false unless [approveAll];
+             * audited as `step7: "undecidable"`.
+             */
+            val step7Undecidable: Boolean = false,
         ) : Outcome()
         /** No match / undecidable, RN live: move the original file into requests/; never answer it here. */
         data class Handoff(val agentId: String?) : Outcome()
@@ -288,6 +294,8 @@ object McpTypedOpDecision {
         var args: RunAgentArgs? = null
         var agent: JSONObject? = null
         var bind: String? = null
+        // Step 7 could not decide: only "Skip all approvals" may still answer.
+        var step7Undecidable = false
         fun agentId(): String = args!!.agentId
         fun target(): String = "agent:${agentId()}"
 
@@ -333,32 +341,52 @@ object McpTypedOpDecision {
                 }
             },
             // 7. Legacy dialog-only rule: conservative native evaluation.
+            // POLICY_DENIED is final. UNDECIDABLE falls through to the switch
+            // (APPROVE_ALL), skipping the idempotency and rule stages: no rule
+            // ever clears it, and with the switch off it ends in noMatch
+            // exactly as before.
             IngressDecision.Stage.STEP7 to {
                 when (s.step7(agent!!)) {
                     McpTypedOpPolicy.Decision.POLICY_DENIED -> Outcome.Refuse(POLICY_DENIED, agentId())
-                    McpTypedOpPolicy.Decision.UNDECIDABLE -> noMatch(agentId())
+                    McpTypedOpPolicy.Decision.UNDECIDABLE -> { step7Undecidable = true; null }
                     McpTypedOpPolicy.Decision.CLEARABLE -> null
                 }
             },
             // A repeated requestId returns the existing run (RN does the same before the rule).
             IngressDecision.Stage.IDEMPOTENT to {
-                val requestId = args!!.requestId
-                val existing = if (requestId != null) s.existingTicket(req.principal, requestId) else null
-                if (existing != null) Outcome.Existing(agentId(), existing) else null
+                if (step7Undecidable) {
+                    null // checked by APPROVE_ALL, only once the switch answers
+                } else {
+                    val requestId = args!!.requestId
+                    val existing = if (requestId != null) s.existingTicket(req.principal, requestId) else null
+                    if (existing != null) Outcome.Existing(agentId(), existing) else null
+                }
             },
             // 8. always-allow rule — only now, after every deny class.
             IngressDecision.Stage.ALWAYS_ALLOW to {
-                val ruleId = s.matchRule(req.principal, target(), bind!!)
-                if (ruleId == null) null else Outcome.Execute(agentId(), args!!.requestId, ruleId, target(), bind!!)
+                if (step7Undecidable) {
+                    null // a rule never clears an agent step 7 could not decide
+                } else {
+                    val ruleId = s.matchRule(req.principal, target(), bind!!)
+                    if (ruleId == null) null else Outcome.Execute(agentId(), args!!.requestId, ruleId, target(), bind!!)
+                }
             },
             // 8b. "Skip all approvals" (RN step 8b): a one-time 'once', no rule
             // written. Reached only after every deny class and a rule miss;
             // off: nobody to answer here (RN's dialog when it is live).
+            // A step-7-UNDECIDABLE agent reaches here too (owner decision,
+            // 2026-12-03): on, it runs once as approve_all; off, noMatch as before.
             IngressDecision.Stage.APPROVE_ALL to {
-                if (s.approveAllOn()) {
-                    Outcome.Execute(agentId(), args!!.requestId, null, target(), bind!!, approveAll = true)
-                } else {
+                if (!s.approveAllOn()) {
                     noMatch(agentId())
+                } else {
+                    val requestId = args!!.requestId
+                    val existing = if (step7Undecidable && requestId != null) s.existingTicket(req.principal, requestId) else null
+                    if (existing != null) {
+                        Outcome.Existing(agentId(), existing)
+                    } else {
+                        Outcome.Execute(agentId(), requestId, null, target(), bind!!, approveAll = true, step7Undecidable = step7Undecidable)
+                    }
                 }
             },
         )

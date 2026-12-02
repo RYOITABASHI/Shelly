@@ -86,16 +86,15 @@ class McpTypedOpDecisionTest {
     }
 
     @Test
-    fun theSwitchNeverRescuesADenyClassOrAnUndecidableAgent() {
+    fun theSwitchNeverRescuesADenyClass() {
         val cases = listOf<Pair<(FakeSteps) -> Unit, String>>(
             Pair({ it.typedOps = false }, "disabled"),
             Pair({ it.epoch = false }, "revoked"),
             Pair({ it.agent = null }, "unknown_agent"),
             Pair({ it.halted = true }, "halted"),
             Pair({ it.tainted = true }, "tainted"),
+            // POLICY_DENIED is final even with the switch on.
             Pair({ it.step7 = Decision.POLICY_DENIED }, "policy_denied"),
-            // Declared actions (native step 7 cannot clear them): no switch here.
-            Pair({ it.step7 = Decision.UNDECIDABLE }, "not_attended"),
         )
         for ((setup, code) in cases) {
             val s = FakeSteps(rule = null, approveAll = true)
@@ -103,6 +102,64 @@ class McpTypedOpDecisionTest {
             assertEquals(code, code, refusalCode(McpTypedOpDecision.decide(request(), s, now)))
             assertFalse(code, "approveAll" in s.calls)
         }
+    }
+
+    // ── Step 7 UNDECIDABLE reaches the switch (owner decision 2026-12-03) ──
+
+    @Test
+    fun undecidableWithTheSwitchOnRunsOnceAsApproveAll() {
+        val s = FakeSteps(step7 = Decision.UNDECIDABLE, approveAll = true, live = false)
+        val o = McpTypedOpDecision.decide(request(), s, now) as Outcome.Execute
+        assertTrue(o.approveAll)
+        assertTrue(o.step7Undecidable)
+        assertEquals(null, o.ruleId)
+        // No rule is consulted for it and no handoff happens.
+        assertEquals(listOf("typedOps", "epoch", "agent", "halted", "tainted", "step7", "approveAll"), s.calls)
+        // RN live does not matter either.
+        val live = FakeSteps(step7 = Decision.UNDECIDABLE, approveAll = true, live = true)
+        assertTrue((McpTypedOpDecision.decide(request(), live, now) as Outcome.Execute).step7Undecidable)
+        assertFalse("live" in live.calls)
+        // A clearable agent's switch launch is not marked undecidable.
+        val cleared = McpTypedOpDecision.decide(request(), FakeSteps(rule = null, approveAll = true), now) as Outcome.Execute
+        assertFalse(cleared.step7Undecidable)
+    }
+
+    @Test
+    fun undecidableWithTheSwitchOffIsUnchanged() {
+        // Off: noMatch exactly as before — not_attended, or the RN dialog when live.
+        val notLive = FakeSteps(step7 = Decision.UNDECIDABLE, live = false)
+        assertEquals("not_attended", refusalCode(McpTypedOpDecision.decide(request(), notLive, now)))
+        val live = FakeSteps(step7 = Decision.UNDECIDABLE, live = true)
+        assertTrue(McpTypedOpDecision.decide(request(), live, now) is Outcome.Handoff)
+        // A matching always-allow rule still never clears an undecidable agent.
+        val ruled = FakeSteps(step7 = Decision.UNDECIDABLE, rule = "r_0123456789abcdef", live = false)
+        assertEquals("not_attended", refusalCode(McpTypedOpDecision.decide(request(), ruled, now)))
+        assertFalse("rule" in ruled.calls)
+        // Nor does a repeated requestId answer it while the switch is off.
+        val t = McpRunTickets.Ticket("mr_" + "c".repeat(32), principal, "req-12345678", "daily", "running", null, now - 1000, now - 900, null, null, null, null)
+        val repeated = FakeSteps(step7 = Decision.UNDECIDABLE, existing = t, live = false)
+        assertEquals("not_attended", refusalCode(McpTypedOpDecision.decide(request(JSONObject().put("agentId", "daily").put("requestId", "req-12345678")), repeated, now)))
+        assertFalse("existing" in repeated.calls)
+    }
+
+    @Test
+    fun undecidableWithTheSwitchOnIgnoresARuleAndKeepsIdempotency() {
+        val ruled = FakeSteps(step7 = Decision.UNDECIDABLE, rule = "r_0123456789abcdef", approveAll = true)
+        val o = McpTypedOpDecision.decide(request(), ruled, now) as Outcome.Execute
+        assertTrue(o.approveAll)
+        assertEquals(null, o.ruleId)
+        assertFalse("rule" in ruled.calls)
+        val t = McpRunTickets.Ticket("mr_" + "d".repeat(32), principal, "req-12345678", "daily", "running", null, now - 1000, now - 900, null, null, null, null)
+        val repeated = FakeSteps(step7 = Decision.UNDECIDABLE, existing = t, approveAll = true)
+        assertTrue(McpTypedOpDecision.decide(request(JSONObject().put("agentId", "daily").put("requestId", "req-12345678")), repeated, now) is Outcome.Existing)
+    }
+
+    @Test
+    fun policyDeniedWithTheSwitchOnIsRefusedAtOnce() {
+        val s = FakeSteps(step7 = Decision.POLICY_DENIED, approveAll = true, rule = null)
+        assertEquals("policy_denied", refusalCode(McpTypedOpDecision.decide(request(), s, now)))
+        assertFalse("approveAll" in s.calls)
+        assertFalse("live" in s.calls)
     }
 
     @Test
@@ -197,7 +254,7 @@ class McpTypedOpDecisionTest {
     }
 
     @Test
-    fun undecidableIsNoMatchNeverExecute() {
+    fun undecidableIsNoMatchNeverExecuteWhileTheSwitchIsOff() {
         val notLive = FakeSteps(step7 = Decision.UNDECIDABLE, live = false)
         assertEquals("not_attended", refusalCode(McpTypedOpDecision.decide(request(), notLive, now)))
         assertFalse("rule" in notLive.calls)
