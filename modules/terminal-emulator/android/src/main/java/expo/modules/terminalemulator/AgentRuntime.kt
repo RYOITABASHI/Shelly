@@ -603,7 +603,8 @@ object AgentRuntime {
     // v70: article structure (frames with requirements, openings, closings) from the owner's article-pipelines.json entry, chosen once per run without repeating the last article's; frontmatter frame / opening / closing. JS-only (executor).
     // v71: type-repeat demotion of article pool candidates (typeRepeat in the owner's article-pipelines.json entry); history entries carry the main-study fingerprint's four axes. JS-only (executor).
     // v73: the editor's numeric verdict drives rescue and feedback. Review and publication proceed independently of the score; the score and note are still recorded. JS-only (executor).
-    private const val CURRENT_EXECUTOR_VERSION = 73
+    // v74: bind notification web search consent to the executor fingerprint.
+    private const val CURRENT_EXECUTOR_VERSION = 74
     private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "dm-reply", "api-call", "social-post", "browser-pane", "__suppressed__")
     // docs/superpowers/DEFERRED.md "PlanSpec executor 経由の無人スケジュール実行に
     // local LLM autostart が無い": matches both lib/agent-executor.ts's
@@ -637,10 +638,10 @@ object AgentRuntime {
      */
     private fun webSearchOptInExports(context: Context, agentId: String, tainted: Boolean, ingressReason: String?): String {
         if (!tainted || ingressReason != null) return ""
-        // shaFor never throws: anything that does not verify reads as null (off).
-        val sha = WebSearchOptInStore.shaFor(context, agentId) ?: return ""
-        val exports = WebSearchOptInStore.launchExports(tainted, ingressReason, sha)
-        if (exports.isNotEmpty()) Log.i(TAG, "Agent $agentId: web search opt-in exported sha=${sha.take(16)}")
+        // bindingFor never throws: anything that does not verify reads as null (off).
+        val binding = WebSearchOptInStore.bindingFor(context, agentId) ?: return ""
+        val exports = WebSearchOptInStore.launchExports(tainted, ingressReason, binding)
+        if (exports.isNotEmpty()) Log.i(TAG, "Agent $agentId: web search opt-in exported sha=${binding.take(16)}")
         return exports
     }
 
@@ -1354,7 +1355,7 @@ object AgentRuntime {
             // v68 search parity: the owner's Settings opt-in for this pipeline's
             // web search on a notification-triggered (tainted) run. Empty unless
             // tainted, not MCP ingress, and a verified stored hash exists; the
-            // executor still compares it with its own definition hash.
+            // executor checks it against its current binding values.
             append(webSearchOptInExports(context, agentId, tainted, ingressReason))
             append(" && export SHELLY_MCP_ACTIONS_PREAPPROVED=${if (mcpActionsPreapproved && ingressReason == null && !tainted) 1 else 0} && readonly SHELLY_MCP_ACTIONS_PREAPPROVED")
             // POLICY-001: readonly so nothing later in this shell can relabel

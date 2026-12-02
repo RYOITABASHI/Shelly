@@ -1,18 +1,10 @@
 /**
  * lib/web-search-opt-in.ts — "Web search on notification-triggered runs", per
- * article pipeline (search parity, executor v68).
+ * article pipeline.
  *
- * A notification-triggered article run is tainted, and the executor refuses
- * its research step's hosted web search unless native exports
- * SHELLY_WEB_SEARCH_OPT_IN_SHA256 equal to the plan's current definition hash.
- * The owner turns that on per pipeline in Settings only; native
- * (WebSearchOptInStore.kt: Keystore-MAC'd prefs, re-keyed on every write)
- * computes and stores the hash itself, so any later edit of the pipeline
- * definition makes the consent lapse (shown as "lapsed", treated as off).
- *
- * Who can turn it on: only {@link setWebSearchOptIn} with enabled=true, called
- * only from the Settings toggle. Never from chat, MCP, a terminal request,
- * agent output or a file. OFF is safe from anywhere.
+ * Native exports the verified fingerprint to notification-triggered runs.
+ * Settings grants consent, and an approved pipeline config commit can rebind
+ * existing consent to a new fingerprint. MCP ingress cannot use the consent.
  */
 import TerminalEmulator from '@/modules/terminal-emulator/src/TerminalEmulatorModule';
 import { logInfo, logWarn } from '@/lib/debug-logger';
@@ -25,6 +17,7 @@ export type WebSearchOptInPipeline = {
   pipelineId: string | null;
   /** Null for a stored entry whose agent is no longer an article plan. */
   definitionSha256: string | null;
+  webSearchFingerprint: string | null;
   webSearchStep: boolean;
   state: WebSearchOptInState;
   enabledAt: number | null;
@@ -64,14 +57,16 @@ function parsePipeline(e: unknown): WebSearchOptInPipeline | null {
   if (typeof o.webSearchStep !== 'boolean') return null;
   const missing = o.missing === true;
   const sha = typeof o.definitionSha256 === 'string' && SHA256_RE.test(o.definitionSha256) ? o.definitionSha256 : null;
-  // A listed pipeline must carry its hash; only a missing one may lack it.
-  if (!missing && sha === null) return null;
+  const fingerprint = typeof o.webSearchFingerprint === 'string' && SHA256_RE.test(o.webSearchFingerprint)
+    ? o.webSearchFingerprint : null;
+  if (!missing && (sha === null || fingerprint === null)) return null;
   const state = o.state as WebSearchOptInState;
   return {
     agentId: o.agentId,
     name: typeof o.name === 'string' && o.name.trim() ? o.name : null,
     pipelineId: typeof o.pipelineId === 'string' && PIPELINE_ID_RE.test(o.pipelineId) ? o.pipelineId : null,
     definitionSha256: sha,
+    webSearchFingerprint: fingerprint,
     // A missing pipeline can never be on.
     webSearchStep: missing ? false : o.webSearchStep,
     state: missing && state === 'on' ? 'lapsed' : state,
@@ -112,7 +107,7 @@ export function webSearchOptInLabel(p: Pick<WebSearchOptInPipeline, 'agentId' | 
 /** Only a listed pipeline with a web-search research step can be turned ON; ON/lapsed entries can always go OFF. */
 export function canToggleWebSearchOptIn(p: WebSearchOptInPipeline): boolean {
   if (p.state === 'on' || p.state === 'lapsed') return true;
-  return !p.missing && p.webSearchStep && p.definitionSha256 !== null;
+  return !p.missing && p.webSearchStep && p.webSearchFingerprint !== null;
 }
 
 export function isWebSearchOptInAvailable(): boolean {
@@ -137,10 +132,10 @@ export async function getWebSearchOptIns(): Promise<WebSearchOptInList> {
 export async function setWebSearchOptIn(p: WebSearchOptInPipeline, enabled: boolean): Promise<WebSearchOptInResult> {
   if (!TerminalEmulator.setWebSearchOptIn) return { ok: false, code: 'unavailable' };
   if (!AGENT_ID_RE.test(p.agentId)) return { ok: false, code: 'invalid' };
-  if (enabled && (p.missing || !p.webSearchStep || p.definitionSha256 === null)) return { ok: false, code: 'no-web-search' };
+  if (enabled && (p.missing || !p.webSearchStep || p.webSearchFingerprint === null)) return { ok: false, code: 'no-web-search' };
   try {
     const res = parseWebSearchOptInResult(
-      await TerminalEmulator.setWebSearchOptIn(p.agentId, enabled, enabled ? p.definitionSha256 : null),
+      await TerminalEmulator.setWebSearchOptIn(p.agentId, enabled, enabled ? p.webSearchFingerprint : null),
     );
     logInfo('WebSearchOptIn', `${enabled ? 'on' : 'off'} ${p.agentId}: ${res.code}`);
     return res;

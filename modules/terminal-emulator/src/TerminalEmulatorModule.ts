@@ -541,13 +541,15 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   getDraftPreapproval?(): Promise<string>;
   /** "Web search on notification-triggered runs" (WebSearchOptInStore.kt).
    *  JSON {ok, code, pipelines: [{agentId, name, pipelineId, definitionSha256,
-   *  webSearchStep, state: 'on'|'off'|'lapsed', enabledAt, missing}]}. */
+   *  webSearchFingerprint, webSearchStep, state: 'on'|'off'|'lapsed', enabledAt, missing}]}. */
   getWebSearchOptIns?(): Promise<string>;
   /** Call with enabled=true ONLY from the owner's Settings toggle
-   *  (lib/web-search-opt-in.ts). Native computes and stores the hash itself;
-   *  expectedSha256 (the listed hash) must match it. false is safe from
+   *  (lib/web-search-opt-in.ts). Native resolves and stores the fingerprint;
+   *  expectedSha256 (the listed fingerprint) must match it. false is safe from
    *  anywhere. Returns JSON {ok, code}. */
   setWebSearchOptIn?(agentId: string, enabled: boolean, expectedSha256: string | null): Promise<string>;
+  /** Rebinds existing consent after the approved pipeline config commit. */
+  rebindWebSearchOptIns(pipelineIds: string[]): Promise<{ rebound: string[]; failed: string[] }>;
   /** "Run ClosePaw without Shelly's approval" (ClosePawShellPreapproval.kt).
    *  Call with true ONLY for words the owner typed in the AI pane composer
    *  (lib/closepaw-shell-preapproval.ts); false is safe from anywhere.

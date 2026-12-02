@@ -27,7 +27,7 @@ object McpPipelineRefire {
             AgentRuntime.webSearchOptInCandidatesOutput(it)
         }
         val agentId = optIn.agentId
-        val sha = optIn.definitionSha256
+        val sha = optIn.fingerprint
         if (optIn.code != "ok" || agentId == null || sha == null) {
             return Answer(if (optIn.code == "ok") "native_error" else optIn.code, null)
         }

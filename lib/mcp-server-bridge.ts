@@ -190,7 +190,8 @@ async function approveInstallClassTool(
   deadlineMs: number,
   audit: (code: string) => Promise<void>,
 ): Promise<McpApprovalDecision> {
-  if (await consumeLockScreenApproval(callId, request.kind, deadlineMs)) {
+  // A lock-screen approval has no prepared consent details to show.
+  if (!request.webSearchChangedPipelineIds?.length && await consumeLockScreenApproval(callId, request.kind, deadlineMs)) {
     await audit('approved_on_lock_screen');
     return 'once';
   }
@@ -684,6 +685,7 @@ export function __setMCPApprovalTimeoutForTests(ms: number | null): void {
 
 type ApprovalRequestInput = {
   kind: McpApprovalRequest['kind'];
+  webSearchChangedPipelineIds?: McpApprovalRequest['webSearchChangedPipelineIds'];
   summary: string;
   detail: string;
   riskLevel?: string;
@@ -1925,6 +1927,8 @@ type PipelineConfigAuditCounts = PipelineConfigAuditSwap & {
   rebuiltAgentIds: string[];
   failedAgentIds: string[];
   failedReasonCodes: PipelineConfigFailureCode[];
+  webSearchRebound: string[];
+  webSearchRebindFailed: string[];
 };
 
 // Bind the bytes sent to the parser to the measured digest, even if the
@@ -2073,6 +2077,8 @@ async function updatePipelineConfigTool(
   const rebuilt: string[] = [];
   const rebuildFailed: { agentId: string; reason: string }[] = [];
   const failedReasonCodes: PipelineConfigFailureCode[] = [];
+  let webSearchRebound: string[] = [];
+  let webSearchRebindFailed: string[] = [];
   const recordFailure = (agentId: string, reason: string, code: PipelineConfigFailureCode): void => {
     rebuildFailed.push({ agentId, reason });
     failedReasonCodes.push(code);
@@ -2095,6 +2101,8 @@ async function updatePipelineConfigTool(
     rebuiltAgentIds: rebuilt.slice(),
     failedAgentIds: rebuildFailed.map(({ agentId }) => agentId),
     failedReasonCodes: failedReasonCodes.slice(),
+    webSearchRebound,
+    webSearchRebindFailed,
   });
   const revokedResult: ToolResult = { ok: false, error: REVOKED_ERROR, code: 'revoked' };
   const revoked = async (): Promise<ToolResult> => {
@@ -2154,7 +2162,7 @@ async function updatePipelineConfigTool(
     if (preparedConfig.ok === false) {
       return refuseConfig(preparedConfig.code, preparedConfig.error);
     }
-    const { stagedPath, expectedSha256, expectedBytes, target, changedPipelineIds, rebuilds } = preparedConfig.snapshot;
+    const { stagedPath, expectedSha256, expectedBytes, target, changedPipelineIds, webSearchChangedPipelineIds, rebuilds } = preparedConfig.snapshot;
 
     // Seal everything the swap and the rebuilds may act on for the shared
     // execution boundary. The exec gate keeps its existing check point
@@ -2166,7 +2174,7 @@ async function updatePipelineConfigTool(
       principal: ingress.principal,
       operation: 'update_pipeline_config',
       target,
-      normalizedArgs: { stagedPath, expectedSha256, expectedBytes, rebuild: preparedConfig.snapshot.rebuildPairs },
+      normalizedArgs: { stagedPath, expectedSha256, expectedBytes, rebuild: preparedConfig.snapshot.rebuildPairs, webSearchChangedPipelineIds },
       approvalDeadlineMs: deadlineMs,
     };
     const prepared = prepareInstallExecution(installExecutionGate(epoch, callId), executionBinding, expectedSha256,
@@ -2180,6 +2188,7 @@ async function updatePipelineConfigTool(
     const decision = await approveInstallClassTool({
       kind: 'update_pipeline_config',
       summary: t('mcp.approval_update_pipeline_config'),
+      ...(webSearchChangedPipelineIds.length ? { webSearchChangedPipelineIds: [...webSearchChangedPipelineIds] } : {}),
       detail: t('mcp.approval_update_pipeline_config_detail', {
         basename: stagedPath.split('/').at(-1)!,
         bytes: expectedBytes,
@@ -2197,7 +2206,7 @@ async function updatePipelineConfigTool(
       async (snapshot): Promise<ToolResult> => {
         const {
           stagedPath, expectedSha256, expectedBytes, target, targetCheck, previousSha256,
-          changedPipelineIds, rebuilds, resultDeadlineMs,
+          changedPipelineIds, webSearchChangedPipelineIds, rebuilds, resultDeadlineMs,
         } = snapshot;
         const precedingWrite = pipelineConfigWriteQueue;
         let releaseWrite!: () => void;
@@ -2324,6 +2333,19 @@ async function updatePipelineConfigTool(
             }
           }
 
+          if (webSearchChangedPipelineIds.length) {
+            if (rebuildFailed.length || Date.now() >= resultDeadlineMs) {
+              webSearchRebindFailed = [...webSearchChangedPipelineIds];
+            } else {
+              try {
+                const outcome = await TerminalEmulator.rebindWebSearchOptIns([...webSearchChangedPipelineIds]);
+                webSearchRebound = outcome.rebound;
+                webSearchRebindFailed = outcome.failed;
+              } catch {
+                webSearchRebindFailed = [...webSearchChangedPipelineIds];
+              }
+            }
+          }
           await audit(status, committedCounts());
           if (epoch !== queueEpoch) return revokedResult;
           return { ok: true, data: {

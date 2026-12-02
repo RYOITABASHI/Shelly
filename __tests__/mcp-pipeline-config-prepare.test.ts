@@ -96,6 +96,14 @@ function snapshotOf(result: PreparePipelineConfigResult): PipelineConfigSnapshot
 }
 
 describe('successful preparation', () => {
+  it('ignores edits outside the web-search comparison fields', async () => {
+    const stagedText = config([{ ...a, instructions: { ...a.instructions, write: 'Updated writing instructions' } }]);
+    const { input } = makeInput({ args: argsFor(stagedText), stagedText });
+    const snapshot = snapshotOf(await preparePipelineConfig(input));
+    expect(snapshot.changedPipelineIds).toEqual([a.id]);
+    expect(snapshot.webSearchChangedPipelineIds).toEqual([]);
+  });
+
   it('seals the snapshot: pairs in input order, presets, diff, target and deadlines', async () => {
     const stagedText = config([updated, b]);
     const currentText = config([a]);
@@ -113,6 +121,7 @@ describe('successful preparation', () => {
     expect(snapshot.targetCheck).toBe(targetCheck);
     expect(snapshot.previousSha256).toBe(sha256(currentText));
     expect(snapshot.changedPipelineIds).toEqual([a.id, b.id]);
+    expect(snapshot.webSearchChangedPipelineIds).toEqual([a.id, b.id]);
     expect(snapshot.rebuildPairs).toEqual(pairs);
     expect(snapshot.rebuilds.map(({ agentId }) => agentId)).toEqual(['agent-9', 'agent-1']);
     expect(snapshot.rebuilds[0].preset).toEqual(buildArticlePipeline(b));

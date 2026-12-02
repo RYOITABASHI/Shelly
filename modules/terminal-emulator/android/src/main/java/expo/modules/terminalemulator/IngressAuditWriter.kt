@@ -46,14 +46,15 @@ object IngressAuditWriter {
     // `reason`: only on a `foreground_failed` line (McpInstallOpDecision FG_*), same charset as `code`.
     private val MCP_KEYS: Set<String> = setOf("kind", "event", "agentId", "principal", "code", "reason", "callId")
     private const val PIPELINE_CONFIG_KIND = "mcp_update_pipeline_config"
+    private val PIPELINE_CONFIG_REBIND_KEYS = setOf("webSearchRebound", "webSearchRebindFailed")
     private val PIPELINE_CONFIG_AGENT_ID_KEYS = setOf("rebuiltAgentIds", "failedAgentIds")
     private const val MAX_PIPELINE_CONFIG_AGENT_IDS = 33
     // The bridge can send 33 rebuild outcomes and 33 changed pipeline IDs.
-    private const val MAX_PIPELINE_CONFIG_JSON_LENGTH = 7 * 1024
+    private const val MAX_PIPELINE_CONFIG_JSON_LENGTH = 8 * 1024
     private val PIPELINE_CONFIG_KEYS = setOf(
         "changedPipelineIds", "rebuiltCount", "rebuildFailedCount", "swapStatus", "failedReasonCodes",
         "sha256", "bytes", "backupCreated", "previousSha256",
-    ) + PIPELINE_CONFIG_AGENT_ID_KEYS
+    ) + PIPELINE_CONFIG_AGENT_ID_KEYS + PIPELINE_CONFIG_REBIND_KEYS
     private val PIPELINE_CONFIG_FAILED_REASON_CODES = setOf("timeout", "revoked", "agent_not_found", "other")
     private val SHA256_RE = Regex("^[0-9a-f]{64}$")
     private val PIPELINE_ID_RE = Regex("^[a-z0-9-]{1,32}$")
@@ -142,6 +143,18 @@ object IngressAuditWriter {
                 if (!PIPELINE_ID_RE.matches(id)) throw IllegalArgumentException("pipeline id")
             }
             out.put("changedPipelineIds", ids)
+            val changedIds = (0 until ids.length()).map { ids.getString(it) }.toSet()
+            val rebindIds = mutableSetOf<String>()
+            for (key in PIPELINE_CONFIG_REBIND_KEYS) {
+                if (!o.has(key)) continue
+                val pipelineIds = o.getJSONArray(key)
+                if (pipelineIds.length() > 16) throw IllegalArgumentException(key)
+                for (index in 0 until pipelineIds.length()) {
+                    val id = pipelineIds.get(index) as? String ?: throw IllegalArgumentException(key)
+                    if (id !in changedIds || !rebindIds.add(id)) throw IllegalArgumentException(key)
+                }
+                out.put(key, pipelineIds)
+            }
             for (key in listOf("rebuiltCount", "rebuildFailedCount")) {
                 val count = o.get(key) as? Int ?: throw IllegalArgumentException("count")
                 if (count < 0) throw IllegalArgumentException("count")
