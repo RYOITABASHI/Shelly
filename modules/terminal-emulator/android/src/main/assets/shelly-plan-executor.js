@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=73
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=74
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -322,7 +322,8 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // guarded research attempt whose notes have no main-study card (nothing for
 // the numbers lint to check) gets an audit line research_numbers_unchecked
 // { reason: 'no-main-card' }; observability only, behaviour unchanged.
-const EXECUTOR_SCRIPT_VERSION = 73;
+// v74: notification web-search consent binds to the research fingerprint.
+const EXECUTOR_SCRIPT_VERSION = 74;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -891,7 +892,7 @@ function loadPlan(planFile) {
 // readPlan's `plan-agent-<id>@<sha256 of the file, 12>`) and the definition
 // hash (planDefinitionSha256 of the file as parsed, before validatePlan can
 // touch the object, with the plan's article-pipelines.json entry when `home`
-// is given: pipelineDefinitionSha256).
+// is given), plus the web-search fingerprint.
 function loadPlanWithIdentity(planFile, home) {
   if (!planFile) throw new PlanFailure('--plan-file is required');
   let text;
@@ -906,8 +907,9 @@ function loadPlanWithIdentity(planFile, home) {
   }
   const plan = validatePlan(parsed);
   const planId = `plan-agent-${plan.agent.id}@${crypto.createHash('sha256').update(text).digest('hex').slice(0, 12)}`;
-  const definitionSha256 = home ? pipelineDefinitionSha256(home, plan, raw) : planDefinitionSha256(raw);
-  return { plan, identity: { planId, definitionSha256 } };
+  const entry = home ? articlePipelineEntryAtLoad(home, plan) : null;
+  const definitionSha256 = planDefinitionSha256(raw, entry);
+  return { plan, identity: { planId, definitionSha256, webSearchFingerprint: webSearchFingerprint(plan, entry) } };
 }
 
 function sleepMs(ms) {
@@ -7177,18 +7179,15 @@ function appendHomeJsonlLine(home, relPath, entry) {
 // The research step's hosted web search (isResearchWebSearchCliStep) sends
 // queries off the device, so a tainted run never started it (v58). A
 // notification-triggered run (opts.tainted, SHELLY_CAP_TAINTED) of a pipeline
-// whose definition the owner opted in now starts it. The line is "who decided
+// whose web search the owner opted into can start it. The line is "who decided
 // the inputs the queries come from": the PlanSpec executor never puts the
 // notification's text in a prompt (it does not read SHELLY_NOTIFICATION_TEXT;
 // a test pins that), so the notification only decides *when* the owner's own
 // fixed plan runs.
 //   - The opt-in is native's readonly SHELLY_WEB_SEARCH_OPT_IN_SHA256: the
-//     definition hash (planDefinitionSha256) the owner consented to in
-//     Shelly's own UI. Native exports it from owner-only storage; nothing this
-//     process or an agent writes can set it, and MCP has no tool for it.
-//     Absent (every run today) = off.
-//   - Bound to the definition: a plan whose hash differs (any edit or a
-//     rebuild that changes anything but generatedAt) is "lapsed" = off.
+//     binding from owner-only storage. Settings grants consent and an approved
+//     config swap can update an existing binding. The executor accepts the
+//     current web-search fingerprint or a matching legacy definition hash.
 //   - MCP ingress (SHELLY_INGRESS_TAINTED) is never opened, flag or not.
 //   - It opens the search start only: the driver's text-only containment,
 //     write / exec / send limits, source-text fetch and redirect resolution on
@@ -7216,13 +7215,7 @@ function canonicalJson(value) {
   return JSON.stringify(value);
 }
 
-/**
- * The definition hash the opt-in binds to: SHA-256 of the canonical JSON of
- * {plan: the plan file as parsed without its `generatedAt` stamp, pipeline:
- * the plan's article-pipelines.json entry or null}. The entry is in it because
- * a v63 article run lays that entry's tunables (engines per phase, …) over the
- * plan: editing either one lapses the consent. '' for a non-object. Pure.
- */
+/** SHA-256 of the canonical plan (without generatedAt) and pipeline entry. */
 function planDefinitionSha256(parsed, pipelineEntry) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '';
   const copy = Object.assign({}, parsed);
@@ -7231,25 +7224,27 @@ function planDefinitionSha256(parsed, pipelineEntry) {
   return sha256Hex(canonicalJson({ plan: copy, pipeline: entry }));
 }
 
-/**
- * planDefinitionSha256 of `raw` (the plan file as parsed) with the validated
- * plan's article-pipelines.json entry read from `home` the audit way (null when
- * the file is missing, unreadable or names no single matching pipeline).
- * Throws nothing.
- */
-function pipelineDefinitionSha256(home, plan, raw) {
-  let entry = null;
+function articlePipelineEntryAtLoad(home, plan) {
   try {
-    entry = articlePipelineEntryFor(plan, readArticlePipelineFileForAudit(home, fs));
+    return articlePipelineEntryFor(plan, readArticlePipelineFileForAudit(home, fs));
   } catch (_) {
-    entry = null;
+    return null;
   }
-  return planDefinitionSha256(raw, entry);
+}
+
+function webSearchFingerprint(plan, entry) {
+  const list = plan.steps && plan.steps.list;
+  const researchSteps = Array.isArray(list) ? list.filter((_step, index) => isResearchWebSearchCliStep(plan, index)) : [];
+  return sha256Hex(canonicalJson({
+    researchSteps,
+    research: entry?.instructions?.research ?? null,
+    fetchSources: entry?.fetchSources ?? null,
+  }));
 }
 
 // The opt-in UI's list (`--web-search-opt-in-candidates`, run by native's
 // Settings toggle; WebSearchOptInStore.kt): every article (long-form, not a
-// digest) plan under ~/.shelly/agents/plans with its definition hash. Native
+// digest) plan under ~/.shelly/agents/plans with both hashes. Native
 // stores the hash of the one the owner turns on and exports it to that agent's
 // notification-triggered runs only. Read-only; a plan that does not load is
 // left out. Throws nothing.
@@ -7277,6 +7272,7 @@ function webSearchOptInCandidates(home) {
         name: typeof plan.agent.name === 'string' ? plan.agent.name.slice(0, 120) : null,
         pipelineId,
         definitionSha256: identity.definitionSha256,
+        webSearchFingerprint: identity.webSearchFingerprint,
         webSearchStep: plan.steps.list.some((_s, k) => isResearchWebSearchCliStep(plan, k)),
       });
     } catch (_) {
@@ -7287,12 +7283,12 @@ function webSearchOptInCandidates(home) {
 }
 
 /** 'on' | 'off' | 'invalid' | 'lapsed' | 'ingress' for this run. Pure on its inputs. */
-function webSearchOptInState(definitionSha256, env, ingress) {
+function webSearchOptInState(webSearchFingerprint, definitionSha256, env, ingress) {
   const raw = String((env || {})[WEB_SEARCH_OPT_IN_ENV] || '').trim().toLowerCase();
   if (!raw) return 'off';
   if (ingress) return 'ingress';
   if (!WEB_SEARCH_OPT_IN_SHA_RE.test(raw)) return 'invalid';
-  if (!definitionSha256 || raw !== definitionSha256) return 'lapsed';
+  if (raw !== webSearchFingerprint && raw !== definitionSha256) return 'lapsed';
   return 'on';
 }
 
@@ -17193,10 +17189,10 @@ async function run(args) {
     unattended: argTruthy(args.unattended),
   });
   // v68: the owner's web-search opt-in for a notification-triggered run, bound
-  // to this plan's definition (webSearchOptInState). Audited whenever native
+  // to this plan's web search (webSearchOptInState). Audited whenever native
   // passed one, and on every tainted / ingress run of a plan whose research
   // step searches the web (so a refused search always shows its opt-in state).
-  activeWebSearchOptIn = webSearchOptInState(activePlanIdentity.definitionSha256, process.env, ingressTainted());
+  activeWebSearchOptIn = webSearchOptInState(activePlanIdentity.webSearchFingerprint, activePlanIdentity.definitionSha256, process.env, ingressTainted());
   const webSearchPlan = !!(plan.steps && Array.isArray(plan.steps.list) && plan.steps.list.some((_s, k) => isResearchWebSearchCliStep(plan, k)));
   if (process.env[WEB_SEARCH_OPT_IN_ENV] || (webSearchPlan && (opts.tainted || ingressTainted()))) {
     appendJsonl(paths.planAuditFile, {
@@ -17997,7 +17993,7 @@ async function main() {
   try {
     if (process.argv[2] === '--sourcing-op') process.exit(runSourcingCli(process.argv.slice(2)));
     if (process.argv[2] === '--continuous-op') process.exit(runContinuousCli(process.argv.slice(2)));
-    // v68: the definition hash Shelly's opt-in UI binds the web-search consent to.
+    // The legacy definition-hash diagnostic.
     if (process.argv[2] === '--web-search-definition-hash') {
       const home = process.env.HOME && path.isAbsolute(process.env.HOME) ? process.env.HOME : '';
       process.stdout.write(`${loadPlanWithIdentity(process.argv[3], home).identity.definitionSha256}\n`);
@@ -18343,6 +18339,7 @@ module.exports = {
   readWebSearchCountRecord,
   canonicalJson,
   planDefinitionSha256,
+  webSearchFingerprint,
   webSearchOptInState,
   ARTICLE_HELD_REASONS,
   articleHeldMessage,

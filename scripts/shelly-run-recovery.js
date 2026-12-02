@@ -74,7 +74,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const RECOVERY_SCRIPT_VERSION = 3;
+const RECOVERY_SCRIPT_VERSION = 4;
 
 const AUDIT_FILE_NAME = 'plan-executor-audit.jsonl';
 const LAUNCH_FILE_NAME = 'run-launches.jsonl';
@@ -2218,12 +2218,10 @@ function opHangCancel(opts) {
 // dispatch takes it from there. A request still unconsumed past its local day,
 // or found while STOP-ALL is on, is closed as plan_refire_request_expired.
 // The web-search opt-in is checked by native at the request (WebSearchOptInStore)
-// and the request records the definition hash the opt-in was bound to. The
-// consent is checked again when a sweep takes the request: native passes the
-// verified opt-ins (--opt-ins agentId=sha256,...) and this script recomputes
-// the current definition hash with the executor's own read-only op
-// (--web-search-opt-in-candidates). A request whose opt-in was turned off, or
-// whose pipeline definition changed since (the opt-in lapsed), is expired
+// and the request records the consent binding in definitionSha256. A sweep
+// rechecks it against the verified opt-ins (--opt-ins agentId=sha256,...) and
+// the executor's read-only --web-search-opt-in-candidates output. A request
+// whose opt-in was turned off or no longer matches the current search expires
 // (opt-in-lapsed), never re-fired. Without --opt-ins, or when the executor op
 // fails, the request waits (nothing is re-fired that could not be checked).
 
@@ -2250,7 +2248,7 @@ function parseOptIns(raw) {
 
 /**
  * The executor's own --web-search-opt-in-candidates (the list native's
- * Settings toggle and the request check read): [{agentId, definitionSha256,
+ * Settings toggle and the request check read): [{agentId, definitionSha256, webSearchFingerprint,
  * webSearchStep, ...}], or null when it could not be run or read.
  */
 function defaultOptInCandidates(opts) {
@@ -2327,7 +2325,7 @@ function opRefireRequest(opts) {
   if (!AGENT_ID_RE.test(opts.agentId || '')) return { ok: false, error: 'agent-id' };
   if (typeof opts.pipelineId !== 'string' || !PIPELINE_ID_RE.test(opts.pipelineId)) return { ok: false, error: 'pipeline-id' };
   const principal = typeof opts.principal === 'string' && PRINCIPAL_RE.test(opts.principal) ? opts.principal : null;
-  // The definition hash native's opt-in check found on (re-checked when a sweep takes the request).
+  // The consent binding native accepted, rechecked when a sweep takes the request.
   if (typeof opts.definitionSha256 !== 'string' || !SHA256_RE.test(opts.definitionSha256)) return { ok: false, error: 'definition-sha256' };
   const paths = agentPaths(opts.home, opts.agentId);
   const answer = (code, extra) => Object.assign({ ok: true, op: 'refire-request', code, accepted: code === 'accepted' || code === 'duplicate', duplicate: code === 'duplicate' }, extra || {});
@@ -2398,8 +2396,8 @@ function consumeRefireRequests(opts, agentId, ctx) {
   const alive = !halted && executorAlive(paths, agentId, opts.procDeps);
   const optIns = parseOptIns(opts.optIns);
   const shared = ctx || {};
-  // Consent as it stands now: the stored opt-in (native) and the current
-  // definition (the executor's hash) must both still be the accepted one.
+  // Require the recorded binding in both the native snapshot and the executor
+  // candidates. A legacy request may still match the current definition hash.
   const consent = (rq) => {
     if (!optIns) return 'unknown';
     const want = typeof rq.definitionSha256 === 'string' && SHA256_RE.test(rq.definitionSha256) ? rq.definitionSha256 : '';
@@ -2407,7 +2405,7 @@ function consumeRefireRequests(opts, agentId, ctx) {
     if (shared.candidates === undefined) shared.candidates = (opts.optInCandidates || defaultOptInCandidates)(opts);
     if (!shared.candidates) return 'unknown';
     const c = shared.candidates.filter((x) => x.agentId === agentId);
-    if (c.length !== 1 || c[0].webSearchStep !== true || c[0].definitionSha256 !== want) return 'lapsed';
+    if (c.length !== 1 || c[0].webSearchStep !== true || (c[0].webSearchFingerprint !== want && c[0].definitionSha256 !== want)) return 'lapsed';
     return 'on';
   };
   let launchMatch = null;

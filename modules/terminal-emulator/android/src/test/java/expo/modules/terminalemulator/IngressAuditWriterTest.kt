@@ -109,6 +109,8 @@ class IngressAuditWriterTest {
         val valid = json(
             "kind" to kind, "event" to kind, "principal" to p, "code" to "updated", "swapStatus" to "updated",
             "changedPipelineIds" to org.json.JSONArray(listOf("example-a", "digest")),
+            "webSearchRebound" to org.json.JSONArray(listOf("example-a")),
+            "webSearchRebindFailed" to org.json.JSONArray(),
             "rebuiltCount" to 1, "rebuildFailedCount" to 0,
             "sha256" to committedSha256, "bytes" to 1,
             "backupCreated" to true, "previousSha256" to previousSha256,
@@ -117,6 +119,12 @@ class IngressAuditWriterTest {
         assertNotNull(line)
         val output = JSONObject(line!!)
         assertEquals("example-a", output.getJSONArray("changedPipelineIds").getString(0))
+        assertEquals("example-a", output.getJSONArray("webSearchRebound").getString(0))
+        assertEquals(0, output.getJSONArray("webSearchRebindFailed").length())
+        for (invalid in listOf("example-a", "not-changed")) {
+            val overlap = JSONObject(valid).put("webSearchRebindFailed", org.json.JSONArray(listOf(invalid)))
+            assertNull(IngressAuditWriter.buildMcpLine(ts, null, overlap.toString()))
+        }
         assertEquals(1, output.getInt("rebuiltCount"))
         assertEquals(0, output.getInt("rebuildFailedCount"))
         assertEquals(committedSha256, output.getString("sha256"))

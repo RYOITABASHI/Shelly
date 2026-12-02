@@ -102,7 +102,7 @@ function finishedRun(home: string, startMs: number, status: string, extra: Json[
 // The definition hash native's opt-in check found on when it accepted the request.
 const SHA = 'c'.repeat(64);
 const OPT_INS = `${AGENT}=${SHA}`;
-const candidatesOn = () => [{ agentId: AGENT, pipelineId: PIPELINE, definitionSha256: SHA, webSearchStep: true }];
+const candidatesOn = () => [{ agentId: AGENT, pipelineId: PIPELINE, definitionSha256: "d".repeat(64), webSearchFingerprint: SHA, webSearchStep: true }];
 
 function request(home: string, nowMs: number, extra: Json = {}) {
   return recovery.runOp({ home, op: 'refire-request', agentId: AGENT, pipelineId: PIPELINE, principal: PRINCIPAL, definitionSha256: SHA, nowMs, procDeps: deadProcs, executorModule: executor, ...extra });
@@ -493,7 +493,7 @@ describe('refire-request: a sweep turns the request into the S5 re-fire', () => 
     };
     // The hash the executor's own op computes for this definition (what native stored at the opt-in).
     const listed = spawnSync(process.execPath, [executorCopy, '--web-search-opt-in-candidates'], { encoding: 'utf8', env: { ...process.env, HOME: home } });
-    const sha = JSON.parse(listed.stdout.trim()).pipelines.find((p: Json) => p.agentId === AGENT).definitionSha256;
+    const sha = JSON.parse(listed.stdout.trim()).pipelines.find((p: Json) => p.agentId === AGENT).webSearchFingerprint;
     const accepted = cli(['--op', 'refire-request', '--agent-id', AGENT, '--pipeline-id', PIPELINE, '--principal', PRINCIPAL, '--definition-sha256', sha]);
     expect(accepted).toMatchObject({ ok: true, code: 'accepted' });
     // Without the opt-in snapshot nothing is re-fired: the request waits.
@@ -533,6 +533,16 @@ describe('refire-request: a sweep turns the request into the S5 re-fire', () => 
     request(noSearch, NOON);
     expect(sweep(noSearch, NOON + MIN, deadProcs, { optInCandidates: () => [{ agentId: AGENT, definitionSha256: SHA, webSearchStep: false }] }).refire).toEqual([]);
     expect(recoveryLines(noSearch, 'plan_refire_request_expired')[0]).toMatchObject({ why: 'opt-in-lapsed' });
+  });
+
+  it('accepts a legacy request while its saved binding and current definition still match', () => {
+    const home = makeHome();
+    heldRun(home, NOON - 60 * MIN);
+    request(home, NOON);
+    const optInCandidates = () => candidatesOn().map((candidate) => ({
+      ...candidate, definitionSha256: SHA, webSearchFingerprint: 'e'.repeat(64),
+    }));
+    expect(sweep(home, NOON + MIN, deadProcs, { optInCandidates }).refire).toHaveLength(1);
   });
 
   it('waits (never re-fires) when the consent cannot be checked', () => {

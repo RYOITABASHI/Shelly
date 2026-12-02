@@ -159,6 +159,13 @@ export const McpApprovalModal = memo(function McpApprovalModal() {
             <Text style={[styles.detail, { color: colors.muted }]} selectable>
               {current?.detail}
             </Text>
+            {current?.kind === 'update_pipeline_config' && !!current.webSearchChangedPipelineIds?.length ? (
+              <Text style={[styles.risk, { color: colors.foreground }]} selectable>
+                {t('mcp.approval_update_pipeline_config_web_search', {
+                  pipelines: current.webSearchChangedPipelineIds.join(', '),
+                })}
+              </Text>
+            ) : null}
             {current?.alwaysAllowable ? (
               <Text style={[styles.risk, { color: colors.foreground }]} selectable>
                 {t('mcp.approval_always_scope', {

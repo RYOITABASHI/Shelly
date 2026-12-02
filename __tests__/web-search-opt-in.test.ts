@@ -33,6 +33,7 @@ function pipeline(over: Partial<WebSearchOptInPipeline> = {}): WebSearchOptInPip
     name: 'Morning article',
     pipelineId: 'morning',
     definitionSha256: SHA_A,
+    webSearchFingerprint: SHA_B,
     webSearchStep: true,
     state: 'off',
     enabledAt: null,
@@ -52,8 +53,8 @@ describe('parseWebSearchOptInList', () => {
       ok: true,
       code: 'ok',
       pipelines: [
-        { agentId: 'agent-1', name: 'A', pipelineId: 'a', definitionSha256: SHA_A, webSearchStep: true, state: 'on', enabledAt: 5, missing: false },
-        { agentId: 'agent-2', name: null, pipelineId: null, definitionSha256: SHA_B, webSearchStep: false, state: 'off', enabledAt: null, missing: false },
+        { agentId: 'agent-1', name: 'A', pipelineId: 'a', definitionSha256: SHA_A, webSearchFingerprint: SHA_B, webSearchStep: true, state: 'on', enabledAt: 5, missing: false },
+        { agentId: 'agent-2', name: null, pipelineId: null, definitionSha256: SHA_B, webSearchFingerprint: SHA_A, webSearchStep: false, state: 'off', enabledAt: null, missing: false },
         { agentId: 'agent-3', name: null, pipelineId: null, definitionSha256: null, webSearchStep: false, state: 'lapsed', enabledAt: 9, missing: true },
       ],
     });
@@ -72,12 +73,12 @@ describe('parseWebSearchOptInList', () => {
       ok: true,
       code: 'ok',
       pipelines: [
-        { agentId: '../x', definitionSha256: SHA_A, webSearchStep: true, state: 'off' },
+        { agentId: '../x', definitionSha256: SHA_A, webSearchFingerprint: SHA_B, webSearchStep: true, state: 'off' },
         { agentId: 'agent-1', definitionSha256: 'ABC', webSearchStep: true, state: 'off' },
-        { agentId: 'agent-1', definitionSha256: SHA_A, webSearchStep: 'yes', state: 'off' },
-        { agentId: 'agent-1', definitionSha256: SHA_A, webSearchStep: true, state: 'maybe' },
-        { agentId: 'agent-1', definitionSha256: SHA_A, webSearchStep: true, state: 'off', pipelineId: 'Bad Id' },
-        { agentId: 'agent-1', definitionSha256: SHA_B, webSearchStep: true, state: 'on' },
+        { agentId: 'agent-1', definitionSha256: SHA_A, webSearchFingerprint: SHA_B, webSearchStep: 'yes', state: 'off' },
+        { agentId: 'agent-1', definitionSha256: SHA_A, webSearchFingerprint: SHA_B, webSearchStep: true, state: 'maybe' },
+        { agentId: 'agent-1', definitionSha256: SHA_A, webSearchFingerprint: SHA_B, webSearchStep: true, state: 'off', pipelineId: 'Bad Id' },
+        { agentId: 'agent-1', definitionSha256: SHA_B, webSearchFingerprint: SHA_A, webSearchStep: true, state: 'on' },
         null,
       ],
     });
@@ -139,7 +140,7 @@ describe('native calls', () => {
   it('ON passes the listed hash for native to check; OFF passes none', async () => {
     mockNative.setWebSearchOptIn = jest.fn().mockResolvedValue('{"ok":true,"code":"on"}');
     expect(await setWebSearchOptIn(pipeline(), true)).toEqual({ ok: true, code: 'on' });
-    expect(mockNative.setWebSearchOptIn).toHaveBeenLastCalledWith('agent-1', true, SHA_A);
+    expect(mockNative.setWebSearchOptIn).toHaveBeenLastCalledWith('agent-1', true, SHA_B);
     mockNative.setWebSearchOptIn.mockResolvedValue('{"ok":true,"code":"off"}');
     expect(await setWebSearchOptIn(pipeline({ state: 'on' }), false)).toEqual({ ok: true, code: 'off' });
     expect(mockNative.setWebSearchOptIn).toHaveBeenLastCalledWith('agent-1', false, null);
@@ -179,8 +180,8 @@ describe('native source contract', () => {
   });
 
   it('stores the hash native computed, sealed with a fresh Keystore key per write', () => {
-    expect(store).toContain('enable(context, agentId, c.definitionSha256)');
-    expect(store).toContain('if (expectedSha256 != null && expectedSha256 != c.definitionSha256) return result(false, "changed")');
+    expect(store).toContain('enable(context, agentId, c.webSearchFingerprint)');
+    expect(store).toContain('if (expectedSha256 != null && expectedSha256 != c.webSearchFingerprint) return result(false, "changed")');
     expect(store).toContain('if (!c.webSearchStep) return result(false, "no-web-search")');
     expect(store).toContain('val key = newKey()');
     expect(store).toContain('MessageDigest.isEqual(');
@@ -191,9 +192,9 @@ describe('native source contract', () => {
   it('audits every toggle into the executor audit file, without following links', () => {
     expect(store).toContain('private const val AUDIT_FILE = "plan-executor-audit.jsonl"');
     expect(store).toContain('const val AUDIT_KIND = "web_search_opt_in"');
-    expect(store).toContain('out.put("source", "settings")');
+    expect(store).toContain('out.put("source", if (event == "rebound") "pipeline-config" else "settings")');
     expect(store).toContain('OsConstants.O_NOFOLLOW');
-    expect(store).toContain('audit(context, "enabled", agentId, c.definitionSha256)');
+    expect(store).toContain('audit(context, "enabled", agentId, c.webSearchFingerprint)');
     expect(store).toContain('audit(context, "disabled", agentId, removed)');
   });
 

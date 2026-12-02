@@ -2,6 +2,7 @@ jest.mock('expo-file-system/legacy', () => require('./helpers/mcp-typed-ops-harn
 jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({ __esModule: true, default: {
   ...require('./helpers/mcp-typed-ops-harness').nativeMock.default,
   invalidateStageInstalls: jest.fn(() => true),
+  rebindWebSearchOptIns: jest.fn(),
 } }));
 jest.mock('@/store/agent-store', () => require('./helpers/mcp-typed-ops-harness').agentStoreMock);
 jest.mock('@/store/settings-store', () => require('./helpers/mcp-typed-ops-harness').settingsStoreMock);
@@ -28,6 +29,7 @@ import { callTool, h, REQUESTS, resetHarness, waitFor } from './helpers/mcp-type
 
 jest.mock('@/lib/agent-manager', () => ({ updateAgent: jest.fn() }));
 
+import TerminalEmulator from '@/modules/terminal-emulator/src/TerminalEmulatorModule';
 import { updateAgent } from '@/lib/agent-manager';
 import { buildArticlePipeline } from '@/lib/agent-pipeline-presets';
 import type { Agent } from '@/store/types';
@@ -50,6 +52,7 @@ const argsFor = (value: string, rebuild: { agentId: string; pipelineId: string }
 const current = () => useMcpApprovalStore.getState().current;
 const exec = jest.mocked(execCommand);
 const update = jest.mocked(updateAgent);
+const rebind = jest.mocked(TerminalEmulator.rebindWebSearchOptIns);
 let root: string;
 let target: string;
 let staged: string;
@@ -77,6 +80,7 @@ beforeEach(() => {
     });
   });
   update.mockReset();
+  rebind.mockReset().mockResolvedValue({ rebound: [], failed: [] });
   __setMCPRequestSha256ForTests(nodeSha256);
   setMCPBridgeKey(TEST_BRIDGE_KEY);
   startMCPPoller();
@@ -177,6 +181,7 @@ it.each([
     { ...audit, code: 'approval_requested' },
     {
       ...audit, code: status, changedPipelineIds, rebuiltCount: 0, rebuildFailedCount: 0,
+      webSearchRebound: [], webSearchRebindFailed: [],
       rebuiltAgentIds: [], failedAgentIds: [], swapStatus: status, failedReasonCodes: [],
       sha256: input.expectedSha256, bytes: input.expectedBytes, backupCreated: before !== null,
       ...(before === null ? {} : { previousSha256: sha256(before) }),
@@ -213,6 +218,28 @@ it('preserves identity and schedule and continues after unknown and failed rebui
   } });
   expect(saved.get(original.id)).toMatchObject({ ...original, orchestration: buildArticlePipeline(updated).orchestration });
   expect(readFileSync(target, 'utf8')).toBe(config([updated]));
+});
+
+it.each([false, true])('requests re-consent and audits rebinding after rebuild (failure %s)', async (fails) => {
+  update.mockResolvedValue({ id: 'agent-1' } as Agent);
+  rebind.mockImplementation(async (ids) => {
+    expect(readFileSync(target, 'utf8')).toBe(config([updated]));
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(ids).toEqual([a.id]);
+    if (fails) throw new Error('Native rebind failed');
+    return { rebound: ids, failed: [] };
+  });
+  const { pending } = await requestApproval(argsFor(config([updated]), [{ agentId: 'agent-1', pipelineId: a.id }]));
+  expect(current()?.webSearchChangedPipelineIds).toEqual([a.id]);
+  expect(rebind).not.toHaveBeenCalled();
+  useMcpApprovalStore.getState().respond(current()!.id, 'once');
+  expect(await pending).toMatchObject({ ok: true });
+  expect(rebind).toHaveBeenCalledTimes(1);
+  expect(h.audits.at(-1)?.json).toMatchObject({
+    code: 'updated',
+    webSearchRebound: fails ? [] : [a.id],
+    webSearchRebindFailed: fails ? [a.id] : [],
+  });
 });
 
 it('refuses a current file change after approval was requested', async () => {

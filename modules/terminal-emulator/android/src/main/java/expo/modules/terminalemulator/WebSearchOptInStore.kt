@@ -22,28 +22,15 @@ import org.json.JSONObject
 
 /**
  * "Web search on notification-triggered runs", per article pipeline (search
- * parity, executor v68).
+ * parity, executor v74).
  *
- * A notification-triggered run is tainted (`SHELLY_CAP_TAINTED=1`): the
- * executor refuses the research step's hosted web search on it unless
- * `SHELLY_WEB_SEARCH_OPT_IN_SHA256` equals the definition hash the executor
- * computes for the plan at run start. This store keeps, per agent, the
- * definition hash the owner turned on, and [AgentRuntime] exports it to that
- * agent's tainted PlanSpec runs only (never on MCP ingress, never untainted).
- * Any edit to the pipeline definition changes the hash, so the consent lapses
- * by itself: Settings shows "lapsed" and the executor refuses the search.
+ * Notification-triggered runs can search only when the executor accepts the
+ * stored consent binding exported by [AgentRuntime]. The binding covers the web
+ * search fingerprint. A matching legacy definition hash is accepted during
+ * migration. MCP ingress cannot use this consent.
  *
- * The hash stored is always the one native computed itself, by running the
- * executor's read-only `--web-search-opt-in-candidates` op
- * ([AgentRuntime.webSearchOptInCandidatesOutput]); the value RN passes in is
- * only checked against it (the plan the owner saw listed must be the plan that
- * is turned on).
- *
- * Who can turn it on: only [setFromSettings] with enabled=true, called only by
- * TerminalEmulatorModule's `setWebSearchOptIn`, which RN calls only from the
- * owner's Settings toggle (lib/web-search-opt-in.ts). There is no MCP op, shell
- * command, file, env or agent-writable path that reaches it, and the executor
- * never calls into native. OFF is safe from anywhere.
+ * Settings grants consent. An approved pipeline config commit can update the
+ * binding of an existing entry after the swap and rebuilds.
  *
  * Storage: this app's SharedPreferences, MAC'd with a non-exportable Android
  * Keystore HMAC key (the ClosePawDraftPreapproval / CodexRemoteAutostart
@@ -52,7 +39,7 @@ import org.json.JSONObject
  *
  * Boundary, as for ClosePawDraftPreapproval: code running as this uid that can
  * drive AndroidKeyStore itself (an `app_process` with this APK on the
- * classpath) could call [enable]. Shell writes to files cannot. The hash comes
+ * classpath) could access the store. Shell writes to files cannot. The hash comes
  * from `$HOME/.shelly-plan-executor.js` (re-extracted from the APK by
  * HomeInitializer; its version must be the one AgentRuntime expects); code that
  * can rewrite that file controls the run itself anyway.
@@ -82,13 +69,14 @@ object WebSearchOptInStore {
     private val PIPELINE_ID_RE = Regex("^[a-z0-9-]{1,32}$")
     private val CONTROL_RE = Regex("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]")
 
-    data class Entry(val agentId: String, val sha256: String, val enabledAt: Long)
+    data class Entry(val agentId: String, val fingerprint: String, val enabledAt: Long, val legacy: Boolean = false)
 
     data class Candidate(
         val agentId: String,
         val name: String?,
         val pipelineId: String?,
         val definitionSha256: String,
+        val webSearchFingerprint: String,
         val webSearchStep: Boolean,
     )
 
@@ -101,9 +89,12 @@ object WebSearchOptInStore {
     fun encode(entries: List<Entry>): String {
         val arr = JSONArray()
         for (e in entries) {
-            arr.put(JSONObject().put("agentId", e.agentId).put("sha256", e.sha256).put("enabledAt", e.enabledAt))
+            val row = JSONObject().put("agentId", e.agentId).put("fingerprint", e.fingerprint).put("enabledAt", e.enabledAt)
+            // Retain the origin of a binding whose candidate is still missing.
+            if (e.legacy) row.put("legacy", true)
+            arr.put(row)
         }
-        return JSONObject().put("version", 1).put("entries", arr).toString()
+        return JSONObject().put("version", 2).put("entries", arr).toString()
     }
 
     /** Null when anything is off: an unknown version, a bad id or hash, a duplicate. */
@@ -112,14 +103,20 @@ object WebSearchOptInStore {
             if (text.length > MAX_STATE_CHARS) return null
             val root = JSONObject(text)
             val arr = root.getJSONArray("entries")
-            if (root.optInt("version") != 1 || arr.length() > MAX_ENTRIES) return null
+            val version = root.optInt("version")
+            if ((version != 1 && version != 2) || arr.length() > MAX_ENTRIES) return null
             val out = ArrayList<Entry>()
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
                 val agentId = o.get("agentId") as? String ?: return null
-                val sha = o.get("sha256") as? String ?: return null
-                val e = Entry(agentId, sha, o.getLong("enabledAt"))
-                if (!isValidAgentId(e.agentId) || !isValidSha256(e.sha256)) return null
+                val binding = o.get(if (version == 1) "sha256" else "fingerprint") as? String ?: return null
+                val legacy = when {
+                    version == 1 -> true
+                    o.has("legacy") -> o.get("legacy") as? Boolean ?: return null
+                    else -> false
+                }
+                val e = Entry(agentId, binding, o.getLong("enabledAt"), legacy)
+                if (!isValidAgentId(e.agentId) || !isValidSha256(e.fingerprint)) return null
                 if (out.any { it.agentId == e.agentId }) return null
                 out.add(e)
             }
@@ -131,7 +128,7 @@ object WebSearchOptInStore {
 
     /**
      * The executor's `--web-search-opt-in-candidates` stdout:
-     * `{"pipelines":[{agentId, name, pipelineId, definitionSha256, webSearchStep}]}`.
+     * `{"pipelines":[{agentId, name, pipelineId, definitionSha256, webSearchFingerprint, webSearchStep}]}`.
      * Null when the output is not that shape, an entry has a bad agent id, hash
      * or webSearchStep, or an agent id repeats. A name or pipeline id that is
      * not a plain short string is shown as null (display only).
@@ -148,13 +145,14 @@ object WebSearchOptInStore {
                 val o = arr.get(i) as? JSONObject ?: return null
                 val agentId = o.opt("agentId") as? String ?: return null
                 val sha = o.opt("definitionSha256") as? String ?: return null
+                val fingerprint = o.opt("webSearchFingerprint") as? String ?: return null
                 val webSearchStep = o.opt("webSearchStep") as? Boolean ?: return null
-                if (!isValidAgentId(agentId) || !isValidSha256(sha)) return null
+                if (!isValidAgentId(agentId) || !isValidSha256(sha) || !isValidSha256(fingerprint)) return null
                 if (out.any { it.agentId == agentId }) return null
                 val name = (o.opt("name") as? String)
                     ?.takeIf { it.isNotBlank() && it.length <= MAX_NAME_CHARS && !CONTROL_RE.containsMatchIn(it) }
                 val pipelineId = (o.opt("pipelineId") as? String)?.takeIf { PIPELINE_ID_RE.matches(it) }
-                out.add(Candidate(agentId, name, pipelineId, sha, webSearchStep))
+                out.add(Candidate(agentId, name, pipelineId, sha, fingerprint, webSearchStep))
             }
             return out
         } catch (e: Exception) {
@@ -165,8 +163,10 @@ object WebSearchOptInStore {
     /** "on" | "off" | "lapsed" (stored hash is not the current one: treated as off). */
     fun stateOf(entry: Entry?, candidate: Candidate?): String = when {
         entry == null -> "off"
-        candidate == null || !candidate.webSearchStep || candidate.definitionSha256 != entry.sha256 -> "lapsed"
-        else -> "on"
+        candidate == null || !candidate.webSearchStep -> "lapsed"
+        entry.fingerprint == candidate.webSearchFingerprint -> "on"
+        entry.legacy && entry.fingerprint == candidate.definitionSha256 -> "on"
+        else -> "lapsed"
     }
 
     /**
@@ -186,13 +186,13 @@ object WebSearchOptInStore {
 
     /** One audit line: fixed fields only, the hash cut to 16 hex. Null when a field is off. */
     fun buildAuditLine(ts: Long, event: String, agentId: String, sha256: String?): String? {
-        if (event != "enabled" && event != "disabled") return null
+        if (event !in setOf("enabled", "disabled", "rebound")) return null
         if (!isValidAgentId(agentId)) return null
         if (sha256 != null && !isValidSha256(sha256)) return null
         return try {
             val out = JSONObject().put("ts", isoUtc(ts)).put("kind", AUDIT_KIND).put("event", event).put("agentId", agentId)
             if (sha256 != null) out.put("definitionSha256", sha256.substring(0, 16))
-            out.put("source", "settings").toString()
+            out.put("source", if (event == "rebound") "pipeline-config" else "settings").toString()
         } catch (e: Exception) {
             null
         }
@@ -253,9 +253,39 @@ object WebSearchOptInStore {
         }
     }
 
+    internal fun migrateEntries(entries: List<Entry>, candidates: List<Candidate>): List<Entry> {
+        val byAgent = candidates.associateBy { it.agentId }
+        return entries.mapNotNull { entry ->
+            val candidate = byAgent[entry.agentId]
+            when {
+                !entry.legacy || candidate == null -> entry
+                entry.fingerprint == candidate.definitionSha256 ->
+                    entry.copy(fingerprint = candidate.webSearchFingerprint, legacy = false)
+                else -> null
+            }
+        }
+    }
+
+    @Synchronized
+    private fun readMigrated(context: Context, candidates: List<Candidate>): List<Entry> {
+        val current = read(context)
+        val migrated = migrateEntries(current, candidates)
+        if (migrated != current) writeFailClosed(context, migrated)
+        return migrated
+    }
+
+    private fun writeFailClosed(context: Context, entries: List<Entry>) {
+        try {
+            write(context, entries)
+        } catch (e: Exception) {
+            runCatching { write(context, emptyList()) }
+            throw e
+        }
+    }
+
     /** The verified stored hash for [agentId], or null. Never throws. For AgentRuntime's launch. */
-    fun shaFor(context: Context, agentId: String): String? =
-        if (!isValidAgentId(agentId)) null else read(context).firstOrNull { it.agentId == agentId }?.sha256
+    fun bindingFor(context: Context, agentId: String): String? =
+        if (!isValidAgentId(agentId)) null else read(context).firstOrNull { it.agentId == agentId }?.fingerprint
 
     /** Stores [sha256] (computed by native, see [setFromSettings]) for [agentId]. */
     @Synchronized
@@ -265,14 +295,14 @@ object WebSearchOptInStore {
         for (e in read(context)) byId[e.agentId] = e
         byId[agentId] = Entry(agentId, sha256, now)
         require(byId.size <= MAX_ENTRIES) { "too many entries" }
-        write(context, byId.values.toList())
+        writeFailClosed(context, byId.values.toList())
     }
 
     /** OFF for [agentId]. Safe from anywhere. Returns the hash that was stored, if any. */
     @Synchronized
     fun disable(context: Context, agentId: String): String? {
         val current = read(context)
-        val removed = current.firstOrNull { it.agentId == agentId }?.sha256
+        val removed = current.firstOrNull { it.agentId == agentId }?.fingerprint
         val left = current.filter { it.agentId != agentId }
         try {
             write(context, left)
@@ -292,7 +322,7 @@ object WebSearchOptInStore {
     /**
      * The module's `getWebSearchOptIns`. [runCandidates] runs the executor op
      * and returns (stdout or null, code). Returns
-     * `{ok, code, pipelines:[{agentId, name, pipelineId, definitionSha256, webSearchStep, state, enabledAt, missing}]}`.
+     * `{ok, code, pipelines:[{agentId, name, pipelineId, definitionSha256, webSearchFingerprint, webSearchStep, state, enabledAt, missing}]}`.
      * A stored entry whose agent is no longer an article plan is listed with
      * `missing: true` (state lapsed) so the owner can turn it off.
      */
@@ -300,14 +330,19 @@ object WebSearchOptInStore {
         val (stdout, code) = try { runCandidates(context) } catch (e: Exception) { Pair(null, "failed") }
         if (stdout == null) return listError(code)
         val candidates = parseCandidates(stdout) ?: return listError("invalid-output")
-        val stored = read(context)
+        val stored = try { readMigrated(context, candidates) } catch (e: Exception) { return listError("failed") }
+        return buildListJson(candidates, stored)
+    }
+
+    internal fun buildListJson(candidates: List<Candidate>, stored: List<Entry>): String {
         val arr = JSONArray()
         for (c in candidates) {
+            if (!c.webSearchStep) continue
             val entry = stored.firstOrNull { it.agentId == c.agentId }
             arr.put(
                 JSONObject().put("agentId", c.agentId).put("name", c.name ?: JSONObject.NULL)
                     .put("pipelineId", c.pipelineId ?: JSONObject.NULL).put("definitionSha256", c.definitionSha256)
-                    .put("webSearchStep", c.webSearchStep).put("state", stateOf(entry, c))
+                    .put("webSearchFingerprint", c.webSearchFingerprint).put("webSearchStep", c.webSearchStep).put("state", stateOf(entry, c))
                     .put("enabledAt", entry?.enabledAt ?: JSONObject.NULL).put("missing", false),
             )
         }
@@ -315,26 +350,14 @@ object WebSearchOptInStore {
             if (candidates.any { it.agentId == e.agentId }) continue
             arr.put(
                 JSONObject().put("agentId", e.agentId).put("name", JSONObject.NULL).put("pipelineId", JSONObject.NULL)
-                    .put("definitionSha256", JSONObject.NULL).put("webSearchStep", false).put("state", "lapsed")
+                    .put("definitionSha256", JSONObject.NULL).put("webSearchFingerprint", JSONObject.NULL).put("webSearchStep", false).put("state", "lapsed")
                     .put("enabledAt", e.enabledAt).put("missing", true),
             )
         }
         return JSONObject().put("ok", true).put("code", "ok").put("pipelines", arr).toString()
     }
 
-    /**
-     * Search parity item 4 (MCP request_pipeline_refire): the agent of the
-     * article pipeline [pipelineId], when that pipeline's web-search opt-in is
-     * on now (the same check as the Settings list: a verified stored hash equal
-     * to the hash the executor computes for the current definition). Read
-     * only: nothing is stored or audited here. [PipelineOptIn.code] is ok
-     * (agentId and the definition hash the opt-in is bound to are set), or
-     * unknown_pipeline (no candidate, or more than one, carries this id),
-     * not_opted_in (off or lapsed), native_error (the executor op failed or
-     * its output did not parse). The recovery script records the hash with
-     * the request and checks the consent again before the re-fire
-     * ([optInSnapshot]).
-     */
+    /** Resolves consent for refire and persists any legacy migrations. */
     fun optedInAgentForPipeline(
         context: Context,
         pipelineId: String,
@@ -343,15 +366,18 @@ object WebSearchOptInStore {
         val (stdout, _) = try { runCandidates(context) } catch (e: Exception) { Pair(null, "failed") }
         if (stdout == null) return PipelineOptIn(null, null, "native_error")
         val candidates = parseCandidates(stdout) ?: return PipelineOptIn(null, null, "native_error")
+        val stored = try { readMigrated(context, candidates) } catch (e: Exception) {
+            return PipelineOptIn(null, null, "native_error")
+        }
         val matching = candidates.filter { it.pipelineId == pipelineId }
         if (matching.size != 1) return PipelineOptIn(null, null, "unknown_pipeline")
         val c = matching[0]
-        val entry = read(context).firstOrNull { it.agentId == c.agentId }
-        return if (stateOf(entry, c) == "on") PipelineOptIn(c.agentId, c.definitionSha256, "ok")
+        val entry = stored.firstOrNull { it.agentId == c.agentId }
+        return if (stateOf(entry, c) == "on") PipelineOptIn(c.agentId, c.webSearchFingerprint, "ok")
         else PipelineOptIn(null, null, "not_opted_in")
     }
 
-    data class PipelineOptIn(val agentId: String?, val definitionSha256: String?, val code: String)
+    data class PipelineOptIn(val agentId: String?, val fingerprint: String?, val code: String)
 
     /**
      * The verified opt-ins as the recovery script's --opt-ins argument
@@ -361,7 +387,7 @@ object WebSearchOptInStore {
      */
     fun optInSnapshot(context: Context): String {
         val entries = try { read(context) } catch (e: Exception) { emptyList() }
-        val parts = entries.filter { isValidAgentId(it.agentId) && isValidSha256(it.sha256) }.map { "${it.agentId}=${it.sha256}" }
+        val parts = entries.filter { isValidAgentId(it.agentId) && isValidSha256(it.fingerprint) }.map { "${it.agentId}=${it.fingerprint}" }
         return if (parts.isEmpty()) "none" else parts.joinToString(",")
     }
 
@@ -385,7 +411,7 @@ object WebSearchOptInStore {
         if (!isValidAgentId(agentId)) return result(false, "invalid")
         if (!enabled) {
             val removed = disable(context, agentId)
-            val stillOn = shaFor(context, agentId) != null
+            val stillOn = bindingFor(context, agentId) != null
             audit(context, "disabled", agentId, removed)
             return result(!stillOn, if (stillOn) "failed" else "off")
         }
@@ -393,12 +419,17 @@ object WebSearchOptInStore {
         val (stdout, code) = try { runCandidates(context) } catch (e: Exception) { Pair(null, "failed") }
         if (stdout == null) return result(false, code)
         val candidates = parseCandidates(stdout) ?: return result(false, "invalid-output")
+        try {
+            readMigrated(context, candidates)
+        } catch (e: Exception) {
+            return result(false, "failed")
+        }
         val c = candidates.firstOrNull { it.agentId == agentId } ?: return result(false, "not-found")
         if (!c.webSearchStep) return result(false, "no-web-search")
-        if (expectedSha256 != null && expectedSha256 != c.definitionSha256) return result(false, "changed")
+        if (expectedSha256 != null && expectedSha256 != c.webSearchFingerprint) return result(false, "changed")
         return try {
-            enable(context, agentId, c.definitionSha256)
-            audit(context, "enabled", agentId, c.definitionSha256)
+            enable(context, agentId, c.webSearchFingerprint)
+            audit(context, "enabled", agentId, c.webSearchFingerprint)
             result(true, "on")
         } catch (e: Exception) {
             Log.w(TAG, "web search opt-in enable failed type=${e.javaClass.simpleName}")
@@ -406,10 +437,56 @@ object WebSearchOptInStore {
         }
     }
 
+    internal fun rebindableEntries(
+        entries: List<Entry>,
+        candidates: List<Candidate>,
+        pipelineIds: List<String>,
+    ): Map<String, Entry> {
+        val byAgent = entries.associateBy { it.agentId }
+        val byPipeline = candidates.groupBy { it.pipelineId }
+        return pipelineIds.mapNotNull { pipelineId ->
+            val candidate = byPipeline[pipelineId]?.singleOrNull()?.takeIf { it.webSearchStep }
+            val entry = candidate?.let { byAgent[it.agentId] }
+            if (candidate == null || entry == null) null
+            else pipelineId to entry.copy(fingerprint = candidate.webSearchFingerprint, legacy = false)
+        }.toMap()
+    }
+
+    data class RebindOutcome(val rebound: List<String>, val failed: List<String>)
+
+    /** Called only by the approved RN pipeline config commit after swap and rebuild. */
+    fun rebindAfterConfigSwap(
+        context: Context,
+        pipelineIds: List<String>,
+        runCandidates: (Context) -> Pair<String?, String>,
+    ): RebindOutcome {
+        val ids = pipelineIds.distinct()
+        require(ids.size <= 16 && ids.all { PIPELINE_ID_RE.matches(it) })
+        if (ids.isEmpty()) return RebindOutcome(emptyList(), emptyList())
+        val candidates = parseCandidates(runCandidates(context).first)
+            ?: return RebindOutcome(emptyList(), ids)
+        val byPipeline = candidates.groupBy { it.pipelineId }
+        val failed = ids.filter { (byPipeline[it]?.size ?: 0) > 1 }
+        val rebound = rebindExisting(context, candidates, ids)
+        return RebindOutcome(rebound, failed)
+    }
+
+    @Synchronized
+    private fun rebindExisting(context: Context, candidates: List<Candidate>, pipelineIds: List<String>): List<String> {
+        val current = read(context)
+        val updates = rebindableEntries(current, candidates, pipelineIds)
+        if (updates.isEmpty()) return emptyList()
+        val byAgent = updates.values.associateBy { it.agentId }
+        val next = current.map { byAgent[it.agentId] ?: it }
+        writeFailClosed(context, next)
+        for (entry in updates.values) audit(context, "rebound", entry.agentId, entry.fingerprint)
+        return updates.keys.toList()
+    }
+
     // ---- Audit -------------------------------------------------------------------
 
     private fun audit(context: Context, event: String, agentId: String, sha256: String?) {
-        Log.i(TAG, "web search opt-in $event agent=$agentId sha=${sha256?.take(16) ?: "-"} source=settings")
+        Log.i(TAG, "web search opt-in $event agent=$agentId sha=${sha256?.take(16) ?: "-"}")
         val line = buildAuditLine(System.currentTimeMillis(), event, agentId, sha256) ?: return
         appendAudit(context, agentId, line)
     }

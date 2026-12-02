@@ -101,6 +101,7 @@ export interface PipelineConfigSnapshot {
   /** The current config's digest, or null when there is no current config. */
   previousSha256: string | null;
   changedPipelineIds: string[];
+  webSearchChangedPipelineIds: string[];
   /** The normalized rebuild pairs themselves, in input order. */
   rebuildPairs: { agentId: string; pipelineId: string }[];
   /** The presets built from the pairs, in the same order. */
@@ -198,11 +199,24 @@ export async function preparePipelineConfig(input: PreparePipelineConfigInput): 
   const changedPipelineIds = [...new Set([...nextConfigs.keys(), ...oldConfigs.keys()])]
     .filter((id) => canonicalJson(nextConfigs.get(id)) !== canonicalJson(oldConfigs.get(id)));
 
+  const previousPipelines = new Map(previousFile?.pipelines.map((entry) => [entry.id, entry]));
+  const webSearchChangedPipelineIds = parsed.file.pipelines.filter((entry) => {
+    const previous = previousPipelines.get(entry.id);
+    if (!previous) return entry.instructions.research !== undefined;
+    return changedPipelineIds.includes(entry.id) && [
+      [entry.instructions.research, previous.instructions.research],
+      [entry.fetchSources, previous.fetchSources],
+      [entry.engines, previous.engines],
+      [entry.materials, previous.materials],
+      [entry.prompt, previous.prompt],
+    ].some(([next, old]) => canonicalJson(next) !== canonicalJson(old));
+  }).map(({ id }) => id);
+
   return {
     ok: true,
     snapshot: {
       stagedPath, expectedSha256, expectedBytes, target, targetCheck, previousSha256,
-      changedPipelineIds, rebuildPairs, rebuilds, resultDeadlineMs,
+      changedPipelineIds, webSearchChangedPipelineIds, rebuildPairs, rebuilds, resultDeadlineMs,
     },
   };
 }

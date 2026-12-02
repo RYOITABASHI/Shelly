@@ -195,14 +195,16 @@ describe('the definition hash and the opt-in state', () => {
 
   it('is on only for the exact hash, never on MCP ingress', () => {
     const h = executor.planDefinitionSha256(plan);
+    const fingerprint = executor.webSearchFingerprint(plan, null);
     const env = (v: string) => ({ [executor.WEB_SEARCH_OPT_IN_ENV]: v });
-    expect(executor.webSearchOptInState(h, {}, false)).toBe('off');
-    expect(executor.webSearchOptInState(h, env(h), false)).toBe('on');
-    expect(executor.webSearchOptInState(h, env(h.toUpperCase()), false)).toBe('on');
-    expect(executor.webSearchOptInState(h, env(h), true)).toBe('ingress');
-    expect(executor.webSearchOptInState(h, env('0'.repeat(64)), false)).toBe('lapsed');
-    expect(executor.webSearchOptInState(h, env('1'), false)).toBe('invalid');
-    expect(executor.webSearchOptInState('', env(h), false)).toBe('lapsed');
+    expect(executor.webSearchOptInState(fingerprint, h, {}, false)).toBe('off');
+    expect(executor.webSearchOptInState(fingerprint, h, env(h), false)).toBe('on');
+    expect(executor.webSearchOptInState(fingerprint, h, env(h.toUpperCase()), false)).toBe('on');
+    expect(executor.webSearchOptInState(fingerprint, h, env(fingerprint), false)).toBe('on');
+    expect(executor.webSearchOptInState(fingerprint, h, env(fingerprint), true)).toBe('ingress');
+    expect(executor.webSearchOptInState(fingerprint, h, env('0'.repeat(64)), false)).toBe('lapsed');
+    expect(executor.webSearchOptInState(fingerprint, h, env('1'), false)).toBe('invalid');
+    expect(executor.webSearchOptInState(fingerprint, '', env(h), false)).toBe('lapsed');
   });
 
   it('the CLI prints the same hash the run binds to', () => {
@@ -212,10 +214,7 @@ describe('the definition hash and the opt-in state', () => {
     expect(out.trim()).toBe(definitionHash(planFile));
   });
 
-  // Fix round 1 (item 1): the consent binds the plan with its
-  // article-pipelines.json entry, and Settings lists the article plans with
-  // the very hash the run computes.
-  it('binds the article-pipelines.json entry too, and the candidates op lists that hash', () => {
+  it('lists both bindings and preserves the fingerprint for review-only edits', () => {
     const home = makeHome();
     writePipelines(home);
     const planFile = writePlan(home, 1, basePlan(home, chain(RESEARCH_WS, CODEX, CLAUDE)));
@@ -225,13 +224,25 @@ describe('the definition hash and the opt-in state', () => {
     const entry = JSON.parse(fs.readFileSync(path.join(home, '.shelly/agents/article-pipelines.json'), 'utf8')).pipelines[0];
     expect(withEntry).toBe(executor.planDefinitionSha256(JSON.parse(fs.readFileSync(planFile, 'utf8')), entry));
     const listed = JSON.parse(execFile(['--web-search-opt-in-candidates']));
-    expect(listed).toEqual({ pipelines: [{ agentId: AGENT_ID, name: 'Fallback title', pipelineId: 'example-a', definitionSha256: withEntry, webSearchStep: true }] });
-    // Editing the owner's pipeline entry changes the hash (the consent lapses).
+    const fingerprint = executor.webSearchFingerprint(JSON.parse(fs.readFileSync(planFile, 'utf8')), entry);
+    expect(listed).toEqual({ pipelines: [{ agentId: AGENT_ID, name: 'Fallback title', pipelineId: 'example-a', definitionSha256: withEntry, webSearchFingerprint: fingerprint, webSearchStep: true }] });
     fs.writeFileSync(path.join(home, '.shelly/agents/article-pipelines.json'), JSON.stringify({
       version: 1,
       pipelines: [{ id: 'example-a', outputFolder: `${path.join(home, 'agent-output')}/`, reviewRounds: 3 }],
     }));
     expect(execFile(['--web-search-definition-hash', planFile]).trim()).not.toBe(withEntry);
+    expect(JSON.parse(execFile(['--web-search-opt-in-candidates'])).pipelines[0].webSearchFingerprint).toBe(fingerprint);
+
+    const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'));
+    for (const edited of [
+      { ...entry, instructions: { research: 'New sources' } },
+      { ...entry, fetchSources: { maxSources: 2 } },
+    ]) {
+      expect(executor.webSearchFingerprint(plan, edited)).not.toBe(fingerprint);
+    }
+    const step = plan.steps.list.find((_: unknown, index: number) => executor.isResearchWebSearchCliStep(plan, index));
+    step.instruction = 'Search different sources';
+    expect(executor.webSearchFingerprint(plan, entry)).not.toBe(fingerprint);
   });
 
   it('the executor never reads the notification text (premise 3 of the opt-in)', () => {
@@ -271,7 +282,7 @@ describe('a run with the Codex web-search research step (v68)', () => {
     const planFile = writePlan(home, port, basePlan(home, chain(RESEARCH_WS, CODEX, CLAUDE)));
     const status = await runExecutor(planFile, home, driver, recordDir, {
       SHELLY_CAP_TAINTED: '1',
-      SHELLY_WEB_SEARCH_OPT_IN_SHA256: definitionHash(planFile),
+      SHELLY_WEB_SEARCH_OPT_IN_SHA256: executor.webSearchFingerprint(JSON.parse(fs.readFileSync(planFile, 'utf8')), null),
       SHELLY_NOTIFICATION_TEXT: NOTIFICATION_CANARY,
     });
     expect(status).toBe(0);

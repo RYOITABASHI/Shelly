@@ -30,6 +30,8 @@ export interface McpApprovalRequest {
   summary: string;
   /** Full command / path+content preview shown in the modal body. */
   detail: string;
+  /** Pipelines whose web-search consent binding may be updated by this approval. */
+  webSearchChangedPipelineIds?: readonly string[];
   /** Risk label for run_command (from lib/command-safety.ts), if applicable. */
   riskLevel?: string;
   /** Who sent it (DEFERRED.md MCP ingress Inc 2): the token principal and the
