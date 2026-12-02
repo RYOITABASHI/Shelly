@@ -223,6 +223,8 @@ object IngressAuditWriter {
     private val TARGET_RE = Regex("^agent:[A-Za-z0-9_-]{1,128}$")
     /** step7 on an approve_all line: step 7 could not clear the agent and only the switch answered. */
     val NATIVE_STEP7_VALUES: Set<String> = setOf("undecidable")
+    /** detail on a refused line: which launch check stopped it (McpTypedOpDecision.launchFailureDetail). Fixed vocabulary, no free text. */
+    private val DETAIL_RE = Regex("^[a-z_]{1,64}$")
 
     /**
      * One headless typed-op line from fixed, validated fields only (null when
@@ -240,6 +242,7 @@ object IngressAuditWriter {
         ruleId: String? = null,
         target: String? = null,
         step7: String? = null,
+        detail: String? = null,
     ): String? {
         if (kind !in MCP_KINDS && kind !in NATIVE_MCP_KINDS) return null
         if (event !in NATIVE_MCP_EVENTS) return null
@@ -249,6 +252,7 @@ object IngressAuditWriter {
         if (ruleId != null && !RULE_ID_RE.matches(ruleId)) return null
         if (target != null && !TARGET_RE.matches(target)) return null
         if (step7 != null && step7 !in NATIVE_STEP7_VALUES) return null
+        if (detail != null && !DETAIL_RE.matches(detail)) return null
         return try {
             val out = JSONObject().put("ts", isoUtc(ts)).put("kind", kind).put("event", event)
             if (agentId != null) out.put("agentId", agentId)
@@ -257,6 +261,7 @@ object IngressAuditWriter {
             if (ruleId != null) out.put("ruleId", ruleId)
             if (target != null) out.put("target", target)
             if (step7 != null) out.put("step7", step7)
+            if (detail != null) out.put("detail", detail)
             out.toString()
         } catch (e: Exception) {
             null
@@ -274,8 +279,9 @@ object IngressAuditWriter {
         target: String? = null,
         event: String = "mcp_run_agent",
         step7: String? = null,
+        detail: String? = null,
     ): Boolean {
-        val line = buildNativeMcpLine(System.currentTimeMillis(), kind, event, agentId, principal, code, ruleId, target, step7)
+        val line = buildNativeMcpLine(System.currentTimeMillis(), kind, event, agentId, principal, code, ruleId, target, step7, detail)
             ?: return false
         return append(context, agentId, MCP_AGENTLESS_FILE, line)
     }

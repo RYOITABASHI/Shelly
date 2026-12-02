@@ -47,17 +47,26 @@ object McpRunLauncher {
         principal: String,
         requestId: String?,
         grant: McpRunAuthorization.Grant,
+        /**
+         * Why the launch did not happen, when it was the launcher's own check
+         * (not [beforeWrite]): `auth_<McpRunAuthorization.Denial.detail>`,
+         * `grant_not_registered`, `ticket_write_failed` or
+         * `service_start_failed`. For the caller's audit line only.
+         */
+        onLaunchDenied: (String) -> Unit = {},
         beforeWrite: () -> Boolean = { true },
     ): Result {
         val accept = McpRunTickets.acceptForMcp(context, handle, principal, requestId, agentId) {
             // Under the ticket lock: the grant must hold now, then it is kept
             // for the start-time check, then the caller's last re-check.
-            val refused = authorizeNow(context, grant, agentId, principal)
-            if (refused != null) {
-                Log.w(TAG, "MCP run: launch authorization does not hold ($refused)")
+            val denied = authorizeNowDetail(context, grant, agentId, principal)
+            if (denied != null) {
+                Log.w(TAG, "MCP run: launch authorization does not hold (${denied.reason}/${denied.detail})")
+                onLaunchDenied("auth_${denied.detail}")
                 false
             } else if (!McpRunAuthorization.register(handle, grant, System.currentTimeMillis())) {
                 Log.w(TAG, "MCP run: launch grant not registered")
+                onLaunchDenied("grant_not_registered")
                 false
             } else if (!beforeWrite()) {
                 McpRunAuthorization.remove(handle)
@@ -75,6 +84,7 @@ object McpRunLauncher {
             }
             McpRunTickets.Accept.Failed -> {
                 McpRunAuthorization.remove(handle)
+                onLaunchDenied("ticket_write_failed")
                 return Result.Failed
             }
             McpRunTickets.Accept.Written -> Unit
@@ -95,6 +105,7 @@ object McpRunLauncher {
             Result.Started
         } catch (e: Exception) {
             Log.w(TAG, "MCP run: service start failed type=${e.javaClass.simpleName}")
+            onLaunchDenied("service_start_failed")
             McpRunAuthorization.remove(handle)
             McpRunTickets.markEndedWithoutRun(
                 context, handle, agentId, principal,
@@ -132,10 +143,13 @@ object McpRunLauncher {
         return rule
     }
 
-    private fun authorizeNow(context: Context, grant: McpRunAuthorization.Grant, agentId: String, principal: String?): String? = try {
-        McpRunAuthorization.refusal(grant, agentId, principal, currentFacts(context, grant))
+    private fun authorizeNow(context: Context, grant: McpRunAuthorization.Grant, agentId: String, principal: String?): String? =
+        authorizeNowDetail(context, grant, agentId, principal)?.reason
+
+    private fun authorizeNowDetail(context: Context, grant: McpRunAuthorization.Grant, agentId: String, principal: String?): McpRunAuthorization.Denial? = try {
+        McpRunAuthorization.denial(grant, agentId, principal, currentFacts(context, grant))
     } catch (e: Exception) {
-        McpRunAuthorization.REASON_UNAUTHORIZED
+        McpRunAuthorization.Denial(McpRunAuthorization.REASON_UNAUTHORIZED, "facts_unreadable")
     }
 
     /** The facts [McpRunAuthorization.refusal] needs, each read failing closed. */

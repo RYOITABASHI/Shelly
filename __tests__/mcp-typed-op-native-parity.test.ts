@@ -208,7 +208,12 @@ describe('headless consumer wiring (structural)', () => {
     const exec = consumer.slice(consumer.indexOf('private fun execute'), consumer.indexOf('private fun underApproveAll'));
     expect(exec).toMatch(/if \(x\.approveAll && approveAllToken == null\) \{\s*refuse\(request, claimed, McpTypedOpDecision\.APPROVE_ALL_WITHDRAWN/);
     expect(exec).toMatch(/\} \?: run \{[\s\S]*?refusal = McpTypedOpDecision\.APPROVE_ALL_WITHDRAWN/);
-    expect(exec).toContain('policyPin = if (x.approveAll) null else');
+    // The grant is McpTypedOpDecision.launchGrant: a switch launch is never an
+    // action consent; it pins policy.json only for a step-7-UNDECIDABLE agent.
+    expect(exec).toContain('val grant = McpTypedOpDecision.launchGrant(');
+    expect(exec).toContain('policyPinOnDisk = if (x.approveAll && x.step7Undecidable) policyFileOnDisk(agentsDir(app))?.pin else null,');
+    expect(exec).toContain('actionRulePin = if (x.approveAll) null else McpRunLauncher.actionRule(');
+    expect(dec).toMatch(/policyPin = when \{\s*!x\.approveAll -> actionRulePin\s*x\.step7Undecidable -> policyPinOnDisk\s*else -> null\s*\}/);
     // recheck: a switch launch is never an action consent and has no rule to re-match.
     const recheck = consumer.slice(consumer.indexOf('private fun recheck'), consumer.indexOf('private fun handOff'));
     expect(recheck).toContain('val approved = x.ruleId != null && steps.actionRule(principal, x.target, x.bind) == x.ruleId');
@@ -283,16 +288,20 @@ describe('headless consumer wiring (structural)', () => {
     expect(mark.indexOf('authorize()')).toBeLessThan(mark.indexOf('withRunning('));
     // The launcher checks and registers the grant inside acceptForMcp (ticket lock), before the intent.
     const launch = launcher.slice(launcher.indexOf('fun launch('), launcher.indexOf('fun authorizeStart('));
-    expect(launch).toMatch(/acceptForMcp\([^)]*\) \{[\s\S]*?authorizeNow\([\s\S]*?McpRunAuthorization\.register\(handle, grant[\s\S]*?beforeWrite\(\)/);
+    expect(launch).toMatch(/acceptForMcp\([^)]*\) \{[\s\S]*?authorizeNowDetail\([\s\S]*?McpRunAuthorization\.register\(handle, grant[\s\S]*?beforeWrite\(\)/);
+    // The start-time check is the same decision (one order, McpRunAuthorization.denial).
+    expect(launcher).toMatch(/private fun authorizeNow\([^)]*\): String\? =\s*authorizeNowDetail\(context, grant, agentId, principal\)\?\.reason/);
+    expect(launcher).toMatch(/McpRunAuthorization\.denial\(grant, agentId, principal, currentFacts\(context, grant\)\)/);
     // Every grant: typed ops ON; an agent with actions: the very policy file RN
     // evaluated (pin); a rule-based grant of such an agent: a sealed policy.
     const auth = kt('McpRunAuthorization.kt');
-    expect(auth).toMatch(/if \(!f\.typedOpsOn\) return McpRunTickets\.REASON_DISABLED/);
-    expect(auth).toMatch(/if \(f\.declaresActions\) \{\s*if \(grant\.policyPin == null \|\| f\.policyPin == null \|\| f\.policyPin != grant\.policyPin\) return[^\n]*\n\s*if \(grant\.ruleId != null && !f\.policyVerified\) return/);
+    expect(auth).toMatch(/if \(!f\.typedOpsOn\) return no\(McpRunTickets\.REASON_DISABLED, "typed_ops_off"\)/);
+    expect(auth).toMatch(/if \(f\.declaresActions\) \{\s*if \(grant\.policyPin == null\) return[^\n]*\n\s*if \(f\.policyPin == null\) return[^\n]*\n\s*if \(f\.policyPin != grant\.policyPin\) return[^\n]*\n\s*if \(grant\.ruleId != null && !f\.policyVerified\) return/);
+    expect(auth).toContain('fun refusal(grant: Grant?, agentId: String, principal: String?, f: Facts): String? = denial(grant, agentId, principal, f)?.reason');
     expect(launcher).toMatch(/AgentPolicySeal\.read\(context\)[\s\S]*?McpRunAuthorization\.isSealed\(/);
     expect(module).toMatch(/policyPin = authorization\["policyPin"\],/);
     expect(launch.indexOf('McpRunAuthorization.register')).toBeLessThan(launch.indexOf('startForegroundService'));
-    expect(consumer).toMatch(/McpRunLauncher\.launch\(app, x\.agentId, handle, request\.principal, x\.requestId, grant\)/);
+    expect(consumer).toMatch(/McpRunLauncher\.launch\(app, x\.agentId, handle, request\.principal, x\.requestId, grant, onLaunchDenied = \{ launcherDenied = it \}\)/);
     expect(module).toMatch(/McpRunLauncher\.launch\(context, agentId, runHandle, principal, requestId, grant\)/);
     expect(module).toMatch(/AsyncFunction\("runAgentForMcp"\) \{ agentId: String, runHandle: String, principal: String, requestId: String\?, deadlineMs: Double\?, approvedBind: String\?, ruleId: String\?, authorization: Map<String, String\?> ->/);
   });

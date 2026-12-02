@@ -547,11 +547,12 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         }
     }
 
-    private fun refuse(request: McpTypedOpDecision.Request, claimed: File, r: McpTypedOpDecision.Refusal, agentId: String?, taint: Boolean) {
-        audit(if (taint) "ingress_tainted_refused" else "mcp_typed_op_refused", agentId, request.principal, r.code)
+    /** [detail]: for an Execute whose launch did not happen, which check stopped it (McpTypedOpDecision.launchFailureDetail), audited only. */
+    private fun refuse(request: McpTypedOpDecision.Request, claimed: File, r: McpTypedOpDecision.Refusal, agentId: String?, taint: Boolean, detail: String? = null) {
+        audit(if (taint) "ingress_tainted_refused" else "mcp_typed_op_refused", agentId, request.principal, r.code, detail)
         writeResult(request.callId, McpTypedOpDecision.errorResult(r))
         delete(claimed)
-        Log.i(TAG, "run_agent refused (${r.code})")
+        Log.i(TAG, "run_agent refused (" + r.code + (if (detail != null) "/" + detail else "") + ")")
     }
 
     /**
@@ -578,20 +579,17 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         // on, then the audit line — the launch happens only if it was written.
         // What authorized this launch, re-checked by the launcher under the
         // ticket lock and again when the service starts the run.
-        val grant = McpRunAuthorization.Grant(
-            agentId = x.agentId,
-            principal = request.principal,
-            deadlineMs = request.receivedAtMs + McpTypedOpDecision.MAX_REQUEST_AGE_MS,
-            bind = x.bind,
-            ruleId = x.ruleId,
-            target = x.target,
-            // A switch launch is a tap's stand-in, never an action consent.
-            policyPin = if (x.approveAll) null else McpRunLauncher.actionRule(app, request.principal, x.target, x.bind)?.actionPolicyPin,
+        val grant = McpTypedOpDecision.launchGrant(
+            x, request.principal, request.receivedAtMs,
+            policyPinOnDisk = if (x.approveAll && x.step7Undecidable) policyFileOnDisk(agentsDir(app))?.pin else null,
+            actionRulePin = if (x.approveAll) null else McpRunLauncher.actionRule(app, request.principal, x.target, x.bind)?.actionPolicyPin,
         )
+        // The launcher's own reason when it, not the recheck, stopped the launch (audit only).
+        var launcherDenied: String? = null
         val result = commit {
             if (!IngressHaltCoordinator.begin(app, request.callId, IngressHaltCoordinator.State.TICKETED, ticket = handle)) return
             underApproveAll(approveAllToken) {
-                McpRunLauncher.launch(app, x.agentId, handle, request.principal, x.requestId, grant) {
+                McpRunLauncher.launch(app, x.agentId, handle, request.principal, x.requestId, grant, onLaunchDenied = { launcherDenied = it }) {
                     refusal = recheck(request.principal, x) { step7Undecidable = true }
                     if (refusal?.code == "tainted") taint = true
                     // The epoch once more, last, under commitLock (stop() waits on it).
@@ -625,8 +623,14 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
                 delete(claimed)
             }
             McpRunLauncher.Result.Busy -> refuse(request, claimed, McpTypedOpDecision.BUSY, x.agentId, false)
-            McpRunLauncher.Result.Refused -> refuse(request, claimed, refusal ?: McpTypedOpDecision.LAUNCH_FAILED, x.agentId, taint)
-            McpRunLauncher.Result.Failed -> refuse(request, claimed, McpTypedOpDecision.LAUNCH_FAILED, x.agentId, false)
+            McpRunLauncher.Result.Refused -> refuse(
+                request, claimed, refusal ?: McpTypedOpDecision.LAUNCH_FAILED, x.agentId, taint,
+                McpTypedOpDecision.launchFailureDetail(x.approveAll, x.step7Undecidable, refusal != null, launcherDenied),
+            )
+            McpRunLauncher.Result.Failed -> refuse(
+                request, claimed, McpTypedOpDecision.LAUNCH_FAILED, x.agentId, false,
+                McpTypedOpDecision.launchFailureDetail(x.approveAll, x.step7Undecidable, false, launcherDenied),
+            )
         }
     }
 
@@ -1671,8 +1675,8 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         }
     }
 
-    private fun audit(kind: String, agentId: String?, principal: String?, code: String?) {
-        if (!IngressAuditWriter.appendNativeMcpLine(app, kind, agentId, principal, code)) {
+    private fun audit(kind: String, agentId: String?, principal: String?, code: String?, detail: String? = null) {
+        if (!IngressAuditWriter.appendNativeMcpLine(app, kind, agentId, principal, code, detail = detail)) {
             Log.w(TAG, "audit line not written ($kind ${code ?: ""})")
         }
     }

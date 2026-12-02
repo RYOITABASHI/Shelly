@@ -205,6 +205,53 @@ object McpTypedOpDecision {
         "\"Skip all approvals\" was turned off (or STOP-ALL turned on) before the run could start, and nobody can approve it now; call run_agent again",
     )
 
+    /**
+     * What authorizes an [Outcome.Execute] launch (McpRunAuthorization.Grant).
+     * [policyPinOnDisk]: `policy.json` as the consumer reads it now (SHA-256,
+     * "absent", null when unreadable); [actionRulePin]: the matched action
+     * consent's pin. A rule launch carries the action consent's pin; a
+     * "Skip all approvals" launch of a step-7-UNDECIDABLE agent (it declares
+     * actions) pins the policy the decision and its recheck read, so the
+     * launch and the service start refuse a policy edited in between; a
+     * switch launch of a cleared agent (no declared actions) needs no pin.
+     */
+    fun launchGrant(x: Outcome.Execute, principal: String, receivedAtMs: Long, policyPinOnDisk: String?, actionRulePin: String?): McpRunAuthorization.Grant =
+        McpRunAuthorization.Grant(
+            agentId = x.agentId,
+            principal = principal,
+            deadlineMs = receivedAtMs + MAX_REQUEST_AGE_MS,
+            bind = x.bind,
+            ruleId = x.ruleId,
+            target = x.target,
+            // A switch launch is a tap's stand-in, never an action consent.
+            policyPin = when {
+                !x.approveAll -> actionRulePin
+                x.step7Undecidable -> policyPinOnDisk
+                else -> null
+            },
+        )
+
+    /**
+     * The audit `detail` of an Execute whose launch did not happen. The
+     * client still sees one code (launch_failed and friends); the audit line
+     * says which launch kind it was and which check stopped it. [launcher]:
+     * McpRunLauncher's own reason (`auth_<check>`, `grant_not_registered`,
+     * `ticket_write_failed`, `service_start_failed`); [recheckRefused]: the
+     * consumer's recheck refused (its code is already specific).
+     */
+    fun launchFailureDetail(approveAll: Boolean, step7Undecidable: Boolean, recheckRefused: Boolean, launcher: String?): String {
+        val base = launcher ?: if (recheckRefused) "recheck" else "unknown"
+        val via = when {
+            !approveAll -> "rule"
+            step7Undecidable -> "approve_all_undecidable"
+            else -> "approve_all"
+        }
+        val d = via + "_" + base
+        return if (LAUNCH_DETAIL_RE.matches(d)) d else via + "_other"
+    }
+
+    private val LAUNCH_DETAIL_RE = Regex("^[a-z_]{1,64}$")
+
     /** Past the client's wait (receivedAt + [MAX_REQUEST_AGE_MS]). */
     fun isExpired(receivedAtMs: Long, nowMs: Long): Boolean = nowMs - receivedAtMs > MAX_REQUEST_AGE_MS
 
