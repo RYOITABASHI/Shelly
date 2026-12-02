@@ -147,6 +147,7 @@ describe('refire-request: acceptance (refireRequestDecision)', () => {
     ['different pipeline', 'delivered'],
     ['different critique date', 'delivered'],
     ['standing destination', 'delivered'],
+    ['restored after request', 'accepted'],
     ['malformed critique with held copy', 'delivered'],
     ['malformed held copy with critique', 'delivered'],
     ['unreadable critique with held copy', 'delivered'],
@@ -188,7 +189,18 @@ describe('refire-request: acceptance (refireRequestDecision)', () => {
     if (code === 'accepted') {
       expect(recoveryLines(home, 'plan_refire_requested')[0].reason).toBe('held:post-save-quality');
       expect(request(home, NOON + MIN).code).toBe('duplicate');
-      expect(sweep(home, NOON + 2 * MIN).refire).toHaveLength(1);
+      if (scenario === 'restored after request') {
+        const destination = path.join(home, 'vault', folder, file);
+        fs.mkdirSync(path.dirname(destination), { recursive: true });
+        fs.writeFileSync(destination, '# Restored draft');
+        expect(sweep(home, NOON + 2 * MIN)).toMatchObject({ refire: [], pendingRequests: 0 });
+        expect(recoveryLines(home, 'plan_refire_request_expired')).toEqual([
+          expect.objectContaining({ why: 'held_recheck_failed' }),
+        ]);
+        expect(request(home, NOON + 3 * MIN).code).toBe('delivered');
+      } else {
+        expect(sweep(home, NOON + 2 * MIN).refire).toHaveLength(1);
+      }
     }
   });
 
@@ -339,7 +351,7 @@ describe('refire-request: acceptance (refireRequestDecision)', () => {
     if (scenario === 'edit after request') {
       expect(sweep(home, now + 121 * MIN)).toMatchObject({ refire: [], pendingRequests: 0 });
       expect(recoveryLines(home, 'plan_refire_request_expired')).toEqual([
-        expect.objectContaining({ why: 'pending-timeout' }),
+        expect.objectContaining({ why: 'pending-timeout', blockedReasons: ['held_recheck_failed'] }),
       ]);
     }
   });
@@ -444,16 +456,33 @@ describe('refire-request: a sweep turns the request into the S5 re-fire', () => 
     expect(s.refire[0]).toMatchObject({ origRunId: `${AGENT}-${start - 1000}-abc123`, scheduledAt: slot });
   });
 
-  it('waits while an executor of the agent is alive (pendingRequests), then takes it', () => {
+  it('audits changes to the blocking reasons and consumes once they clear', () => {
+    const home = makeHome();
+    append(auditFile(home), [
+      { ts: iso(NOON - 65 * MIN), kind: 'plan.executor', event: 'plan_start', agentId: AGENT },
+    ]);
+    heldRun(home, NOON - 60 * MIN);
+    const { requestId } = request(home, NOON);
+    fs.writeFileSync(path.join(home, `.shelly/agents/locks/${AGENT}.pid`), '4242');
+    expect(sweep(home, NOON + MIN, liveProcs)).toMatchObject({ refire: [], pendingRequests: 1 });
+    expect(sweep(home, NOON + 2 * MIN, liveProcs)).toMatchObject({ refire: [], pendingRequests: 1 });
+    expect(sweep(home, NOON + 3 * MIN, liveProcs, { optIns: undefined }).pendingRequests).toBe(1);
+    expect(sweep(home, NOON + 4 * MIN, liveProcs).pendingRequests).toBe(1);
+    expect(recoveryLines(home, 'plan_refire_request_blocked')).toEqual(
+      [['executor_alive'], ['executor_alive', 'consent_unknown'], ['executor_alive']]
+        .map((reasons) => expect.objectContaining({ requestId, agentId: AGENT, reasons })),
+    );
+    expect(recoveryLines(home, 'plan_refire_pending')).toEqual([]);
+    expect(sweep(home, NOON + 5 * MIN).refire).toHaveLength(1);
+  });
+
+  it('consumes despite a live executor process when the audit has no active run', () => {
     const home = makeHome();
     heldRun(home, NOON - 60 * MIN);
     request(home, NOON);
     fs.writeFileSync(path.join(home, `.shelly/agents/locks/${AGENT}.pid`), '4242');
-    const busy = sweep(home, NOON + MIN, liveProcs);
-    expect(busy.refire).toEqual([]);
-    expect(busy.pendingRequests).toBe(1);
-    expect(recoveryLines(home, 'plan_refire_pending')).toEqual([]);
-    expect(sweep(home, NOON + 2 * MIN).refire).toHaveLength(1);
+    expect(sweep(home, NOON + MIN, liveProcs).refire).toHaveLength(1);
+    expect(recoveryLines(home, 'plan_refire_request_blocked')).toEqual([]);
   });
 
   it('expires instead of re-firing: STOP-ALL, the day ended, or a newer run started', () => {
@@ -476,7 +505,7 @@ describe('refire-request: a sweep turns the request into the S5 re-fire', () => 
     finishedRun(newer, NOON - 40 * MIN, 'success');
     expect(sweep(newer, NOON).refire).toEqual([]);
     expect(recoveryLines(newer, 'plan_refire_request_expired')[0]).toMatchObject({ why: 'superseded' });
-    // An expired request still counts toward the day's maximum, and closes once.
+    // The expired request closes once.
     expect(sweep(newer, NOON + MIN).refire).toEqual([]);
     expect(recoveryLines(newer, 'plan_refire_request_expired')).toHaveLength(1);
   });
@@ -564,9 +593,29 @@ describe('refire-request: a sweep turns the request into the S5 re-fire', () => 
     expect(sweep(home, NOON + 120 * MIN, deadProcs, unknown)).toMatchObject({ refire: [], pendingRequests: 1 });
     expect(sweep(home, NOON + 120 * MIN + 1, deadProcs, unknown)).toMatchObject({ refire: [], pendingRequests: 0 });
     expect(recoveryLines(home, 'plan_refire_request_expired')).toEqual([
-      expect.objectContaining({ requestId: accepted.requestId, why: 'pending-timeout' }),
+      expect.objectContaining({ requestId: accepted.requestId, why: 'pending-timeout', blockedReasons: ['consent_unknown'] }),
     ]);
     expect(sweep(home, NOON + 121 * MIN)).toMatchObject({ refire: [], pendingRequests: 0 });
+    const retry = request(home, NOON + 122 * MIN);
+    expect(retry.code).toBe('accepted');
+    expect(retry.requestId).not.toBe(accepted.requestId);
+    expect(request(home, NOON + 123 * MIN)).toMatchObject({ code: 'duplicate', requestId: retry.requestId });
+    expect(sweep(home, NOON + 124 * MIN).refire).toHaveLength(1);
+    expect(recoveryLines(home, 'plan_refire_pending')[0]).toMatchObject({ requestId: retry.requestId });
+  });
+
+  it('excludes expired requests from the daily cap while counting open and consumed requests', () => {
+    const home = makeHome();
+    heldRun(home, NOON - 120 * MIN);
+    expect(request(home, NOON - 110 * MIN).code).toBe('accepted');
+    expect(sweep(home, NOON - 100 * MIN, deadProcs, { optIns: 'none' }).refire).toEqual([]);
+    heldRun(home, NOON - 90 * MIN);
+    expect(request(home, NOON - 80 * MIN).code).toBe('accepted');
+    expect(sweep(home, NOON - 70 * MIN).refire).toHaveLength(1);
+    heldRun(home, NOON - 60 * MIN);
+    expect(request(home, NOON - 50 * MIN).code).toBe('accepted');
+    heldRun(home, NOON - 40 * MIN);
+    expect(request(home, NOON).code).toBe('daily_limit');
   });
 
   it('refuses a request without the accepted definition hash', () => {
