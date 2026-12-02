@@ -46,8 +46,10 @@ object McpRunAuthorization {
         /**
          * The `policy.json` state RN evaluated the deny classes against: the
          * SHA-256 of its bytes, "absent" when it did not exist; null = not
-         * known (the headless consumer, which only launches agents that
-         * declare no action). For an agent that declares actions the file on
+         * known (a headless launch of an agent that declares no action). A
+         * headless "Skip all approvals" launch of a step-7-UNDECIDABLE agent
+         * pins the file as the consumer read it (McpTypedOpDecision.launchGrant).
+         * For an agent that declares actions the file on
          * disk must still be exactly this at acceptance and at the start:
          * native can't evaluate every POLICY-001 rule, so a policy changed
          * (or replaced / deleted) after RN's check never starts the run.
@@ -92,6 +94,13 @@ object McpRunAuthorization {
             (g.policyPin == null || g.policyPin == POLICY_ABSENT || BIND_RE.matches(g.policyPin))
 
     /**
+     * Why a launch may not start: [reason] is the ticket reason
+     * (McpRunTickets.REASONS, what the client sees), [detail] the exact check
+     * that failed, for the audit line only (`^[a-z_]{1,40}$`).
+     */
+    data class Denial(val reason: String, val detail: String)
+
+    /**
      * Null when the run may start now; otherwise the ticket reason. Order:
      * grant present and for this agent / principal, deadline, STOP-ALL, the
      * typed-ops setting, target (enabled, same binding), taint, policy deny,
@@ -99,22 +108,32 @@ object McpRunAuthorization {
      * then for a rule-based grant: a verified policy (when the agent declares
      * actions) and the very same rule.
      */
-    fun refusal(grant: Grant?, agentId: String, principal: String?, f: Facts): String? {
-        if (grant == null || !isValid(grant)) return REASON_UNAUTHORIZED
-        if (grant.agentId != agentId || principal == null || grant.principal != principal) return REASON_UNAUTHORIZED
-        if (f.nowMs > grant.deadlineMs) return REASON_EXPIRED
-        if (f.halted) return McpRunTickets.REASON_HALTED
-        if (!f.typedOpsOn) return McpRunTickets.REASON_DISABLED
-        if (!f.agentEnabled) return McpRunTickets.REASON_DISABLED
-        if (f.currentBind == null || f.currentBind != grant.bind) return REASON_TARGET_CHANGED
-        if (f.tainted || f.policyDenied) return McpRunTickets.REASON_REFUSED
+    fun refusal(grant: Grant?, agentId: String, principal: String?, f: Facts): String? = denial(grant, agentId, principal, f)?.reason
+
+    /** [refusal] with the exact failed check ([Denial.detail]); the one source of the order. */
+    fun denial(grant: Grant?, agentId: String, principal: String?, f: Facts): Denial? {
+        fun no(reason: String, detail: String) = Denial(reason, detail)
+        if (grant == null) return no(REASON_UNAUTHORIZED, "grant_missing")
+        if (!isValid(grant)) return no(REASON_UNAUTHORIZED, "grant_invalid")
+        if (grant.agentId != agentId || principal == null || grant.principal != principal) return no(REASON_UNAUTHORIZED, "grant_mismatch")
+        if (f.nowMs > grant.deadlineMs) return no(REASON_EXPIRED, "deadline_passed")
+        if (f.halted) return no(McpRunTickets.REASON_HALTED, "halted")
+        if (!f.typedOpsOn) return no(McpRunTickets.REASON_DISABLED, "typed_ops_off")
+        if (!f.agentEnabled) return no(McpRunTickets.REASON_DISABLED, "agent_not_enabled")
+        if (f.currentBind == null || f.currentBind != grant.bind) return no(REASON_TARGET_CHANGED, "binding_changed")
+        if (f.tainted) return no(McpRunTickets.REASON_REFUSED, "tainted")
+        if (f.policyDenied) return no(McpRunTickets.REASON_REFUSED, "policy_denied")
         if (grant.ruleId != null && f.matchedActionPolicyPin != null &&
-            (grant.policyPin != f.matchedActionPolicyPin || f.policyPin != f.matchedActionPolicyPin || !f.policyVerified)) return McpRunTickets.REASON_REFUSED
-        if (f.declaresActions) {
-            if (grant.policyPin == null || f.policyPin == null || f.policyPin != grant.policyPin) return McpRunTickets.REASON_REFUSED
-            if (grant.ruleId != null && !f.policyVerified) return McpRunTickets.REASON_REFUSED
+            (grant.policyPin != f.matchedActionPolicyPin || f.policyPin != f.matchedActionPolicyPin || !f.policyVerified)) {
+            return no(McpRunTickets.REASON_REFUSED, "action_rule_policy_changed")
         }
-        if (grant.ruleId != null && f.matchedRuleId != grant.ruleId) return McpRunTickets.REASON_REVOKED
+        if (f.declaresActions) {
+            if (grant.policyPin == null) return no(McpRunTickets.REASON_REFUSED, "policy_pin_missing")
+            if (f.policyPin == null) return no(McpRunTickets.REASON_REFUSED, "policy_unreadable")
+            if (f.policyPin != grant.policyPin) return no(McpRunTickets.REASON_REFUSED, "policy_changed")
+            if (grant.ruleId != null && !f.policyVerified) return no(McpRunTickets.REASON_REFUSED, "policy_unverified")
+        }
+        if (grant.ruleId != null && f.matchedRuleId != grant.ruleId) return no(McpRunTickets.REASON_REVOKED, "rule_gone")
         return null
     }
 
