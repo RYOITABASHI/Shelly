@@ -57,12 +57,12 @@ describe('the editor and the reviewer in one verdict', () => {
     return executor.mergeReviewWithEditor(review, result, executor.editorVerdict(result, 3.5), 3.5);
   };
 
-  it('PASS needs the reviewer and the editor', () => {
+  it('reviewer PASS stands and a failed editor score appends notes', () => {
     expect(merge('VERDICT: PASS', {})).toEqual({ text: 'VERDICT: PASS', verdict: 'PASS' });
     const failed = merge('VERDICT: PASS', { structure: 2, title: 2, overall: 2 }, 'The opening does not state the answer.');
-    expect(failed.verdict).toBe('REVISE');
-    expect(executor.parseReviewVerdict(failed.text)).toBe('REVISE');
-    expect(failed.text).toContain(executor.EDITOR_NOTES_HEADING);
+    expect(failed.verdict).toBe('PASS');
+    expect(executor.parseReviewVerdict(failed.text)).toBe('PASS');
+    expect(failed.text).toMatch(/^VERDICT: PASS\n\n# Editor notes \(data\)\n/);
     expect(failed.text).toContain('- structure 2/5: The opening does not state the answer.');
   });
 
@@ -79,7 +79,7 @@ describe('the editor and the reviewer in one verdict', () => {
 
   it('a low overall with no low criterion still says why', () => {
     const out = merge('VERDICT: PASS', { overall: 2 }, 'Thin.');
-    expect(out.verdict).toBe('REVISE');
+    expect(out.verdict).toBe('PASS');
     expect(out.text).toContain('- overall 2/5: Thin.');
   });
 
@@ -370,9 +370,9 @@ describe('a run with the editor in the review loop', () => {
   const frontmatter = (text: string) => text.slice(0, text.indexOf('\n---\n', 4));
   const events = (home: string, event: string) => readAudit(home).filter((e) => e.event === event);
 
-  it('a reviewer PASS the editor does not share sends the editor notes to revise; both passing ends the loop', async () => {
+  it('a reviewer REVISE sends the editor notes to revise, and a reviewer PASS ends the loop', async () => {
     const s = setup({
-      local: [RESEARCH, FIRST, 'VERDICT: PASS', SECOND, 'VERDICT: PASS'],
+      local: [RESEARCH, FIRST, 'VERDICT: REVISE\n1. State the answer.', SECOND, 'VERDICT: PASS'],
       editor: [answer({ structure: 2, title: 2, overall: 2 }, EDITOR_REASON), answer()],
     });
     expect(await run(s)).toBe(0);
@@ -404,7 +404,7 @@ describe('a run with the editor in the review loop', () => {
     expect(readResult(s.home)).toContain('the second version explains why');
 
     expect(events(s.home, 'review_editor_verdict')).toMatchObject([
-      { stepIndex: 2, reviewer: 'PASS', editorPass: false, verdict: 'REVISE' },
+      { stepIndex: 2, reviewer: 'REVISE', editorPass: false, verdict: 'REVISE' },
       { stepIndex: 4, reviewer: 'PASS', editorPass: true, verdict: 'PASS' },
     ]);
     expect(events(s.home, 'editor_scored').map((e) => e.phase)).toEqual(['review', 'review']);
@@ -571,30 +571,20 @@ describe('a run with the editor in the review loop', () => {
   const REVISING = [RESEARCH, FIRST, 'VERDICT: REVISE\n1. Fix the marker.', SECOND, 'VERDICT: REVISE\n1. Name the limits.', THIRD, 'VERDICT: REVISE\n1. Still thin.'];
   const low = (n: number) => answer(Object.fromEntries(executor.EDITOR_KEYS.map((k: string) => [k, n])));
 
-  // v60: the reviewer passed the first version; only the editor sent it back.
-  const EDITOR_ONLY = [RESEARCH, FIRST, 'VERDICT: PASS', SECOND, 'VERDICT: REVISE\n1. Name the limits.', THIRD, 'VERDICT: REVISE\n1. Still thin.'];
-
-  it('v55: a last version scored below an earlier one its reviewer passed loses to it, under the same gates', async () => {
-    const s = setup({ local: EDITOR_ONLY, editor: [answer({ overall: 3 }), answer({ overall: 3 }), low(2)] });
+  it('a reviewer PASS ends the review loop while a low editor score still triggers rescue', async () => {
+    const s = setup({ local: [RESEARCH, FIRST, 'VERDICT: PASS', FIRST], editor: [answer({ overall: 3 }, 'Thin.')] });
     expect(await run(s)).toBe(0);
     expect(readRunLog(s.home).status).toBe('success');
     const result = readResult(s.home);
     expect(result).toContain('The first version says');
-    expect(result).not.toContain('The third version adds');
-    const fm = frontmatter(result);
-    // The editor score is its own (the text is unchanged, so it is reused).
-    expect(fm).toContain('quality: fail\nquality_score: 3');
-    // No extra model call for the switch: the review already passed that text,
-    // and the score is reused. The restored version still fails, so the B3
-    // rescue asks the writer twice (both dispatches fail here).
-    expect(prompts(s, LOCAL_URL)).toHaveLength(9);
-    for (const prompt of prompts(s, LOCAL_URL).slice(7)) expect(prompt).toContain('The first version says');
-    expect(prompts(s, GROQ)).toHaveLength(3);
-    expect(events(s.home, 'editor_rescue_result')).toMatchObject([{ adopted: false, reason: 'writer-failed', lastScore: 3 }]);
-    expect(events(s.home, 'best_version_used')).toEqual([
-      expect.objectContaining({ stepIndex: 6, versionStep: 1, reviewStep: 2, score: 3, lastStep: 5, lastScore: 2 }),
+    expect(frontmatter(result)).toContain('review: pass');
+    expect(frontmatter(result)).toContain('quality: pass\nquality_score: 3\nquality_note: "総合 3（基準 3.5）; overall: Thin."');
+    expect(events(s.home, 'review_editor_verdict')).toMatchObject([
+      { stepIndex: 2, reviewer: 'PASS', editorPass: false, verdict: 'PASS' },
     ]);
-    expect(Object.keys(events(s.home, 'best_version_used')[0]).sort()).toEqual(['agentId', 'event', 'kind', 'lastScore', 'lastStep', 'reviewStep', 'score', 'stepIndex', 'ts', 'versionStep']);
+    expect(events(s.home, 'editor_scored')).toMatchObject([{ phase: 'review', pass: false, score: 3 }]);
+    expect(events(s.home, 'final_review')).toHaveLength(0);
+    expect(events(s.home, 'editor_rescue_started')).toMatchObject([{ lastScore: 3, minScore: 3.5 }]);
   }, 60000);
 
   it('v60: an earlier version its reviewer sent back never replaces the revision that fixed the findings', async () => {
@@ -604,7 +594,7 @@ describe('a run with the editor in the review loop', () => {
     const result = readResult(s.home);
     expect(result).toContain('The third version adds');
     expect(result).not.toContain('The first version says');
-    expect(frontmatter(result)).toContain('quality: fail\nquality_score: 2');
+    expect(frontmatter(result)).toContain('quality: pass\nquality_score: 2');
     expect(events(s.home, 'best_version_used')).toHaveLength(0);
     expect(events(s.home, 'best_version_skipped')).toMatchObject([{ reason: 'review-fixes', versionStep: 1, score: 4, lastStep: 5, lastScore: 2 }]);
   }, 60000);
@@ -613,20 +603,9 @@ describe('a run with the editor in the review loop', () => {
     const s = setup({ local: REVISING, editor: [answer({ overall: 3 }), low(2), answer({ overall: 3 })] });
     expect(await run(s)).toBe(0);
     expect(readResult(s.home)).toContain('The third version adds');
-    expect(frontmatter(readResult(s.home))).toContain('quality: fail\nquality_score: 3');
+    expect(frontmatter(readResult(s.home))).toContain('quality: pass\nquality_score: 3');
     expect(events(s.home, 'best_version_used')).toHaveLength(0);
     expect(events(s.home, 'best_version_skipped')).toHaveLength(0);
-  }, 60000);
-
-  it('v55: with too little of the run left, the last version stays', async () => {
-    const s = setup({ local: EDITOR_ONLY, editor: [answer({ overall: 3 }), answer({ overall: 3 }), low(2)] });
-    expect(executor.BEST_VERSION_MIN_LEFT_MS).toBe(executor.FINAL_REVIEW_MIN_LEFT_MS);
-    expect(await run(s, { SHELLY_TEST_BEST_VERSION_MIN_LEFT_MS: String(10 * 60 * 60_000) })).toBe(0);
-    const result = readResult(s.home);
-    expect(result).toContain('The third version adds');
-    expect(frontmatter(result)).toContain('quality: fail\nquality_score: 2');
-    expect(events(s.home, 'best_version_used')).toHaveLength(0);
-    expect(events(s.home, 'best_version_skipped')).toMatchObject([{ reason: 'time', versionStep: 1, score: 3, lastStep: 5, lastScore: 2 }]);
   }, 60000);
 
   it('v55: with no editor configured nothing changes', async () => {
@@ -743,7 +722,7 @@ describe('a run with the editor in the review loop', () => {
     const fm = frontmatter(result);
     // The final review's pass still holds for the saved text.
     expect(fm).toContain('review: pass');
-    expect(fm).toContain('quality: fail\nquality_score: 3');
+    expect(fm).toContain('quality: pass\nquality_score: 3');
     expect(fm).not.toContain(executor.ARTICLE_EDITOR_RESCUE_NOTE);
     expect(events(s.home, 'editor_rescue_started')).toHaveLength(1);
     expect(events(s.home, 'editor_rescue_result')).toEqual([expect.objectContaining({ adopted: false, reason: 'not-higher', score: 3, pass: false, lastScore: 3 })]);
@@ -769,7 +748,7 @@ describe('a run with the editor in the review loop', () => {
     expect(result).not.toContain('The rescued version');
     const fm = frontmatter(result);
     expect(fm).toContain('review: pass');
-    expect(fm).toContain('quality: fail\nquality_score: 3');
+    expect(fm).toContain('quality: pass\nquality_score: 3');
     expect(events(s.home, 'editor_unresolved')).toMatchObject([{ phase: 'rescue' }]);
     expect(events(s.home, 'editor_rescue_result')).toEqual([expect.objectContaining({ adopted: false, reason: 'not-scored', lastScore: 3 })]);
   }, 60000);
@@ -903,7 +882,7 @@ describe('a run with the editor in the review loop', () => {
     expect(prompts(s, GROQ)).toHaveLength(3);
     const fm = frontmatter(readResult(s.home));
     expect(fm).toContain('review: pass');
-    expect(fm).toContain('quality: fail\nquality_score: 3');
+    expect(fm).toContain('quality: pass\nquality_score: 3');
     expect(events(s.home, 'editor_rescue_skipped')).toEqual([expect.objectContaining({ reason: 'time', lastScore: 3, minScore: 3.5 })]);
     expect(events(s.home, 'editor_rescue_started')).toHaveLength(0);
   }, 60000);

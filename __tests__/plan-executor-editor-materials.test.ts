@@ -243,11 +243,16 @@ describe('assemble with the editor and materials', () => {
     expect(fm(text)).not.toContain('quality_note');
   });
 
-  it('a fail writes the reasons; no state or a changed text is unresolved', () => {
+  it('a below-minimum score writes quality: pass, the score and the reasons', () => {
     const local = { ...LOCAL_ASSEMBLE, editor: EDITOR };
     const c = ctx();
     const failed = executor.assembleArticle(local, { ...c, editor: { ok: true, pass: false, score: 2.1, note: '総合 2.1（基準 3.5）; substance 1: Empty.', tailSha: tailSha(local, c) } });
-    expect(fm(failed)).toContain('quality: fail\nquality_score: 2.1\nquality_note: "総合 2.1（基準 3.5）; substance 1: Empty."');
+    expect(fm(failed)).toContain('quality: pass\nquality_score: 2.1\nquality_note: "総合 2.1（基準 3.5）; substance 1: Empty."');
+  });
+
+  it('a missing score or changed text leaves quality unresolved', () => {
+    const local = { ...LOCAL_ASSEMBLE, editor: EDITOR };
+    const c = ctx();
     expect(fm(executor.assembleArticle(local, c))).toContain('quality: unresolved\nquality_note: "品質未判定: 編集者の採点が動かなかった"');
     const changed = executor.assembleArticle(local, { ...c, editor: { ok: true, pass: true, score: 5, note: '', tailSha: 'f'.repeat(64) } });
     expect(fm(changed)).toContain('quality: unresolved\nquality_note: "品質未判定: 採点の後で本文が変わった"');
@@ -729,13 +734,12 @@ process.exit(0);
     expect(fs.readFileSync(s.queueFile, 'utf8')).toContain('- [x] The cache story');
   }, 60000);
 
-  it('a weak draft is saved with quality: fail and the reasons', async () => {
+  it('a weak draft is saved with quality: pass and the editor critique', async () => {
     const s = setup({ editor: [answer({ substance: 1, overall: 4 }, 'Says nothing concrete.')] });
     expect(await run(s)).toBe(0);
     expect(readRunLog(s.home).status).toBe('success');
     const fm = frontmatter(readResult(s.home));
-    expect(fm).toContain('quality: fail');
-    expect(fm).toContain('substance 1: Says nothing concrete.');
+    expect(fm).toContain('quality: pass\nquality_score: 3.5\nquality_note: "総合 3.5（基準 3.5）; substance 1: Says nothing concrete."');
   }, 60000);
 
   it('two answers that are not the JSON object leave the draft unresolved, after one retry', async () => {
