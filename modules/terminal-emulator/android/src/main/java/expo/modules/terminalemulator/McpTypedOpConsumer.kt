@@ -523,7 +523,17 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             processInstallOp(request, name, claimed, now)
             return
         }
-        when (val outcome = McpTypedOpDecision.decide(request, steps, now)) {
+        // "Skip all approvals" is read once, as an ApprovalSwitchCore token,
+        // when the decision reaches it (after every deny class and a rule
+        // miss); the launch then runs only through that token (execute).
+        var approveAllToken: Long? = null
+        val decisionSteps = object : McpTypedOpDecision.Steps by steps {
+            override fun approveAllOn(): Boolean {
+                approveAllToken = try { ApprovalSwitches.approveAllToken(app) } catch (e: Exception) { null }
+                return approveAllToken != null
+            }
+        }
+        when (val outcome = McpTypedOpDecision.decide(request, decisionSteps, now)) {
             is McpTypedOpDecision.Outcome.Refuse -> {
                 refuse(request, claimed, outcome.refusal, outcome.agentId, outcome.taint)
             }
@@ -532,7 +542,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
                 delete(claimed)
                 Log.i(TAG, "run_agent requestId repeated; answered with the existing run")
             }
-            is McpTypedOpDecision.Outcome.Execute -> execute(request, claimed, outcome)
+            is McpTypedOpDecision.Outcome.Execute -> execute(request, claimed, outcome, if (outcome.approveAll) approveAllToken else null)
             is McpTypedOpDecision.Outcome.Handoff -> handOff(request, name, claimed, outcome.agentId)
         }
     }
@@ -544,7 +554,20 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         Log.i(TAG, "run_agent refused (${r.code})")
     }
 
-    private fun execute(request: McpTypedOpDecision.Request, claimed: File, x: McpTypedOpDecision.Outcome.Execute) {
+    /**
+     * [approveAllToken]: for an [McpTypedOpDecision.Outcome.Execute.approveAll]
+     * outcome, the ApprovalSwitchCore token taken when the decision read the
+     * switch; null otherwise. A "Skip all approvals" launch runs entirely
+     * inside ApprovalSwitches.withApproveAllToken, so a switch OFF / STOP-ALL
+     * / switch write after the decision refuses it (nothing written, nothing
+     * sent). Lock order: commitLock -> ApprovalSwitchCore -> McpRunTickets,
+     * the same switch -> tickets order as the launcher ingress.
+     */
+    private fun execute(request: McpTypedOpDecision.Request, claimed: File, x: McpTypedOpDecision.Outcome.Execute, approveAllToken: Long?) {
+        if (x.approveAll && approveAllToken == null) {
+            refuse(request, claimed, McpTypedOpDecision.APPROVE_ALL_WITHDRAWN, x.agentId, false)
+            return
+        }
         val handle = newHandle()
         var refusal: McpTypedOpDecision.Refusal? = null
         var taint = false
@@ -560,32 +583,40 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             bind = x.bind,
             ruleId = x.ruleId,
             target = x.target,
-            policyPin = McpRunLauncher.actionRule(app, request.principal, x.target, x.bind)?.actionPolicyPin,
+            // A switch launch is a tap's stand-in, never an action consent.
+            policyPin = if (x.approveAll) null else McpRunLauncher.actionRule(app, request.principal, x.target, x.bind)?.actionPolicyPin,
         )
         val result = commit {
             if (!IngressHaltCoordinator.begin(app, request.callId, IngressHaltCoordinator.State.TICKETED, ticket = handle)) return
-            McpRunLauncher.launch(app, x.agentId, handle, request.principal, x.requestId, grant) {
-                refusal = recheck(request.principal, x)
-                if (refusal?.code == "tainted") taint = true
-                // The epoch once more, last, under commitLock (stop() waits on it).
-                if (refusal == null && !isCurrent()) refusal = McpTypedOpDecision.REVOKED
-                // The client stops waiting at the signed deadline: never launch after it.
-                if (refusal == null && McpTypedOpDecision.isExpired(request.receivedAtMs, System.currentTimeMillis())) {
-                    refusal = McpTypedOpDecision.EXPIRED
+            underApproveAll(approveAllToken) {
+                McpRunLauncher.launch(app, x.agentId, handle, request.principal, x.requestId, grant) {
+                    refusal = recheck(request.principal, x)
+                    if (refusal?.code == "tainted") taint = true
+                    // The epoch once more, last, under commitLock (stop() waits on it).
+                    if (refusal == null && !isCurrent()) refusal = McpTypedOpDecision.REVOKED
+                    // The client stops waiting at the signed deadline: never launch after it.
+                    if (refusal == null && McpTypedOpDecision.isExpired(request.receivedAtMs, System.currentTimeMillis())) {
+                        refusal = McpTypedOpDecision.EXPIRED
+                    }
+                    if (refusal == null &&
+                        !IngressAuditWriter.appendNativeMcpLine(app, "mcp_typed_op_executing", x.agentId, request.principal, if (x.approveAll) "approve_all" else null, x.ruleId, x.target)
+                    ) {
+                        refusal = McpTypedOpDecision.AUDIT_FAILED
+                    }
+                    refusal == null
                 }
-                if (refusal == null &&
-                    !IngressAuditWriter.appendNativeMcpLine(app, "mcp_typed_op_executing", x.agentId, request.principal, null, x.ruleId, x.target)
-                ) {
-                    refusal = McpTypedOpDecision.AUDIT_FAILED
-                }
-                refusal == null
+            } ?: run {
+                // The token no longer holds: nothing was written or sent.
+                refusal = McpTypedOpDecision.APPROVE_ALL_WITHDRAWN
+                McpRunLauncher.Result.Refused
             }
         }
         when (result) {
             McpRunLauncher.Result.Started -> {
                 writeResult(request.callId, McpTypedOpDecision.startedResult(handle, x.agentId, x.requestId))
                 delete(claimed)
-                Log.i(TAG, "always-allow rule ${x.ruleId} matched; run_agent started headless")
+                if (x.approveAll) Log.i(TAG, "run_agent ${x.agentId} auto-approved once (approveAllWithoutAsking); started headless")
+                else Log.i(TAG, "always-allow rule ${x.ruleId} matched; run_agent started headless")
             }
             is McpRunLauncher.Result.Existing -> {
                 writeResult(request.callId, McpTypedOpDecision.existingResult(result.ticket, x.agentId))
@@ -597,6 +628,15 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         }
     }
 
+    /**
+     * Runs [launch] as is for a rule match ([token] null), or for a "Skip all
+     * approvals" launch only while its token still holds (ApprovalSwitchCore:
+     * switch on, STOP-ALL off, no switch write since the decision). Null =
+     * the token no longer holds; [launch] did not run.
+     */
+    private fun underApproveAll(token: Long?, launch: () -> McpRunLauncher.Result): McpRunLauncher.Result? =
+        if (token == null) launch() else ApprovalSwitches.withApproveAllToken(app, token, launch)
+
     /** Null when the request may still run exactly as matched. */
     private fun recheck(principal: String, x: McpTypedOpDecision.Outcome.Execute): McpTypedOpDecision.Refusal? {
         if (!isCurrent()) return McpTypedOpDecision.REVOKED
@@ -604,7 +644,9 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         val agent = steps.resolveAgent(x.agentId) ?: return McpTypedOpDecision.UNKNOWN_AGENT
         if (steps.halted()) return McpTypedOpDecision.HALTED
         if (steps.tainted(x.agentId)) return McpTypedOpDecision.TAINTED
-        val approved = steps.actionRule(principal, x.target, x.bind) == x.ruleId
+        // Only a rule-based launch can be an action consent; a switch launch
+        // (no rule) always takes the conservative step 7 below.
+        val approved = x.ruleId != null && steps.actionRule(principal, x.target, x.bind) == x.ruleId
         if (!approved) when (steps.step7(agent)) {
             McpTypedOpPolicy.Decision.POLICY_DENIED -> return McpTypedOpDecision.POLICY_DENIED
             McpTypedOpPolicy.Decision.UNDECIDABLE -> return McpTypedOpDecision.TARGET_CHANGED
@@ -612,7 +654,9 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         }
         val bind = try { McpAgentBinding.bindingHash(agent) } catch (e: Exception) { null }
         if (bind != x.bind) return McpTypedOpDecision.TARGET_CHANGED
-        if (!approved && steps.matchRule(principal, x.target, x.bind) != x.ruleId) return McpTypedOpDecision.TARGET_CHANGED
+        // A switch launch has no rule to re-match: the switch itself is
+        // re-checked by underApproveAll's token around the whole launch.
+        if (!approved && !x.approveAll && steps.matchRule(principal, x.target, x.bind) != x.ruleId) return McpTypedOpDecision.TARGET_CHANGED
         return null
     }
 

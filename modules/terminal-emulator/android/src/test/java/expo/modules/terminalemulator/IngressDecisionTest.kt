@@ -37,6 +37,13 @@ class IngressDecisionTest {
     }
 
     @Test
+    fun runAgentRunsEveryStageWithTheSwitchLast() {
+        // RN step 8b natively: "Skip all approvals" only after every deny class and the rule.
+        assertEquals(IngressDecision.ORDER.toSet(), IngressDecision.STAGES.getValue(IngressDecision.OP_RUN_AGENT))
+        assertEquals(IngressDecision.Stage.APPROVE_ALL, IngressDecision.ORDER.last())
+    }
+
+    @Test
     fun evaluateRunsInOrderAndStopsAtTheFirstAnswer() {
         val seen = ArrayList<IngressDecision.Stage>()
         val hooks = IngressDecision.STAGES.getValue(IngressDecision.OP_SUBMIT_INSTRUCTION).associateWith { st ->

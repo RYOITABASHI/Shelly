@@ -57,16 +57,19 @@ object IngressDecision {
     const val OP_MARK_LAUNCHER_SUBMISSION_CONSUMED = "mark_launcher_submission_consumed"
 
     /**
-     * The stages each op runs, in [ORDER]. run_agent's APPROVE_ALL (the RN
-     * step 8b switch) is RN-only, so the native run_agent path does not list
-     * it. submit_instruction has no epoch (no MCP token), no target to resolve
+     * The stages each op runs, in [ORDER]. run_agent's APPROVE_ALL is RN's
+     * step 8b "Skip all approvals" switch, evaluated natively too, after the
+     * always-allow rule as RN does. Only a request that passed every deny
+     * class reaches it, native step 7 included (which clears only an agent
+     * that declares no action), so the switch never widens what native may
+     * judge; it only stands in for the tap. submit_instruction has no epoch (no MCP token), no target to resolve
      * (`hayato` is fixed), no action consent / step 7 (it starts nothing: no
      * command, file write or agent run), and no bind.
      */
     val STAGES: Map<String, Set<Stage>> = mapOf(
         OP_RUN_AGENT to setOf(
             Stage.SETTING, Stage.ARGS, Stage.EPOCH, Stage.TARGET, Stage.STOP_ALL, Stage.TAINT,
-            Stage.ACTION_CONSENT, Stage.STEP7, Stage.IDEMPOTENT, Stage.ALWAYS_ALLOW,
+            Stage.ACTION_CONSENT, Stage.STEP7, Stage.IDEMPOTENT, Stage.ALWAYS_ALLOW, Stage.APPROVE_ALL,
         ),
         OP_SUBMIT_INSTRUCTION to setOf(
             Stage.SETTING, Stage.ARGS, Stage.STOP_ALL, Stage.TAINT, Stage.IDEMPOTENT, Stage.ALWAYS_ALLOW, Stage.APPROVE_ALL,

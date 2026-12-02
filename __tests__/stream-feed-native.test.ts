@@ -40,7 +40,7 @@ describe('stream feed native invariants', () => {
 
   it('the consumer routes put_stream_feed to its own decision before run_agent\'s', () => {
     const route = consumer.indexOf('if (request.tool == StreamFeedCore.OP)');
-    const runAgent = consumer.indexOf('McpTypedOpDecision.decide(request, steps, now)');
+    const runAgent = consumer.indexOf('McpTypedOpDecision.decide(request, decisionSteps, now)');
     expect(route).toBeGreaterThan(0);
     expect(route).toBeLessThan(runAgent);
     // A rule match is re-checked and stored under the commit lock: the
