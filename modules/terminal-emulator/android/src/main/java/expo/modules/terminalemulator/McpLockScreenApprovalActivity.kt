@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
@@ -44,8 +45,11 @@ class McpLockScreenApprovalActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val e = McpLockScreenPrompt.get(intent?.getStringExtra(McpLockScreenPrompt.EXTRA_HANDLE))
-        if (e == null || e.closed || !IngressHaltCoordinator.owns(e.callId)) {
+        val e = McpLockScreenPrompt.get(
+            intent?.getStringExtra(McpLockScreenPrompt.EXTRA_HANDLE)
+                ?: intent?.getStringExtra(McpApprovalForeground.EXTRA_PRESENTATION_REQUEST_ID),
+        )
+        if (e == null || e.closed || e.lost || e.activity != null || !IngressHaltCoordinator.owns(e.callId)) {
             finish()
             return
         }
@@ -57,25 +61,84 @@ class McpLockScreenApprovalActivity : Activity() {
         }
         entry = e
         e.closeListeners.add(onClosed)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+        if (!e.unlocked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
-        } else {
+        } else if (!e.unlocked) {
             @Suppress("DEPRECATION")
             window.addFlags(
                 WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
                     WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON,
             )
         }
+        if (e.nativeCompletion) e.activity = this
         setContentView(buildContent(e))
+        if (e.nativeCompletion) {
+            val decor = window.decorView
+            decor.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
+                override fun onDraw() {
+                    decor.post {
+                        if (decor.viewTreeObserver.isAlive) decor.viewTreeObserver.removeOnDrawListener(this)
+                        drawn = true
+                        updatePresentation()
+                    }
+                }
+            })
+        }
+    }
+
+    private var authAttempt = 0
+    private var drawn = false
+    private var resumed = false
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        updatePresentation()
+    }
+
+    override fun onPause() {
+        resumed = false
+        updatePresentation()
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        updatePresentation()
+    }
+
+    private fun updatePresentation() {
+        val e = entry?.takeIf { it.nativeCompletion && it.activity === this } ?: return
+        if (e.closed || e.lost || (!e.confirmed && android.os.SystemClock.elapsedRealtime() >= e.confirmBy)) return
+        e.visible = drawn && resumed && hasWindowFocus() && window.decorView.isShown &&
+            window.decorView.windowVisibility == View.VISIBLE && !isFinishing
+        if (e.confirmed && !e.visible && e.machine.state(System.currentTimeMillis()) == McpLockScreenApproval.State.PENDING) {
+            e.lost = true
+        }
+        if (e.visible) {
+            e.confirmed = true
+            showInstaller(e.installerSessionId)
+        }
+    }
+
+    internal fun showInstaller(sessionId: Int?) {
+        val e = entry ?: return
+        if (sessionId != null && e.visible && !e.closed && StageInstall.showNextConfirmation(this, sessionId)) {
+            e.onInstallerShown?.invoke()
+        }
     }
 
     override fun onDestroy() {
+        authAttempt++
         entry?.let { e ->
+            if (e.activity === this) {
+                e.lost = true
+                e.visible = false
+                e.activity = null
+            }
             e.closeListeners.remove(onClosed)
-            // Gone while the keyguard was asked (noHistory, the owner left):
-            // no decision, so 承認 can be tapped again from the notification.
-            // A late onDismissSucceeded then approves nothing (safe side).
+            // Abandon this authentication attempt when its Activity goes away.
             e.machine.dismissFailed(System.currentTimeMillis())
         }
         super.onDestroy()
@@ -83,11 +146,23 @@ class McpLockScreenApprovalActivity : Activity() {
     }
 
     private fun deny(e: McpLockScreenPrompt.Entry) {
-        if (e.machine.deny(System.currentTimeMillis())) Log.i(TAG, "${e.tool} denied on the lock screen")
-        finish()
+        if (e.nativeCompletion && (e.activity !== this || !e.visible || e.closed || e.lost || !IngressHaltCoordinator.owns(e.callId))) return
+        val denied = e.machine.deny(System.currentTimeMillis())
+        if (denied) Log.i(TAG, "${e.tool} denied")
+        if (denied || !e.nativeCompletion) finish()
     }
 
     private fun approve(e: McpLockScreenPrompt.Entry) {
+        if (e.nativeCompletion && (e.activity !== this || !e.visible || e.closed || e.lost || !IngressHaltCoordinator.owns(e.callId))) return
+        if (e.unlocked) {
+            synchronized(IngressHaltCoordinator.lock) {
+                val km = getSystemService(KeyguardManager::class.java)
+                if (km?.isKeyguardLocked == false && !e.closed && IngressHaltCoordinator.owns(e.callId)) {
+                    e.machine.approveUnlocked(System.currentTimeMillis())
+                }
+            }
+            return
+        }
         val canAuthenticate = synchronized(IngressHaltCoordinator.lock) {
             IngressHaltCoordinator.owns(e.callId) && e.machine.approveTapped(System.currentTimeMillis())
         }
@@ -99,26 +174,35 @@ class McpLockScreenApprovalActivity : Activity() {
             if (e.launcherSubmissionId == null) McpLockScreenPrompt.auditLine(this, e, "lock_screen_auth_failed")
             return
         }
+        val attempt = ++authAttempt
         km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
             override fun onDismissSucceeded() {
+                if (attempt != authAttempt) return
+                authAttempt++
                 val approved = synchronized(IngressHaltCoordinator.lock) {
-                    IngressHaltCoordinator.owns(e.callId) && e.machine.dismissSucceeded(System.currentTimeMillis())
+                    IngressHaltCoordinator.owns(e.callId) &&
+                        (!e.nativeCompletion || e.activity === this@McpLockScreenApprovalActivity) &&
+                        e.machine.dismissSucceeded(System.currentTimeMillis())
                 }
                 if (approved && IngressHaltCoordinator.owns(e.callId)) {
                     if (e.launcherSubmissionId == null) {
                         Log.i(TAG, "${e.tool} approved on the lock screen")
                     }
-                    openShelly()
+                    if (!e.nativeCompletion) openShelly()
                     if (e.launcherSubmissionId != null) {
                         McpLockScreenPrompt.close(this@McpLockScreenApprovalActivity, e)
                     }
                 }
-                finish()
+                if (!e.nativeCompletion) finish()
             }
 
-            override fun onDismissCancelled() = authFailed(e)
+            override fun onDismissCancelled() {
+                if (attempt != authAttempt) return
+                authAttempt++
+                authFailed(e)
+            }
 
-            override fun onDismissError() = authFailed(e)
+            override fun onDismissError() = onDismissCancelled()
         })
     }
 
@@ -164,7 +248,7 @@ class McpLockScreenApprovalActivity : Activity() {
             column.addView(text(getString(R.string.mcp_lock_origin), 14f, warn))
             column.addView(text(getString(R.string.mcp_lock_principal, e.principal), 14f, dim))
         }
-        column.addView(text(getString(R.string.mcp_lock_auth_note), 13f, dim))
+        if (!e.unlocked) column.addView(text(getString(R.string.mcp_lock_auth_note), 13f, dim))
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END

@@ -342,3 +342,37 @@ describe('foreground for approval (native only; source invariants)', () => {
     expect(manifest).toContain('android.permission.SYSTEM_ALERT_WINDOW');
   });
 });
+
+
+describe('native write approval wiring', () => {
+  const consumer = kt('McpTypedOpConsumer.kt');
+  const stage = consumer.slice(consumer.indexOf('private fun startNativeWrite'), consumer.indexOf('private fun nativeInstallAudit'));
+  const activity = kt('McpLockScreenApprovalActivity.kt');
+
+  it('binds both native destinations to one request and the same service execution gate', () => {
+    expect(stage).toContain('McpApprovalForeground.Destination.Native(McpLockScreenApprovalActivity::class.java, entry.handle, confirmBy)');
+    expect(stage).toContain('McpLockScreenPrompt.nativeWrite(app, request, target, digest, deadline, confirmBy, unlocked)');
+    expect(stage).toContain('nativeGate = ::executionGate');
+    expect(stage).toContain('current.args.toString() != args');
+    expect(stage).not.toMatch(/handOff|rnLive|writeLockApproval/);
+  });
+
+  it('runs the existing delivery validation and atomic replacement in the gated native exec path', () => {
+    const delivery = kt('McpNativeDeliveryScript.kt');
+    const template = delivery.split('private val replacement = """')[1].split('""".trimIndent()')[0];
+    const shell = template.replace(/^ {12}/gm, '').split("${'$'}").join('$').trim();
+    expect(bridgeSrc).toContain(shell);
+    expect(delivery).toContain('ShellyJNI.execSubprocessGated(');
+    expect(delivery).toContain('beforeStart()?.let { throw IngressHaltCoordinator.StartRefused(it) }');
+    expect(stage).toContain('McpNativeDeliveryScript.replace(app, target, digest');
+  });
+
+  it('confirms a drawn and focused request view and refuses presentation blockers', () => {
+    expect(activity).toContain('drawn && resumed && hasWindowFocus()');
+    expect(stage).toContain('McpLockScreenApproval.presentationBlocker(');
+    expect(stage).toContain('"presentation_unavailable", "approval could not be presented", "slot_busy"');
+    expect(stage).toContain('result.put("blocker", blocker)');
+    expect(stage).toContain('request.receivedAtMs + McpInstallOpDecision.PRE_APPROVAL_MS');
+    expect(stage).toContain('IngressHaltCoordinator.acquire(app, id, deadline, path)');
+  });
+});

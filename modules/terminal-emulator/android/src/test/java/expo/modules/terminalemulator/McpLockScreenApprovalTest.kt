@@ -2,6 +2,7 @@ package expo.modules.terminalemulator
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,6 +11,38 @@ class McpLockScreenApprovalTest {
     private val now = 1_800_000_000_000L
     private val key = "ab".repeat(32)
     private val callId = "0f8e2d3c-1111-4222-8333-944455556666"
+
+    @Test
+    fun unlockedApprovalIsFinalAndCannotBeReplayed() {
+        val m = McpLockScreenApproval.Machine(now + McpInstallOpDecision.PRE_APPROVAL_MS)
+        assertTrue(m.approveUnlocked(now))
+        assertFalse(m.approveUnlocked(now))
+        assertFalse(m.deny(now))
+        assertFalse(m.dismissSucceeded(now))
+        assertEquals(McpLockScreenApproval.State.APPROVED, m.state(now))
+    }
+
+    @Test
+    fun approvalDeadlineDoesNotMoveDuringAuthentication() {
+        val deadline = now + 300_000L
+        val m = McpLockScreenApproval.Machine(deadline)
+        assertTrue(m.approveTapped(now))
+        assertTrue(m.dismissFailed(deadline - 2))
+        assertTrue(m.approveTapped(deadline - 1))
+        assertFalse(m.dismissSucceeded(deadline))
+        assertFalse(m.approveUnlocked(deadline))
+        assertEquals(McpLockScreenApproval.State.EXPIRED, m.state(deadline))
+    }
+
+    @Test
+    fun postingDoesNotConfirmPresentationAndAVisiblePromptCanBeLost() {
+        assertEquals(3_000L, McpLockScreenApproval.CONFIRM_MS)
+        assertNull(McpLockScreenApproval.presentationBlocker(false, false, false, false))
+        assertEquals("screen_not_confirmed", McpLockScreenApproval.presentationBlocker(false, false, false, true))
+        assertNull(McpLockScreenApproval.presentationBlocker(true, true, false, true))
+        assertNull(McpLockScreenApproval.presentationBlocker(true, false, true, true))
+        assertEquals("screen_lost", McpLockScreenApproval.presentationBlocker(true, false, false, true))
+    }
 
     @Test
     fun denyNeedsNoAuthentication() {

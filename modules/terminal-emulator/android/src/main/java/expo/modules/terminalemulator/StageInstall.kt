@@ -42,30 +42,46 @@ internal object StageInstall {
     // Receiver and activity lifecycle callbacks use the main thread. Android
     // can block launches from the background, so hold the intent until resume.
     private val confirmations = linkedMapOf<Int, Intent>()
+    internal const val EXTRA_NATIVE_APPROVAL = "expo.modules.terminalemulator.NATIVE_INSTALL_APPROVAL"
+    private val nativeSessions = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
 
-    fun requestConfirmation(context: Context, sessionId: Int, confirmation: Intent) {
+    fun requestConfirmation(context: Context, sessionId: Int, confirmation: Intent, native: Boolean) {
         record(context, sessionId, "user_action_required", PackageInstaller.STATUS_PENDING_USER_ACTION, "")
         confirmations[sessionId] = confirmation
+        if (native) {
+            val activity = McpLockScreenPrompt.installerActivity(sessionId)
+            if (activity != null) {
+                activity.showInstaller(sessionId)
+            } else {
+                clearConfirmation(sessionId)
+                runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
+                record(context, sessionId, "failure", PackageInstaller.STATUS_FAILURE_ABORTED, "")
+            }
+            return
+        }
         val activity = TerminalEmulatorModule.stageInstallActivity()
         if (activity?.window?.decorView?.windowVisibility == View.VISIBLE) {
-            showNextConfirmation(activity)
+            showNextConfirmation(activity, sessionId)
         }
     }
 
-    fun showNextConfirmation(activity: Activity) {
-        if (activity.isFinishing || activity.isDestroyed) return
-        val (id, confirmation) = confirmations.entries.firstOrNull() ?: return
-        confirmations.remove(id)
-        try {
+    fun showNextConfirmation(activity: Activity, sessionId: Int? = null): Boolean {
+        if (activity.isFinishing || activity.isDestroyed) return false
+        val (id, confirmation) = confirmations.entries.firstOrNull { if (sessionId == null) it.key !in nativeSessions else it.key == sessionId } ?: return false
+        return try {
             activity.startActivity(confirmation)
+            confirmations.remove(id)
             record(activity, id, "user_action_required", PackageInstaller.STATUS_PENDING_USER_ACTION, "")
+            true
         } catch (_: RuntimeException) {
             Log.w("StageInstall", "could not launch installer confirmation for session $id")
+            false
         }
     }
 
     fun clearConfirmation(sessionId: Int) {
         confirmations.remove(sessionId)
+        nativeSessions.remove(sessionId)
     }
 
     private fun checkedApk(context: Context, path: String): File {
@@ -185,6 +201,8 @@ internal object StageInstall {
     fun install(
         context: Context, path: String, approvedSha256: String, expectedSha256: String?,
         deadline: Long, approvedGeneration: Double, callId: String? = null,
+        nativeGate: ((Boolean) -> String?)? = null,
+        onSession: (Int) -> Unit = {},
     ): Map<String, Any> {
         val pm = context.packageManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !pm.canRequestPackageInstalls()) {
@@ -211,7 +229,7 @@ internal object StageInstall {
             require(expectedSha256 == null || sha256 == expectedSha256) { "APK SHA-256 mismatch" }
             checkDeadline(deadline)
             val id = synchronized(IngressHaltCoordinator.lock) {
-                if (callId != null) IngressHaltCoordinator.installGate(context, callId, start = false)?.let {
+                (if (nativeGate != null) nativeGate(false) else callId?.let { IngressHaltCoordinator.installGate(context, it, start = false) })?.let {
                     throw StageError(it, "install approval is no longer active")
                 }
                 installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
@@ -253,7 +271,9 @@ internal object StageInstall {
                 // The installer fills in the result extras on this explicit callback.
                 val flags = PendingIntent.FLAG_CANCEL_CURRENT or
                     (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
-                val statusCallback = PendingIntent.getBroadcast(context, id, Intent(context, StageInstallReceiver::class.java), flags)
+                val callbackIntent = Intent(context, StageInstallReceiver::class.java)
+                    .putExtra(EXTRA_NATIVE_APPROVAL, nativeGate != null)
+                val statusCallback = PendingIntent.getBroadcast(context, id, callbackIntent, flags)
                 callback = statusCallback
                 // Serialize the last revocation check and commit with synchronous invalidation.
                 synchronized(IngressHaltCoordinator.lock) {
@@ -262,9 +282,11 @@ internal object StageInstall {
                             throw StageError("revoked", "cancelled: pending MCP requests were revoked")
                         }
                         checkDeadline(deadline)
-                        if (callId != null) IngressHaltCoordinator.installGate(context, callId, start = true)?.let {
+                        (if (nativeGate != null) nativeGate(true) else callId?.let { IngressHaltCoordinator.installGate(context, it, start = true) })?.let {
                             throw StageError(it, "install approval is no longer active")
                         }
+                        if (nativeGate != null) nativeSessions.add(id)
+                        onSession(id)
                         session.commit(statusCallback.intentSender)
                         committed = true
                     }
@@ -284,7 +306,10 @@ internal object StageInstall {
         } finally {
             snapshot?.delete()
             if (!committed) {
-                sessionId?.let { id -> runCatching { installer.abandonSession(id) } }
+                sessionId?.let { id ->
+                    nativeSessions.remove(id)
+                    runCatching { installer.abandonSession(id) }
+                }
                 callback?.cancel()
             }
         }
@@ -840,7 +865,9 @@ class StageInstallReceiver : BroadcastReceiver() {
             if (previous == "success" || previous == "failure") return
             @Suppress("DEPRECATION")
             val confirmation = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-            StageInstall.requestConfirmation(context, sessionId, confirmation)
+            StageInstall.requestConfirmation(
+                context, sessionId, confirmation, intent.getBooleanExtra(StageInstall.EXTRA_NATIVE_APPROVAL, false),
+            )
             return
         }
         StageInstall.clearConfirmation(sessionId)

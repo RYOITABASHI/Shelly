@@ -43,6 +43,7 @@ internal object IngressHaltCoordinator {
             var native = true
             var rn = false
             var closing = false
+            var path: String? = null
             var close: (() -> Unit)? = null
         }
         private var generation = 0L
@@ -92,9 +93,10 @@ internal object IngressHaltCoordinator {
 
     private val slot = PresentationSlot()
 
-    fun acquire(context: Context, id: String, deadline: Long): Boolean = synchronized(lock) {
+    fun acquire(context: Context, id: String, deadline: Long, path: String? = null): Boolean = synchronized(lock) {
         if (halted(context) || System.currentTimeMillis() >= deadline) return false
         val owner = slot.acquire(id, deadline) ?: return false
+        owner.path = path
         expiry.schedule(Runnable {
             val close = synchronized(lock) {
                 if (slot.owner !== owner) return@Runnable
@@ -102,9 +104,12 @@ internal object IngressHaltCoordinator {
                 if (McpRunTickets.isSubmissionId(id)) McpRunTickets.expireSubmissions(context)
                 val record = live[id]
                 if (record != null && record.state != State.STARTED) {
-                    runCatching { settle(context, record, "expired") }
+                    runCatching { settle(context, record, if (owner.path != null) "approval_expired" else "expired") }
                 }
-                slot.expire(owner)
+                if (owner.path != null && owner.close != null) {
+                    owner.closing = true
+                    owner.close
+                } else slot.expire(owner)
             }
             close?.invoke()
         }, (deadline - System.currentTimeMillis()).coerceAtLeast(0L), TimeUnit.MILLISECONDS)
@@ -148,8 +153,17 @@ internal object IngressHaltCoordinator {
         if (closeNow) close()
     }
 
-    fun closing(id: String) = synchronized(lock) {
-        slot.owner?.takeIf { it.id == id }?.closing = true
+    fun closing(id: String, lease: String? = null) = synchronized(lock) {
+        slot.owner?.takeIf { it.id == id && (lease == null || it.lease == lease) }?.closing = true
+    }
+
+    fun closeNativePresentation(id: String, lease: String) {
+        val close = synchronized(lock) {
+            val owner = slot.owner?.takeIf { it.id == id && it.lease == lease } ?: return
+            owner.closing = true
+            owner.close
+        }
+        if (close == null) teardown(id, lease = lease) else close()
     }
 
     private fun teardownRn(lease: String) {
@@ -255,6 +269,17 @@ internal object IngressHaltCoordinator {
         if (start) persist(context, row.copy(state = State.STARTED))
         null
     }
+
+    fun nativeExecutionGate(context: Context, request: McpTypedOpDecision.Request, lease: String, start: Boolean): String? =
+        synchronized(lock) {
+            if (halted(context)) return STOP_ALL
+            val row = live[request.callId] ?: return "revoked"
+            if (!ready || row.state != State.PENDING || row.op != request.tool ||
+                row.principal != request.principal || slot.owner?.lease != lease) return "revoked"
+            if (System.currentTimeMillis() >= row.deadline) return "approval_expired"
+            if (start) persist(context, row.copy(state = State.STARTED))
+            null
+        }
 
     fun refusePresentation(context: Context, id: String) = synchronized(lock) {
         val row = live[id] ?: return@synchronized
@@ -397,12 +422,13 @@ internal object IngressHaltCoordinator {
         if (resultExists(context, row.id)) {
             if (!IngressAuditWriter.appendTypedLifecycle(context, row.id, row.principal, "terminal_preserved")) return false
         } else {
-            if (!IngressAuditWriter.appendTypedLifecycle(context, row.id, row.principal, code)) return false
+            val presentationPath = slot.owner?.takeIf { it.id == row.id }?.path
+            if (!IngressAuditWriter.appendTypedLifecycle(context, row.id, row.principal, code, presentationPath)) return false
             val message = when (code) {
                 STOP_ALL -> "all agents are stopped (STOP-ALL is on)"
                 UNAVAILABLE -> "another approval is being presented"
                 "revoked" -> "pending MCP request was revoked"
-                "expired" -> "approval expired"
+                "expired", "approval_expired" -> "approval expired"
                 "interrupted" -> "request interrupted before its outcome was recorded"
                 else -> "request cancelled before execution"
             }

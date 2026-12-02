@@ -39,8 +39,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Android exempts an app with a VISIBLE overlay window from the
  * background-activity-start restriction (Android 15+: the overlay must be
  * visible when the start happens; that is why the start waits for the first
- * draw). A blocked start can fail silently. Production callers still judge
- * success by RN's heartbeat. A native caller observes its own window.
+ * draw). A blocked start can fail silently. Legacy callers judge
+ * success by RN's heartbeat. Native callers observe the approval window.
  *
  * Never on the lock screen: [blocker] requires PowerManager.isInteractive and
  * an unlocked keyguard (the consumer reads it right before [show]).
@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object McpApprovalForeground {
     private const val TAG = "McpApprovalForeground"
     /** The caller (consumer thread) waits at most this long for the main thread. */
-    private const val SHOW_WAIT_MS = 2_000L
+    internal const val SHOW_WAIT_MS = 2_000L
     /** Start anyway if the overlay was not drawn within this (the start may then be blocked; the wait sees it). */
     private const val DRAW_FALLBACK_MS = 500L
     /** The overlay removes itself this long after the wait's end, whatever happens to its owner. */
