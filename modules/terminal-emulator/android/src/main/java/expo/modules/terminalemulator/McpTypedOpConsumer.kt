@@ -571,6 +571,8 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         val handle = newHandle()
         var refusal: McpTypedOpDecision.Refusal? = null
         var taint = false
+        // Step 7 as the last re-check saw it, for the approve_all audit line.
+        var step7Undecidable = x.step7Undecidable
         // beforeWrite runs under McpRunTickets' lock after the requestId and
         // busy checks: the last re-check of everything the rule match relied
         // on, then the audit line — the launch happens only if it was written.
@@ -590,7 +592,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             if (!IngressHaltCoordinator.begin(app, request.callId, IngressHaltCoordinator.State.TICKETED, ticket = handle)) return
             underApproveAll(approveAllToken) {
                 McpRunLauncher.launch(app, x.agentId, handle, request.principal, x.requestId, grant) {
-                    refusal = recheck(request.principal, x)
+                    refusal = recheck(request.principal, x) { step7Undecidable = true }
                     if (refusal?.code == "tainted") taint = true
                     // The epoch once more, last, under commitLock (stop() waits on it).
                     if (refusal == null && !isCurrent()) refusal = McpTypedOpDecision.REVOKED
@@ -599,7 +601,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
                         refusal = McpTypedOpDecision.EXPIRED
                     }
                     if (refusal == null &&
-                        !IngressAuditWriter.appendNativeMcpLine(app, "mcp_typed_op_executing", x.agentId, request.principal, if (x.approveAll) "approve_all" else null, x.ruleId, x.target)
+                        !IngressAuditWriter.appendNativeMcpLine(app, "mcp_typed_op_executing", x.agentId, request.principal, if (x.approveAll) "approve_all" else null, x.ruleId, x.target, step7 = if (x.approveAll && step7Undecidable) "undecidable" else null)
                     ) {
                         refusal = McpTypedOpDecision.AUDIT_FAILED
                     }
@@ -615,7 +617,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             McpRunLauncher.Result.Started -> {
                 writeResult(request.callId, McpTypedOpDecision.startedResult(handle, x.agentId, x.requestId))
                 delete(claimed)
-                if (x.approveAll) Log.i(TAG, "run_agent ${x.agentId} auto-approved once (approveAllWithoutAsking); started headless")
+                if (x.approveAll) Log.i(TAG, "run_agent ${x.agentId} auto-approved once (approveAllWithoutAsking${if (step7Undecidable) ", step 7 undecidable" else ""}); started headless")
                 else Log.i(TAG, "always-allow rule ${x.ruleId} matched; run_agent started headless")
             }
             is McpRunLauncher.Result.Existing -> {
@@ -637,8 +639,16 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
     private fun underApproveAll(token: Long?, launch: () -> McpRunLauncher.Result): McpRunLauncher.Result? =
         if (token == null) launch() else ApprovalSwitches.withApproveAllToken(app, token, launch)
 
-    /** Null when the request may still run exactly as matched. */
-    private fun recheck(principal: String, x: McpTypedOpDecision.Outcome.Execute): McpTypedOpDecision.Refusal? {
+    /**
+     * Null when the request may still run exactly as matched. A switch launch
+     * tolerates step 7 UNDECIDABLE (reported through [onUndecidable]);
+     * POLICY_DENIED refuses every launch.
+     */
+    private fun recheck(
+        principal: String,
+        x: McpTypedOpDecision.Outcome.Execute,
+        onUndecidable: () -> Unit = {},
+    ): McpTypedOpDecision.Refusal? {
         if (!isCurrent()) return McpTypedOpDecision.REVOKED
         if (!steps.typedOpsOn()) return McpTypedOpDecision.DISABLED
         val agent = steps.resolveAgent(x.agentId) ?: return McpTypedOpDecision.UNKNOWN_AGENT
@@ -649,7 +659,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         val approved = x.ruleId != null && steps.actionRule(principal, x.target, x.bind) == x.ruleId
         if (!approved) when (steps.step7(agent)) {
             McpTypedOpPolicy.Decision.POLICY_DENIED -> return McpTypedOpDecision.POLICY_DENIED
-            McpTypedOpPolicy.Decision.UNDECIDABLE -> return McpTypedOpDecision.TARGET_CHANGED
+            McpTypedOpPolicy.Decision.UNDECIDABLE -> if (x.approveAll) onUndecidable() else return McpTypedOpDecision.TARGET_CHANGED
             McpTypedOpPolicy.Decision.CLEARABLE -> Unit
         }
         val bind = try { McpAgentBinding.bindingHash(agent) } catch (e: Exception) { null }
