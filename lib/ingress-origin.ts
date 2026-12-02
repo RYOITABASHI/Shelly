@@ -110,7 +110,7 @@ export const INGRESS_STAGE_ORDER = [
 export type IngressStage = (typeof INGRESS_STAGE_ORDER)[number];
 
 export const INGRESS_OP_STAGES: Readonly<Record<string, readonly IngressStage[]>> = {
-  run_agent: ['SETTING', 'ARGS', 'EPOCH', 'TARGET', 'STOP_ALL', 'TAINT', 'ACTION_CONSENT', 'STEP7', 'IDEMPOTENT', 'ALWAYS_ALLOW'],
+  run_agent: ['SETTING', 'ARGS', 'EPOCH', 'TARGET', 'STOP_ALL', 'TAINT', 'ACTION_CONSENT', 'STEP7', 'IDEMPOTENT', 'ALWAYS_ALLOW', 'APPROVE_ALL'],
   submit_instruction: ['SETTING', 'ARGS', 'STOP_ALL', 'TAINT', 'IDEMPOTENT', 'ALWAYS_ALLOW', 'APPROVE_ALL'],
   // Stream feed (C7): content always tainted, so no TAINT stage to pass and
   // no APPROVE_ALL; only a per-op always-allow rule or a tap stores it.

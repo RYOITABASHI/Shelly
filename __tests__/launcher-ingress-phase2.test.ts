@@ -310,7 +310,7 @@ describe('the D2 reader (§4)', () => {
   it('the consumer answers reader ops itself (never a handoff), before run_agent\'s decision', () => {
     const proc = consumer.slice(consumer.indexOf('private fun process(name: String'), consumer.indexOf('private fun refuse('));
     expect(proc.indexOf('request.tool in LauncherSubmissionCore.READER_OPS')).toBeGreaterThan(-1);
-    expect(proc.indexOf('request.tool in LauncherSubmissionCore.READER_OPS')).toBeLessThan(proc.indexOf('McpTypedOpDecision.decide(request, steps, now)'));
+    expect(proc.indexOf('request.tool in LauncherSubmissionCore.READER_OPS')).toBeLessThan(proc.indexOf('McpTypedOpDecision.decide(request, decisionSteps, now)'));
     const reader = consumer.slice(consumer.indexOf('private fun processSubmissionReader('), consumer.indexOf('private val readerSteps'));
     expect(reader).not.toMatch(/handOff|matchRule|McpAlwaysAllowStore/);
     expect(reader).toContain('readerSteps.halted() -> LauncherSubmissionCore.HALTED');
