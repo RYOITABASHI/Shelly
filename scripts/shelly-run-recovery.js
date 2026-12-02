@@ -74,7 +74,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const RECOVERY_SCRIPT_VERSION = 4;
+const RECOVERY_SCRIPT_VERSION = 5;
 
 const AUDIT_FILE_NAME = 'plan-executor-audit.jsonl';
 const LAUNCH_FILE_NAME = 'run-launches.jsonl';
@@ -401,8 +401,17 @@ function pairRuns(events) {
       else if ((e.event === 'plan_refire' || e.event === 'plan_refire_failed') && !run.refireResult) run.refireResult = e;
       else if (e.event === 'plan_refire_dispatched' && !run.refireDispatched) run.refireDispatched = e;
       else if (e.event === 'plan_refire_late_start' && !run.refireLate) run.refireLate = e;
-      else if (e.event === 'plan_refire_requested' && !run.refireRequested) run.refireRequested = e;
-      else if (e.event === 'plan_refire_request_expired' && !run.refireRequestClosed) run.refireRequestClosed = e;
+      else if (e.event === 'plan_refire_requested' && (!run.refireRequested ||
+          (run.refireRequestClosed && !run.refirePending))) {
+        run.refireRequested = { ...e };
+        run.refireRequestClosed = null;
+      } else if (run.refireRequested && e.requestId === run.refireRequested.requestId && !run.refireRequestClosed) {
+        if (e.event === 'plan_refire_request_blocked' && Array.isArray(e.reasons)) {
+          run.refireRequested.blockedReasons = e.reasons;
+        } else if (e.event === 'plan_refire_request_expired') {
+          run.refireRequestClosed = e;
+        }
+      }
       continue;
     }
     for (let i = runs.length - 1; i >= 0; i -= 1) {
@@ -1673,6 +1682,18 @@ function isExecutorCmdline(argv, agentId) {
   return i !== -1 && argv[i + 1] === agentId;
 }
 
+function executorOwnsRunLock(paths, agentId, deps) {
+  let pid;
+  try {
+    pid = Number(fs.readFileSync(paths.lockFile, 'utf8').trim());
+  } catch (_) {
+    return false;
+  }
+  if (!Number.isSafeInteger(pid) || pid <= 0 || !deps.pidAlive(pid)) return false;
+  const argv = deps.cmdline(pid);
+  return argv === null || isExecutorCmdline(argv, agentId);
+}
+
 /**
  * True when an executor process of this agent is alive: the pid in its run
  * lock is alive (and, when /proc can tell, runs the executor), or any process
@@ -1680,16 +1701,7 @@ function isExecutorCmdline(argv, agentId) {
  * that may still be running).
  */
 function executorAlive(paths, agentId, deps) {
-  let pid = 0;
-  try {
-    pid = Number(fs.readFileSync(paths.lockFile, 'utf8').trim());
-  } catch (_) {
-    pid = 0;
-  }
-  if (Number.isSafeInteger(pid) && pid > 0 && deps.pidAlive(pid)) {
-    const argv = deps.cmdline(pid);
-    if (argv === null || isExecutorCmdline(argv, agentId)) return true;
-  }
+  if (executorOwnsRunLock(paths, agentId, deps)) return true;
   for (const p of deps.listPids()) {
     if (p === process.pid) continue;
     if (isExecutorCmdline(deps.cmdline(p), agentId)) return true;
@@ -2227,7 +2239,7 @@ function opHangCancel(opts) {
 
 /** Held reasons (the executor's ARTICLE_HELD_REASONS) a re-run can recover from. */
 const REFIRE_REQUEST_HELD_REASONS = new Set(['web-search-refused', 'web-search-stopped', 'no-web-sources', 'fingerprint-invalid', 'text-lint', 'approval-timeout']);
-/** Accepted requests per pipeline (one agent) per local day. */
+/** Open or consumed requests per pipeline (one agent) per local day. */
 const REFIRE_REQUEST_DAILY_MAX = 2;
 const PRINCIPAL_RE = /^[0-9a-f]{32}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
@@ -2290,7 +2302,7 @@ function recoveryRunIdFor(paths, agentId, run, launchMatch) {
  *   delivered         today's newest run has delivery evidence without a verified quality hold
  *   not_recoverable   it ended any other way (success, a skip that is not held)
  *   duplicate         it already has a re-run requested or decided (S5 or MCP)
- *   daily_limit       REFIRE_REQUEST_DAILY_MAX requests were accepted today
+ *   daily_limit       REFIRE_REQUEST_DAILY_MAX requests are open or were consumed today
  */
 function refireRequestDecision(runs, nowMs, qualityHeldFor = () => false) {
   const today = localDate(nowMs);
@@ -2300,7 +2312,7 @@ function refireRequestDecision(runs, nowMs, qualityHeldFor = () => false) {
   if (isOpenRun(run)) return { code: 'run_active', run };
   const saved = run.events.some((e) => e.event === 'draft_saved' || e.event === 'draft_exists');
   if (saved && !qualityHeldFor(run)) return { code: 'delivered', run };
-  if (run.refireRequested || run.refirePending) return { code: 'duplicate', run };
+  if (run.refirePending || (run.refireRequested && !run.refireRequestClosed)) return { code: 'duplicate', run };
   const held = run.events.filter((e) => e.event === 'article_held').slice(-1)[0];
   let reason = null;
   if (saved) reason = 'held:post-save-quality';
@@ -2308,7 +2320,8 @@ function refireRequestDecision(runs, nowMs, qualityHeldFor = () => false) {
   else if (run.recoveryClose) reason = run.recoveryClose.event === 'plan_hung' ? REASON_HUNG : REASON_ORPHANED;
   else if (run.finish && run.finish.status === 'error') reason = 'failed';
   if (!reason) return { code: 'not_recoverable', run };
-  const accepted = runs.filter((r) => r.refireRequested && r.refireRequested.date === today).length;
+  const accepted = runs.filter((r) => r.refireRequested && r.refireRequested.date === today &&
+    (!r.refireRequestClosed || r.refirePending?.requestId === r.refireRequested.requestId)).length;
   if (accepted >= REFIRE_REQUEST_DAILY_MAX) return { code: 'daily_limit', run };
   return { code: 'ok', reason, run };
 }
@@ -2393,7 +2406,9 @@ function consumeRefireRequests(opts, agentId, ctx) {
   if (!waiting.length) return out;
   const halted = fs.existsSync(paths.haltSentinel);
   const today = localDate(opts.nowMs);
-  const alive = !halted && executorAlive(paths, agentId, opts.procDeps);
+  // A process can outlive its run. The audit and the held run lock together
+  // identify an active execution for this agent.
+  const active = !halted && runs.some(isOpenRun) && executorOwnsRunLock(paths, agentId, opts.procDeps);
   const optIns = parseOptIns(opts.optIns);
   const shared = ctx || {};
   // Require the recorded binding in both the native snapshot and the executor
@@ -2413,28 +2428,50 @@ function consumeRefireRequests(opts, agentId, ctx) {
     const rq = run.refireRequested;
     const newer = runs.some((r) => r.startMs > run.startMs);
     let why = halted ? 'halted' : rq.date !== today ? 'day-ended' : newer ? 'superseded' : '';
-    let blocked = alive;
-    if (!why && !blocked) {
+    const reasons = [];
+    let launch;
+    if (!why) {
       const state = consent(rq);
       if (state === 'lapsed') why = 'opt-in-lapsed';
-      blocked = state !== 'on';
-    }
-    let launch;
-    if (!why && !blocked) {
-      if (!launchMatch) launchMatch = matchLaunches(runs, readLaunches(paths, agentId));
-      launch = launchForRun(launchMatch, run);
-      // The hold and its destination must still be verifiable at dispatch.
-      if (rq.reason === 'held:post-save-quality') {
-        const { plan } = readPlan(paths);
-        const inputsAsOfMs = launch ? launch.startedAt : run.startMs - LAUNCH_MATCH_MS;
-        blocked = pipelineIdFor(opts.home, plan) !== rq.pipelineId ||
-          !deliveryFor(paths, plan, run, opts.nowMs, opts.executorModule, inputsAsOfMs, rq.pipelineId).qualityHeld;
+      if (active) reasons.push('executor_alive');
+      if (state === 'unknown') reasons.push('consent_unknown');
+      if (state === 'on') {
+        if (!launchMatch) launchMatch = matchLaunches(runs, readLaunches(paths, agentId));
+        launch = launchForRun(launchMatch, run);
+        // The hold and its destination must still be verifiable at dispatch.
+        if (rq.reason === 'held:post-save-quality') {
+          const { plan } = readPlan(paths);
+          const inputsAsOfMs = launch ? launch.startedAt : run.startMs - LAUNCH_MATCH_MS;
+          const delivery = pipelineIdFor(opts.home, plan) === rq.pipelineId
+            ? deliveryFor(paths, plan, run, opts.nowMs, opts.executorModule, inputsAsOfMs, rq.pipelineId)
+            : null;
+          if (!delivery?.qualityHeld) {
+            // Unverified delivery can still reflect the historical save that
+            // preceded the hold. Only a definite delivery check settles it.
+            if (delivery?.verified && delivery.delivery.delivered) why = 'held_recheck_failed';
+            else reasons.push('held_recheck_failed');
+          }
+        }
       }
     }
-    // Two hours exceeds the executor's ~65-minute hard cap, so ordinary
-    // live runs have time to finish before a still-blocked request times out.
-    if (!why && blocked && opts.nowMs - tsMs(rq) > REFIRE_REQUEST_PENDING_MAX_MS) {
-      why = 'pending-timeout';
+    const blocked = reasons.length > 0;
+    if (!why && blocked) {
+      if (reasons.join(',') !== rq.blockedReasons?.join(',')) {
+        try {
+          appendLine(paths.auditFile, {
+            ts: new Date(opts.nowMs).toISOString(),
+            kind: 'plan.recovery',
+            event: 'plan_refire_request_blocked',
+            agentId,
+            requestId: rq.requestId,
+            runId: rq.runId,
+            runStartTs: run.startTs,
+            reasons,
+          });
+        } catch (_) {}
+      }
+      // Two hours exceeds the executor's ~65-minute hard cap.
+      if (opts.nowMs - tsMs(rq) > REFIRE_REQUEST_PENDING_MAX_MS) why = 'pending-timeout';
     }
     if (why) {
       try {
@@ -2447,6 +2484,7 @@ function consumeRefireRequests(opts, agentId, ctx) {
           runId: rq.runId,
           runStartTs: run.startTs,
           why,
+          ...(why === 'pending-timeout' ? { blockedReasons: reasons } : {}),
         });
         run.refireRequestClosed = true;
       } catch (_) {

@@ -160,6 +160,20 @@ describe('pairRuns', () => {
     expect(runs[1].finish).not.toBeNull();
   });
 
+  it('folds the latest refire request and only its own blocked and expiry records', () => {
+    const event = (name: string, requestId: string, extra: Json = {}) => ({
+      kind: 'plan.recovery', event: name, runStartTs: iso(1000), requestId, ...extra,
+    });
+    const first = event('plan_refire_requested', 'first');
+    const second = event('plan_refire_requested', 'second');
+    const expired = event('plan_refire_request_expired', 'first');
+    const blocked = event('plan_refire_request_blocked', 'first', { reasons: ['executor_alive'] });
+    const [run] = recovery.pairRuns([s(1000), f(2000), first, blocked, expired, second, blocked, expired]);
+    expect(run.refireRequested.requestId).toBe('second');
+    expect(run.refireRequested.blockedReasons).toBeUndefined();
+    expect(run.refireRequestClosed).toBeFalsy();
+  });
+
   it('a recovery close names its run; a late plan_finish still pairs with it', () => {
     const runs = recovery.pairRuns([
       s(1000),
