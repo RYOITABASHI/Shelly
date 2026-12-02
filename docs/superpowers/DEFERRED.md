@@ -16,6 +16,8 @@
 
 ## History
 
+- 2026-12-02: Codex recorded the remaining MCP ingress front-independence work and device verification under P1.
+
 - 2026-12-01: Codex (`feat/tailcat-transfer`) added the optional Tailcat pack, settings transfer screen, and single-file transfer helper. Android/APK verification remains open; see P1 “Tailcat temporary file transfer”.
 - 2026-12-01: PC CC rebased it onto main, ran the official Android Tailcat on the Fold (adb shell, real DERP relay) and fixed seven defects found there (linker64 argv, hard-link EACCES, stdin-close data loss, stalled-peer hang, stderr re-announce, picker cache name, missing `SHELLY_LIB_DIR` in `execCommand`); sessions now continue in the background (owner decision). Details in `docs/tailcat-transfer.md`.
 
@@ -4395,6 +4397,13 @@ coreutils: /sdcard/Download/patch-codex.sh: Permission denied
 ---
 
 ## P1 — v0.1.1 で対応推奨
+
+### MCP ingress front-independence
+
+- **Units 1–2 remain open.** Native approval and completion are wired for `stage_install` and `update_delivery_script`. `update_pipeline_config` still uses RN for config validation, sealed Web Search re-consent, agent rebuilds and opt-in rebinding. Keep those flows available until native completion preserves those checks and outcomes.
+- **Verification.** Run the Kotlin compile and JVM tests in CI, then verify unlocked and full-screen presentations, installer confirmation, prompt loss and synchronous STOP-ALL on device with RN absent.
+- **Unit 3** covers the raw `run_command` and `write_file` presentation switch, as scoped by the owner.
+
 
 ### Tailcat temporary file transfer (2026-12-01)
 

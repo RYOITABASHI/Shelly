@@ -17,4 +17,6 @@
   <string name="mcp_lock_auth_note">Approve asks you to unlock the phone first. Nothing is changed until then.</string>
   <string name="mcp_lock_deny">Deny</string>
   <string name="mcp_lock_approve">Approve</string>
+    <string name="mcp_native_install_detail">%1$s\n%2$s\nSHA-256: %3$s</string>
+    <string name="mcp_native_delivery_detail">%1$s\n%2$s → .env.article-delivery.js\nSize: %3$d bytes\nSHA-256: %4$s</string>
 </resources>

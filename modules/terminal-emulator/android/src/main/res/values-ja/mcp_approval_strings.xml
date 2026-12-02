@@ -14,4 +14,6 @@
   <string name="mcp_lock_auth_note">承認するとロック解除を求めます。解除するまで何も変更されません。</string>
   <string name="mcp_lock_deny">拒否</string>
   <string name="mcp_lock_approve">承認</string>
+    <string name="mcp_native_install_detail">%1$s\n%2$s\nSHA-256: %3$s</string>
+    <string name="mcp_native_delivery_detail">%1$s\n%2$s → .env.article-delivery.js\nサイズ: %3$d バイト\nSHA-256: %4$s</string>
 </resources>

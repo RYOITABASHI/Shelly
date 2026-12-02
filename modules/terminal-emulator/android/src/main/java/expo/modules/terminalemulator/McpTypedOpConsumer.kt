@@ -1000,11 +1000,19 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
     /**
      * RN's ladder up to its tap (see McpInstallOpDecision): a refusal, the
      * pre-approval timeout or `not_attended` is answered here with RN's result
-     * JSON and audit line; the tap case is handed to RN only while it is live,
-     * and RN runs its whole ladder (content checks, dialog, write) again.
-     * Nothing here writes the script or the config.
+     * JSON and audit line. APK staging and script replacement use native
+     * approval and execution. Pipeline config retains the RN handoff.
      */
     private fun processInstallOp(request: McpTypedOpDecision.Request, name: String, claimed: File, now: Long) {
+        if (request.tool == McpInstallOpDecision.OP_STAGE_INSTALL || request.tool == McpInstallOpDecision.OP_DELIVERY_SCRIPT) {
+            try {
+                startNativeWrite(request, name, claimed)
+            } catch (e: Exception) {
+                Log.w(TAG, "native write presentation failed type=${e.javaClass.simpleName}")
+                IngressHaltCoordinator.recoverClaim(app, claimed.name)
+            }
+            return
+        }
         val outcome = try {
             McpInstallOpDecision.decide(request, installSteps, now)
         } catch (e: Exception) {
@@ -1019,6 +1027,256 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             // Not returned by decide().
             McpInstallOpDecision.Outcome.Wait -> IngressHaltCoordinator.recoverClaim(app, claimed.name)
             null -> IngressHaltCoordinator.recoverClaim(app, claimed.name)
+        }
+    }
+
+    private fun startNativeWrite(request: McpTypedOpDecision.Request, name: String, claimed: File) {
+        val deadline = request.receivedAtMs + McpInstallOpDecision.PRE_APPROVAL_MS
+        val id = request.callId
+        val foregroundBlocker = installSteps.foregroundBlocker()
+        val unlocked = foregroundBlocker != McpInstallOpDecision.FG_LOCKED
+        val path = if (unlocked) "native_unlocked" else "native_lock_screen"
+        fun answer(code: String, message: String, blocker: String? = null) = synchronized(IngressHaltCoordinator.lock) {
+            if (!IngressHaltCoordinator.hasClaim(claimed.name)) return@synchronized
+            val event = when (code) {
+                "presentation_unavailable" -> "foreground_failed"
+                "approval_expired" -> "timeout"
+                "user_denied" -> "denied"
+                else -> code
+            }
+            nativeInstallAudit(request, path, event, code, blocker)
+            // The MCP text adapter forwards the error message and code.
+            val clientMessage = if (blocker == null) message else "$message ($blocker)"
+            val result = JSONObject(McpInstallOpDecision.errorResult(McpInstallOpDecision.Refusal(code, clientMessage)))
+            if (blocker != null) result.put("blocker", blocker)
+            svcAnswer(request, claimed, result.toString())
+        }
+
+        if (!isCurrent()) return answer("revoked", McpInstallOpDecision.REVOKED_ERROR)
+        if (!installSteps.execOn()) return answer("disabled", McpInstallOpDecision.EXEC_DISABLED_ERROR)
+        McpInstallOpDecision.validate(request.tool, request.args)?.let { return installAnswer(
+            request, claimed, McpInstallOpDecision.Outcome.Answer(it.code, McpInstallOpDecision.refusalResult(request.tool, it)),
+        ) }
+        if (System.currentTimeMillis() >= deadline) return answer("approval_expired", "approval expired")
+        if (!IngressHaltCoordinator.acquire(app, id, deadline, path)) {
+            return if (System.currentTimeMillis() >= deadline) answer("approval_expired", "approval expired")
+                else answer("presentation_unavailable", "approval could not be presented", "slot_busy")
+        }
+        val lease = IngressHaltCoordinator.leaseFor(id) ?: return
+        IngressHaltCoordinator.onClose(id) { IngressHaltCoordinator.teardown(id, lease = lease) }
+        val blocker = if (unlocked) foregroundBlocker else installSteps.lockScreenBlocker()
+        if (blocker != null) {
+            answer("presentation_unavailable", "approval could not be presented", blocker)
+            IngressHaltCoordinator.teardown(id, lease = lease)
+            return
+        }
+        val h = synchronized(this) { handler }
+        if (h == null) {
+            IngressHaltCoordinator.teardown(id, lease = lease)
+            return answer("revoked", McpInstallOpDecision.REVOKED_ERROR)
+        }
+
+        Thread({
+            try {
+                presentNativeWrite(request, name, claimed, deadline, path, unlocked, lease, h, ::answer)
+            } catch (e: Exception) {
+                try {
+                    answer("presentation_unavailable", "approval could not be presented", "start_failed")
+                } finally {
+                    IngressHaltCoordinator.closeNativePresentation(id, lease)
+                }
+            }
+        }, "ShellyMcpWritePresentation").start()
+    }
+
+    private fun presentNativeWrite(
+        request: McpTypedOpDecision.Request,
+        name: String,
+        claimed: File,
+        deadline: Long,
+        path: String,
+        unlocked: Boolean,
+        lease: String,
+        h: Handler,
+        reply: (String, String, String?) -> Unit,
+    ) {
+        val id = request.callId
+        fun answer(code: String, message: String, blocker: String? = null) = reply(code, message, blocker)
+        val args = request.args.toString()
+        val expected = request.args.opt("expectedSha256") as? String
+        val generation = StageInstall.currentGeneration()
+        if (!isCurrent() || !IngressHaltCoordinator.owns(id)) return
+        val prepareBy = minOf(deadline, System.currentTimeMillis() + McpInstallOpDecision.FOREGROUND_WAIT_MS)
+        val isApk = request.tool == McpInstallOpDecision.OP_STAGE_INSTALL
+        val resolved = if (isApk) StageInstall.resolvePath(app, request.args.getString("path"), prepareBy)
+            else mapOf("path" to request.args.getString("stagedPath"), "sha256" to requireNotNull(expected))
+        val target = resolved["path"]
+        val digest = resolved["sha256"]
+        if (target == null || digest == null || (expected != null && expected != digest)) {
+            when {
+                System.currentTimeMillis() >= deadline -> answer("approval_expired", "approval expired")
+                resolved["code"] == "timeout" -> answer("presentation_unavailable", "approval could not be presented", "preparation_timeout")
+                else -> answer("invalid_path", "APK could not be resolved or its digest did not match")
+            }
+            IngressHaltCoordinator.teardown(id, lease = lease)
+            return
+        }
+        fun closeEntry(entry: McpLockScreenPrompt.Entry) {
+            IngressHaltCoordinator.closing(id, lease)
+            McpLockScreenPrompt.close(app, entry) { IngressHaltCoordinator.teardown(id, lease = lease) }
+        }
+        val confirmBy = android.os.SystemClock.elapsedRealtime() + McpLockScreenApproval.CONFIRM_MS
+        val entry = synchronized(IngressHaltCoordinator.lock) {
+            if (!isCurrent() || IngressHaltCoordinator.halted(app) || !IngressHaltCoordinator.owns(id)) null
+            else McpLockScreenPrompt.nativeWrite(app, request, target, digest, deadline, confirmBy, unlocked)?.also {
+                IngressHaltCoordinator.onClose(id) { closeEntry(it) }
+                it.onInstallerShown = { closeEntry(it) }
+            }
+        }
+        if (entry == null) {
+            answer("presentation_unavailable", "approval could not be presented", "start_failed")
+            IngressHaltCoordinator.teardown(id, lease = lease)
+            return
+        }
+
+        fun close() = closeEntry(entry)
+        nativeInstallAudit(request, path, "approval_requested")
+        if (unlocked) {
+            val overlay = McpApprovalForeground.show(
+                app, System.currentTimeMillis() + McpLockScreenApproval.CONFIRM_MS,
+                McpApprovalForeground.Destination.Native(McpLockScreenApprovalActivity::class.java, entry.handle, confirmBy),
+                canPresent = { !entry.closed && IngressHaltCoordinator.owns(id) },
+            )
+            McpApprovalForeground.hide(overlay)
+            if (overlay == null) {
+                answer("presentation_unavailable", "approval could not be presented", "start_failed")
+                close()
+                return
+            }
+        }
+
+        fun executionGate(start: Boolean): String? {
+            if (IngressHaltCoordinator.halted(app)) return IngressHaltCoordinator.STOP_ALL
+            if (!isCurrent()) return "revoked"
+            if (System.currentTimeMillis() >= deadline) return "approval_expired"
+            if (!installSteps.execOn()) return "disabled"
+            if (entry.closed || entry.machine.state(System.currentTimeMillis()) != McpLockScreenApproval.State.APPROVED) {
+                return "approval_mismatch"
+            }
+            val bytes = readRegular(claimed, MAX_REQUEST_BYTES) ?: return "revoked"
+            val binding = McpTypedOpDecision.parseRequest(String(bytes, Charsets.UTF_8), name, bridgeKey, request.receivedAtMs) { false }
+            val current = (binding as? McpTypedOpDecision.Parsed.Ok)?.request ?: return "approval_mismatch"
+            if (request.args.toString() != args || current.args.toString() != args ||
+                current.copy(args = request.args) != request) return "approval_mismatch"
+            return IngressHaltCoordinator.nativeExecutionGate(app, request, lease, start)
+        }
+
+        fun execute() {
+            val resultDeadline = minOf(
+                System.currentTimeMillis() + 150_000L, request.receivedAtMs + 450_000L,
+            )
+            Thread({
+                try {
+                    if (!isApk) {
+                        val result = McpNativeDeliveryScript.replace(app, target, digest, request.args.getLong("expectedBytes")) {
+                            executionGate(true)
+                        }
+                        val code = result.optString("code")
+                        if (code.isNotEmpty()) {
+                            answer(code, result.getString("error"))
+                        } else {
+                            nativeInstallAudit(request, path, result.getString("status"))
+                            svcAnswer(request, claimed, JSONObject().put("ok", true).put("data", result).toString())
+                        }
+                        return@Thread
+                    }
+                    val install = StageInstall.install(
+                        app, target, digest, expected, resultDeadline, generation,
+                        nativeGate = ::executionGate, onSession = { entry.installerSessionId = it },
+                    )
+                    val sessionId = install["sessionId"] as? Int
+                    if (sessionId == null) {
+                        val code = install["code"] as? String ?: "staging_failed"
+                        answer(code, "could not stage the APK")
+                    } else {
+                        while (isCurrent()) {
+                            val result = StageInstall.result(app, sessionId)
+                            val status = result["status"]
+                            val elapsed = System.currentTimeMillis() >= resultDeadline
+                            if (status == "success" || status == "failure" || elapsed) {
+                                val outcome = if (!elapsed || status == "success" || status == "failure") result
+                                    else mapOf("status" to if (status == "user_action_required") status else "timeout")
+                                val data = JSONObject(outcome - "at" - "message").put("sessionId", sessionId)
+                                if (status == "failure") data.put("message", "APK installation failed")
+                                nativeInstallAudit(request, path, data.getString("status"))
+                                svcAnswer(request, claimed, JSONObject().put("ok", true).put("data", data).toString())
+                                break
+                            }
+                            Thread.sleep(McpLockScreenApproval.POLL_MS)
+                        }
+                    }
+                } catch (e: Exception) {
+                    answer("native_error", if (isApk) "could not stage the APK or read its install result"
+                        else "could not update the delivery script")
+                } finally {
+                    close()
+                }
+            }, "ShellyMcpWriteExecution").start()
+        }
+
+        val poll = object : Runnable {
+            private var reported = false
+
+            override fun run() {
+                if (entry.closed || !IngressHaltCoordinator.owns(id)) return
+                val state = entry.machine.state(System.currentTimeMillis())
+                if (entry.confirmed && !reported) {
+                    reported = true
+                    nativeInstallAudit(request, path, if (unlocked) "foregrounded" else "lock_screen_shown")
+                }
+                when (state) {
+                    McpLockScreenApproval.State.APPROVED -> {
+                        nativeInstallAudit(request, path, if (unlocked) "approved" else "lock_screen_approved")
+                        execute()
+                        return
+                    }
+                    McpLockScreenApproval.State.DENIED -> {
+                        if (!unlocked) nativeInstallAudit(request, path, "lock_screen_denied")
+                        answer("user_denied", "denied by user")
+                        close()
+                        return
+                    }
+                    McpLockScreenApproval.State.EXPIRED -> {
+                        answer("approval_expired", "approval expired")
+                        close()
+                        return
+                    }
+                    else -> Unit
+                }
+                val failure = McpLockScreenApproval.presentationBlocker(
+                    entry.confirmed, entry.visible && !entry.lost,
+                    !entry.lost && state == McpLockScreenApproval.State.AUTHENTICATING,
+                    android.os.SystemClock.elapsedRealtime() >= confirmBy,
+                )
+                if (failure != null) {
+                    answer("presentation_unavailable", "approval could not be presented", failure)
+                    close()
+                } else {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    val delay = if (reported) McpInstallOpDecision.FOREGROUND_POLL_MS
+                        else minOf(McpInstallOpDecision.FOREGROUND_POLL_MS, (confirmBy - now).coerceAtLeast(0))
+                    h.postDelayed(this, delay)
+                }
+            }
+        }
+        h.post(poll)
+    }
+
+    private fun nativeInstallAudit(
+        request: McpTypedOpDecision.Request, path: String, event: String, reason: String? = null, blocker: String? = null,
+    ) {
+        if (!IngressAuditWriter.appendNativeWriteApproval(app, request, event, path, reason, blocker)) {
+            Log.w(TAG, "native approval audit write failed")
         }
     }
 

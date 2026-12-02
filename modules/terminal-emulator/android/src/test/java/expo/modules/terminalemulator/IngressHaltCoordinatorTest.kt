@@ -40,7 +40,8 @@ class IngressHaltCoordinatorTest {
         val finalizing = CountDownLatch(1)
         val startWaiting = CountDownLatch(1)
         val authentication = McpLockScreenApproval.Machine(300_000L)
-        val pending = mutableMapOf("auth" to "", "pre-start" to "")
+        val unlocked = McpLockScreenApproval.Machine(300_000L)
+        val pending = mutableMapOf("auth" to "", "unlocked" to "", "pre-start" to "")
         assertTrue(authentication.approveTapped(1))
         try {
             val halt = workers.submit<List<String>> {
@@ -50,6 +51,7 @@ class IngressHaltCoordinatorTest {
                             finalizing.countDown()
                             check(startWaiting.await(5, TimeUnit.SECONDS))
                             authentication.invalidate()
+                            unlocked.invalidate()
                             pending.replaceAll { _, _ -> IngressHaltCoordinator.STOP_ALL }
                             true
                         }
@@ -66,6 +68,7 @@ class IngressHaltCoordinatorTest {
             assertTrue(halt.get(5, TimeUnit.SECONDS).isEmpty())
             assertFalse(started.get(5, TimeUnit.SECONDS))
             assertFalse(authentication.dismissSucceeded(2))
+            assertFalse(unlocked.approveUnlocked(2))
             assertTrue(pending.values.all { it == IngressHaltCoordinator.STOP_ALL })
         } finally {
             workers.shutdownNow()

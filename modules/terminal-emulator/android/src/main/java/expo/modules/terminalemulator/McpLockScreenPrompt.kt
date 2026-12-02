@@ -39,6 +39,19 @@ internal object McpLockScreenPrompt {
         val notificationId: Int,
         val launcherSubmissionId: String? = null,
     ) {
+        var nativeCompletion = false
+            internal set
+        var confirmBy = Long.MAX_VALUE
+            internal set
+        var unlocked = false
+            internal set
+        @Volatile var visible = false
+        @Volatile var lost = false
+        @Volatile var confirmed = false
+        @Volatile var activity: McpLockScreenApprovalActivity? = null
+        @Volatile var onInstallerShown: (() -> Unit)? = null
+        @Volatile var installerSessionId: Int? = null
+
         @Volatile var closed = false
             internal set
         internal var teardown: (() -> Unit)? = null
@@ -75,6 +88,21 @@ internal object McpLockScreenPrompt {
             summary(app, request.tool), detail(app, request.tool, request.args), expiresAtMs)
     }
 
+    fun nativeWrite(
+        app: Context, request: McpTypedOpDecision.Request, path: String, sha256: String,
+        deadline: Long, confirmBy: Long, unlocked: Boolean,
+    ): Entry? = open(
+        app, request.callId, request.tool, request.principal, summary(app, request.tool),
+        if (request.tool == McpInstallOpDecision.OP_STAGE_INSTALL) {
+            app.getString(R.string.mcp_native_install_detail, request.tool, path, sha256)
+        } else {
+            app.getString(R.string.mcp_native_delivery_detail, request.tool, path, request.args.getLong("expectedBytes"), sha256)
+        }, deadline, nativeCompletion = true, unlocked = unlocked, confirmBy = confirmBy,
+    )
+
+    fun installerActivity(sessionId: Int): McpLockScreenApprovalActivity? =
+        entries.values.firstOrNull { !it.closed && it.installerSessionId == sessionId }?.activity
+
     /** A launcher handoff keeps instruction text inside the RN review modal. */
     fun openLauncher(app: Context, id: String, expiresAtMs: Long): Entry? =
         open(app, id, IngressDecision.OP_SUBMIT_INSTRUCTION, "",
@@ -90,6 +118,9 @@ internal object McpLockScreenPrompt {
         detail: String,
         expiresAtMs: Long,
         launcherSubmissionId: String? = null,
+        nativeCompletion: Boolean = false,
+        unlocked: Boolean = false,
+        confirmBy: Long = Long.MAX_VALUE,
     ): Entry? {
         val handle = ByteArray(16).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val entry = Entry(
@@ -97,9 +128,12 @@ internal object McpLockScreenPrompt {
             McpLockScreenApproval.Machine(expiresAtMs), NOTIFICATION_BASE + (nextId.getAndIncrement() and 0xFFFF),
             launcherSubmissionId,
         )
+        entry.nativeCompletion = nativeCompletion
+        entry.confirmBy = confirmBy
+        entry.unlocked = unlocked
         entries[handle] = entry
         return try {
-            post(app, entry)
+            if (!unlocked) post(app, entry)
             entry
         } catch (e: Exception) {
             Log.w(TAG, "lock-screen prompt not posted type=${e.javaClass.simpleName}")
@@ -115,7 +149,7 @@ internal object McpLockScreenPrompt {
         entry.machine.invalidate()
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             entries.remove(entry.handle)
-            runCatching { app.getSystemService(NotificationManager::class.java)?.cancel(entry.notificationId) }
+            if (!entry.unlocked) runCatching { app.getSystemService(NotificationManager::class.java)?.cancel(entry.notificationId) }
             val prior = entry.teardown
             entry.teardown = { prior?.invoke(); acknowledged() }
             entry.ackIfDestroyed()

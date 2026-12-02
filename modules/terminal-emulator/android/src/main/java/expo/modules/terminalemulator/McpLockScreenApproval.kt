@@ -33,6 +33,16 @@ object McpLockScreenApproval {
     /** How often the consumer re-reads the decision while the prompt is up. */
     const val POLL_MS = 500L
 
+    // Overlay startup can take 2 s. Give the Activity another two lock-poll intervals.
+    const val CONFIRM_MS = McpApprovalForeground.SHOW_WAIT_MS + 2 * POLL_MS
+
+    internal fun presentationBlocker(confirmed: Boolean, visible: Boolean, authenticating: Boolean, capReached: Boolean): String? =
+        when {
+            confirmed && !visible && !authenticating -> "screen_lost"
+            !confirmed && capReached -> "screen_not_confirmed"
+            else -> null
+        }
+
     enum class State { PENDING, AUTHENTICATING, APPROVED, DENIED, EXPIRED }
 
     fun token(bridgeKey: String, callId: String, tool: String, expiresAtMs: Long): String =
@@ -63,6 +73,14 @@ object McpLockScreenApproval {
             expireIfDue(nowMs)
             if (state != State.PENDING && state != State.AUTHENTICATING) return false
             state = State.DENIED
+            return true
+        }
+
+        @Synchronized
+        fun approveUnlocked(nowMs: Long): Boolean {
+            expireIfDue(nowMs)
+            if (state != State.PENDING) return false
+            state = State.APPROVED
             return true
         }
 

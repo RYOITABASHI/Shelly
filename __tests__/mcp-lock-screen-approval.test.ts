@@ -207,10 +207,10 @@ describe('lock-screen prompt (native only; source invariants)', () => {
 
   it('approval only after the keyguard was dismissed; deny without authentication', () => {
     expect(act).toContain('km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback()');
-    expect(act).toMatch(/override fun onDismissSucceeded\(\) \{\s*val approved = synchronized\(IngressHaltCoordinator\.lock\) \{\s*IngressHaltCoordinator\.owns\(e\.callId\) && e\.machine\.dismissSucceeded\(/);
-    expect(act).toContain('override fun onDismissCancelled() = authFailed(e)');
-    expect(act).toContain('override fun onDismissError() = authFailed(e)');
-    expect(act).toContain('if (e.machine.deny(System.currentTimeMillis()))');
+    expect(act).toMatch(/override fun onDismissSucceeded\(\) \{\s*if \(attempt != authAttempt\) return\s*authAttempt\+\+\s*val approved = synchronized\(IngressHaltCoordinator\.lock\) \{\s*IngressHaltCoordinator\.owns\(e\.callId\) &&\s*\(!e\.nativeCompletion \|\| e\.activity === this@McpLockScreenApprovalActivity\) &&\s*e\.machine\.dismissSucceeded\(/);
+    expect(act).toMatch(/override fun onDismissCancelled\(\) \{\s*if \(attempt != authAttempt\) return\s*authAttempt\+\+\s*authFailed\(e\)/);
+    expect(act).toContain('override fun onDismissError() = onDismissCancelled()');
+    expect(act).toContain('val denied = e.machine.deny(System.currentTimeMillis())');
     expect(act).toContain('setShowWhenLocked(true)');
     expect(act).toContain('setTurnScreenOn(true)');
   });

@@ -45,6 +45,11 @@ object IngressAuditWriter {
     val MCP_EVENTS: Set<String> = setOf("mcp_run_agent")
     // `reason`: only on a `foreground_failed` line (McpInstallOpDecision FG_*), same charset as `code`.
     private val MCP_KEYS: Set<String> = setOf("kind", "event", "agentId", "principal", "code", "reason", "callId")
+    private val PRESENTATION_PATHS = setOf("native_unlocked", "native_lock_screen")
+    private val PRESENTATION_BLOCKERS = setOf(
+        "slot_busy", "no_overlay_permission", "notifications_off", "no_full_screen_intent",
+        "start_failed", "preparation_timeout", "screen_not_confirmed", "screen_lost",
+    )
     private const val PIPELINE_CONFIG_KIND = "mcp_update_pipeline_config"
     private val PIPELINE_CONFIG_REBIND_KEYS = setOf("webSearchRebound", "webSearchRebindFailed")
     private val PIPELINE_CONFIG_AGENT_ID_KEYS = setOf("rebuiltAgentIds", "failedAgentIds")
@@ -269,11 +274,32 @@ object IngressAuditWriter {
         return append(context, agentId, MCP_AGENTLESS_FILE, line)
     }
 
-    internal fun appendTypedLifecycle(context: Context, callId: String, principal: String, code: String): Boolean {
+    internal fun appendNativeWriteApproval(
+        context: Context, request: McpTypedOpDecision.Request, code: String,
+        path: String, reason: String?, blocker: String?,
+    ): Boolean {
+        if (request.tool !in McpInstallOpDecision.OPS || path !in PRESENTATION_PATHS) return false
+        if (reason != null && !CODE_RE.matches(reason)) return false
+        if (blocker != null && blocker !in PRESENTATION_BLOCKERS) return false
+        val event = JSONObject(McpInstallOpDecision.auditJson(request.tool, request.principal, code)).put("callId", request.callId)
+        val base = buildMcpLine(System.currentTimeMillis(), null, event.toString()) ?: return false
+        val line = JSONObject(base).put("presentationPath", path)
+        if (reason != null) line.put("reason", reason)
+        if (blocker != null) line.put("blocker", blocker)
+        return append(context, null, MCP_AGENTLESS_FILE, line.toString())
+    }
+
+    internal fun appendTypedLifecycle(
+        context: Context, callId: String, principal: String, code: String, presentationPath: String? = null,
+    ): Boolean {
         if (!MCP_CALL_ID_RE.matches(callId)) return false
         val line = buildNativeMcpLine(System.currentTimeMillis(), "mcp_typed_op_lifecycle", "mcp_typed_op_lifecycle",
             null, principal, code) ?: return false
-        return append(context, null, MCP_AGENTLESS_FILE, JSONObject(line).put("callId", callId).toString())
+        val record = JSONObject(line).put("callId", callId)
+        if (presentationPath != null && presentationPath in PRESENTATION_PATHS) {
+            record.put("presentationPath", presentationPath).put("reason", code)
+        }
+        return append(context, null, MCP_AGENTLESS_FILE, record.toString())
     }
 
     // ---- service_control lines (ManagedServiceSupervisor + RN bridge; pure) ---------
