@@ -570,7 +570,11 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   mcpAlwaysAllowPurgeExcept?(principal: string | null): Promise<boolean>;
   /** put_stream_feed store (StreamFeedStore.kt), called by the RN MCP bridge only after a tap or a rule match.
    *  Native re-validates and re-checks STOP-ALL and deadlineMs (epoch ms; 0 = refuse) right before the rename. Resolves JSON {ok:true, sha256, bytes, receivedAt} or {ok:false, code}. */
-  streamFeedPut?(feedJson: string, expectedSha256: string, expectedBytes: number, principal: string, deadlineMs: number, callId?: string): Promise<string>;
+  streamFeedPut?(feedJson: string, expectedSha256: string, expectedBytes: number, principal: string, deadlineMs: number, callId: string): Promise<string>;
+  /** apply_staged_env_secret (StagedEnvSecretStore.kt), called by the RN MCP bridge only after a tap or a rule match.
+   *  Native reads the staged file, places the value, runs the Codex check and returns the final ToolResult JSON.
+   *  No argument or result ever carries the value. */
+  applyStagedEnvSecret?(name: string, expectedSha256: string, expectedBytes: number, principal: string, deadlineMs: number, callId: string): Promise<string>;
   /** Trusted callers of the launcher ingress (TrustedCallerStore.kt). Status JSON. */
   trustedCallerList?(): Promise<string>;
   /** Register / update an origin's caller (package + 1..4 SHA-256 pins). Status JSON plus `ok`, `code`. */

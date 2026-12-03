@@ -568,6 +568,96 @@ object IngressAuditWriter {
         null
     }
 
+    // ---- Staged env secret lines (apply_staged_env_secret: StagedEnvSecretStore, consumer, RN; pure) ----
+
+    const val ENV_SECRET_KIND = "mcp_env_secret"
+    private val ENV_SECRET_NAME_RE = Regex("^[A-Z][A-Z0-9_]{0,63}$")
+
+    /**
+     * One `mcp_env_secret` line: kind == event, no agent, principal 32 hex (or
+     * absent), a short code, the allow-listed name, the .env sizes before and
+     * after, whether the staged file was deleted and the Codex check's status.
+     * Never the value, its digest or any part of .env (the caller's declared
+     * digest is not recorded either). Null when any field is off.
+     */
+    fun buildEnvSecretLine(
+        ts: Long,
+        principal: String?,
+        code: String,
+        name: String?,
+        envBytesBefore: Int?,
+        envBytesAfter: Int?,
+        stageDeleted: Boolean?,
+        verify: String?,
+    ): String? {
+        if (principal != null && !PRINCIPAL_RE.matches(principal)) return null
+        if (!CODE_RE.matches(code)) return null
+        if (name != null && (!ENV_SECRET_NAME_RE.matches(name) || !StagedEnvSecretCore.isAllowedName(name))) return null
+        if (envBytesBefore != null && envBytesBefore !in 0..StagedEnvSecretCore.MAX_ENV_BYTES) return null
+        if (envBytesAfter != null && envBytesAfter !in 0..(StagedEnvSecretCore.MAX_ENV_BYTES + 1024)) return null
+        if (verify != null && verify !in StagedEnvSecretCore.VERIFY_STATUSES) return null
+        return try {
+            val out = JSONObject().put("ts", isoUtc(ts)).put("kind", ENV_SECRET_KIND).put("event", ENV_SECRET_KIND)
+            if (principal != null) out.put("principal", principal)
+            out.put("code", code)
+            if (name != null) out.put("name", name)
+            if (envBytesBefore != null) out.put("envBytesBefore", envBytesBefore)
+            if (envBytesAfter != null) out.put("envBytesAfter", envBytesAfter)
+            if (stageDeleted != null) out.put("stageDeleted", stageDeleted)
+            if (verify != null) out.put("verify", verify)
+            out.toString()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Appends a [buildEnvSecretLine] line to `audits/mcp-ingress-audit.jsonl`. */
+    fun appendEnvSecretLine(
+        context: Context,
+        principal: String?,
+        code: String,
+        name: String?,
+        envBytesBefore: Int? = null,
+        envBytesAfter: Int? = null,
+        stageDeleted: Boolean? = null,
+        verify: String? = null,
+    ): Boolean {
+        val line = buildEnvSecretLine(System.currentTimeMillis(), principal, code, name, envBytesBefore, envBytesAfter, stageDeleted, verify)
+            ?: return false
+        return append(context, null, MCP_AGENTLESS_FILE, line)
+    }
+
+    /**
+     * RN's lines for this op (approval stages, its refusals) through
+     * appendMcpIngressAudit: exactly {kind, event, principal?, code, name?},
+     * rebuilt here. RN never sends sizes or outcomes; native writes those.
+     */
+    val ENV_SECRET_RN_CODES: Set<String> = setOf(
+        "approval_requested", "always_allowed", "always_allow_saved", "always_allow_not_saved", "denied",
+        "timeout", "not_attended", "revoked", "disabled", "halted", "invalid_params", "native_error", "target_changed",
+    )
+
+    fun buildEnvSecretLineFromJson(ts: Long, json: String): String? = try {
+        if (json.length > 512) null else {
+            val o = JSONObject(json)
+            val keys = HashSet<String>()
+            val it = o.keys()
+            while (it.hasNext()) keys.add(it.next())
+            if (!setOf("kind", "event", "principal", "code", "name").containsAll(keys)) null
+            else if (o.optString("kind") != ENV_SECRET_KIND || o.optString("event") != ENV_SECRET_KIND) null
+            else {
+                val principal = if (o.has("principal")) o.get("principal") as? String ?: throw IllegalArgumentException() else null
+                val code = o.get("code") as? String ?: throw IllegalArgumentException()
+                val name = if (o.has("name")) o.get("name") as? String ?: throw IllegalArgumentException() else null
+                // Native-only outcomes (applying, applied, verified, ...) are never accepted from RN.
+                if (code !in ENV_SECRET_RN_CODES) null
+                else buildEnvSecretLine(ts, principal, code, name, null, null, null, null)
+            }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
     // ---- Launcher ingress lines (LauncherIngressProvider; pure) ---------------------
 
     /**
@@ -760,6 +850,7 @@ object IngressAuditWriter {
         val line = (if (agentId == null && json.contains("\"$SERVICE_CONTROL_KIND\"")) buildServiceControlLineFromJson(now, json) else null)
             ?: (if (agentId == null && json.contains("\"$PIPELINE_REFIRE_KIND\"")) buildPipelineRefireLineFromJson(now, json) else null)
             ?: (if (agentId == null && json.contains("\"$STREAM_FEED_KIND\"")) buildStreamFeedLineFromJson(now, json) else null)
+            ?: (if (agentId == null && json.contains("\"$ENV_SECRET_KIND\"")) buildEnvSecretLineFromJson(now, json) else null)
             ?: buildMcpLine(now, agentId, json) ?: return false
         return append(context, agentId, MCP_AGENTLESS_FILE, line)
     }

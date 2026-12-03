@@ -35,7 +35,7 @@ import {
 } from '@/lib/ingress-origin';
 
 /** Keep in step with McpAlwaysAllowStore.TYPED_OPS. */
-export const TYPED_OPS = ['run_agent', 'service_control', 'request_pipeline_refire', 'submit_instruction', 'put_stream_feed'] as const;
+export const TYPED_OPS = ['run_agent', 'service_control', 'request_pipeline_refire', 'submit_instruction', 'put_stream_feed', 'apply_staged_env_secret'] as const;
 export type TypedOp = (typeof TYPED_OPS)[number];
 
 /**
@@ -49,6 +49,7 @@ export const OP_ORIGINS: Readonly<Record<TypedOp, IngressOriginName>> = {
   request_pipeline_refire: INGRESS_ORIGIN_MCP,
   submit_instruction: INGRESS_ORIGIN_LAUNCHER,
   put_stream_feed: INGRESS_ORIGIN_MCP,
+  apply_staged_env_secret: INGRESS_ORIGIN_MCP,
 };
 
 /** The principal is of the origin [op] belongs to. */
@@ -70,6 +71,8 @@ const TARGET_RES: Record<TypedOp, RegExp> = {
   submit_instruction: /^hayato$/,
   // The stream feed has one fixed target (McpAlwaysAllowStore TARGET_RES).
   put_stream_feed: /^stream-feed$/,
+  // One allow-listed env name per rule (StagedEnvSecretCore.STAGE_FILES).
+  apply_staged_env_secret: /^env-secret:AIDB_API_KEY$/,
 };
 const RULE_ID_RE = /^r_[0-9a-f]{16}$/;
 const BIND_RE = /^[0-9a-f]{64}$/;
@@ -131,6 +134,11 @@ export function normalizeTarget(op: unknown, args: unknown): string | null {
     case 'put_stream_feed':
       // Fixed target; the feed itself never enters the rule.
       return 'stream-feed';
+    case 'apply_staged_env_secret': {
+      // The allow-listed name only; the digest and size never enter the rule.
+      const name = (args as { name?: unknown }).name;
+      return typeof name === 'string' && /^env-secret:AIDB_API_KEY$/.test(`env-secret:${name}`) ? `env-secret:${name}` : null;
+    }
     default:
       return null;
   }
