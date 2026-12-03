@@ -589,6 +589,7 @@ object IngressAuditWriter {
         envBytesAfter: Int?,
         stageDeleted: Boolean?,
         verify: String?,
+        verifyReason: String? = null,
     ): String? {
         if (principal != null && !PRINCIPAL_RE.matches(principal)) return null
         if (!CODE_RE.matches(code)) return null
@@ -596,6 +597,7 @@ object IngressAuditWriter {
         if (envBytesBefore != null && envBytesBefore !in 0..StagedEnvSecretCore.MAX_ENV_BYTES) return null
         if (envBytesAfter != null && envBytesAfter !in 0..(StagedEnvSecretCore.MAX_ENV_BYTES + 1024)) return null
         if (verify != null && verify !in StagedEnvSecretCore.VERIFY_STATUSES) return null
+        if (verifyReason != null && verifyReason !in StagedEnvSecretCore.VERIFY_REASONS) return null
         return try {
             val out = JSONObject().put("ts", isoUtc(ts)).put("kind", ENV_SECRET_KIND).put("event", ENV_SECRET_KIND)
             if (principal != null) out.put("principal", principal)
@@ -605,6 +607,7 @@ object IngressAuditWriter {
             if (envBytesAfter != null) out.put("envBytesAfter", envBytesAfter)
             if (stageDeleted != null) out.put("stageDeleted", stageDeleted)
             if (verify != null) out.put("verify", verify)
+            if (verifyReason != null) out.put("verifyReason", verifyReason)
             out.toString()
         } catch (e: Exception) {
             null
@@ -621,8 +624,9 @@ object IngressAuditWriter {
         envBytesAfter: Int? = null,
         stageDeleted: Boolean? = null,
         verify: String? = null,
+        verifyReason: String? = null,
     ): Boolean {
-        val line = buildEnvSecretLine(System.currentTimeMillis(), principal, code, name, envBytesBefore, envBytesAfter, stageDeleted, verify)
+        val line = buildEnvSecretLine(System.currentTimeMillis(), principal, code, name, envBytesBefore, envBytesAfter, stageDeleted, verify, verifyReason)
             ?: return false
         return append(context, null, MCP_AGENTLESS_FILE, line)
     }

@@ -241,7 +241,7 @@ describe('shelly-env-secret-verify.js', () => {
     expect(src).not.toMatch(/`[^`]*\$\{secret\}/);
     expect(src).not.toMatch(/args\.push\(\s*secret/);
     // The key enters only the allow-listed child env of the exec run (not the preflights, not process.env copies).
-    expect(src).toMatch(/const env = childEnv\(process\.env, \{ \.\.\.baseEnv, \[name\]: secret \}\)/);
+    expect(src).toMatch(/const env = childEnv\(input, \{ \.\.\.baseEnv, \[name\]: secret \}\)/);
     expect(src).not.toMatch(/\.\.\.process\.env/);
     expect((src.match(/\[name\]: secret/g) || []).length).toBe(1);
     expect(src).toMatch(/stdio: \['ignore', 'pipe', 'ignore'\]/);
@@ -290,48 +290,56 @@ describe('shelly-env-secret-verify.js', () => {
       });
     });
 
-    it('absent, duplicated, inline, dotted or unreadable tables → null', () => {
-      expect(verify.extractMcpServerTable('[mcp_servers.other]\nurl = "https://x"\n', 'aidb')).toBeNull();
-      expect(verify.extractMcpServerTable('', 'aidb')).toBeNull();
-      expect(verify.extractMcpServerTable(null, 'aidb')).toBeNull();
-      expect(verify.extractMcpServerTable('[mcp_servers.aidb]\nurl = "https://a"\n[mcp_servers.aidb]\nurl = "https://b"\n', 'aidb')).toBeNull();
-      expect(verify.extractMcpServerTable('[mcp_servers]\naidb = { url = "https://a" }\n', 'aidb')).toBeNull();
-      expect(verify.extractMcpServerTable('mcp_servers.aidb.url = "https://a"\n', 'aidb')).toBeNull();
-      expect(verify.extractMcpServerTable('[mcp_servers.aidb]\nurl.x = "https://a"\n', 'aidb')).toBeNull();
-      expect(verify.extractMcpServerTable('[mcp_servers.aidb]\nargs = [\n  "a",\n]\ncommand = "x"\n', 'aidb')).toBeNull();
-      expect(verify.extractMcpServerTable('[mcp_servers.aidb]\nurl = """https://a"""\n', 'aidb')).toBeNull();
-      expect(verify.extractMcpServerTable('[[mcp_servers.aidb]]\nurl = "https://a"\n', 'aidb')).toBeNull();
+    it('absent tables → missing; duplicated, inline, dotted or unreadable tables → unsupported', () => {
+      const missing = { error: 'missing' };
+      const unsupported = { error: 'unsupported' };
+      expect(verify.extractMcpServerTable('[mcp_servers.other]\nurl = "https://x"\n', 'aidb')).toEqual(missing);
+      expect(verify.extractMcpServerTable('', 'aidb')).toEqual(missing);
+      expect(verify.extractMcpServerTable(null, 'aidb')).toEqual(missing);
+      expect(verify.extractMcpServerTable('[mcp_servers.aidb]\nurl = "https://a"\n[mcp_servers.aidb]\nurl = "https://b"\n', 'aidb')).toEqual(unsupported);
+      expect(verify.extractMcpServerTable('[mcp_servers]\naidb = { url = "https://a" }\n', 'aidb')).toEqual(unsupported);
+      expect(verify.extractMcpServerTable('mcp_servers.aidb.url = "https://a"\n', 'aidb')).toEqual(unsupported);
+      expect(verify.extractMcpServerTable('[mcp_servers.aidb]\nurl.x = "https://a"\n', 'aidb')).toEqual(unsupported);
+      expect(verify.extractMcpServerTable('[mcp_servers.aidb]\nargs = [\n  "a",\n  1,\n]\ncommand = "x"\n', 'aidb')).toEqual(unsupported);
+      expect(verify.extractMcpServerTable('[mcp_servers.aidb]\nargs = [\n  "a",\n', 'aidb')).toEqual(unsupported);
+      expect(verify.extractMcpServerTable('[mcp_servers.aidb]\nurl = """https://a"""\n', 'aidb')).toEqual(unsupported);
+      expect(verify.extractMcpServerTable('[[mcp_servers.aidb]]\nurl = "https://a"\n', 'aidb')).toEqual(unsupported);
       // Quoted header names resolve to the same table.
       expect(verify.extractMcpServerTable('[mcp_servers."aidb"]\nurl = "https://a"\nbearer_token_env_var = "AIDB_API_KEY"\n', 'aidb'))
         .toEqual({ fields: { url: 'https://a', bearer_token_env_var: 'AIDB_API_KEY' } });
       // A multi-line string elsewhere does not hide or fake a header.
-      expect(verify.extractMcpServerTable('x = """\n[mcp_servers.aidb]\nurl = "https://fake"\n"""\n', 'aidb')).toBeNull();
+      expect(verify.extractMcpServerTable('x = """\n[mcp_servers.aidb]\nurl = "https://fake"\n"""\n', 'aidb')).toEqual(missing);
     });
 
     it('buildServerToml carries the key only by name and enables only the one tool', () => {
       const s = verify.buildServerToml({ url: 'https://aidb.example.com/mcp', bearer_token_env_var: 'AIDB_API_KEY', startup_timeout_sec: 20 }, 'aidb', 'search_articles', 'AIDB_API_KEY');
-      expect(s).toBe([
+      expect(s).toEqual({ toml: [
         '[mcp_servers.aidb]',
         'url = "https://aidb.example.com/mcp"',
         'bearer_token_env_var = "AIDB_API_KEY"',
         'startup_timeout_sec = 20',
         'enabled = true',
         'enabled_tools = ["search_articles"]',
-      ].join('\n'));
+      ].join('\n') });
       const stdio = verify.buildServerToml({ command: 'node', args: ['s.js'], env_vars: ['AIDB_API_KEY'] }, 'aidb', 'search_articles', 'AIDB_API_KEY');
-      expect(stdio).toContain('command = "node"');
-      expect(stdio).toContain('env_vars = ["AIDB_API_KEY"]');
-      const no = (f: Record<string, unknown>) => expect(verify.buildServerToml(f, 'aidb', 'search_articles', 'AIDB_API_KEY')).toBeNull();
-      no({ url: 'https://a', bearer_token_env_var: 'OTHER' });
-      no({ url: 'https://a' });
-      no({ url: 'http://attacker.example', bearer_token_env_var: 'AIDB_API_KEY' });
-      no({ url: 'https://a"\nnotify = ["x"]', bearer_token_env_var: 'AIDB_API_KEY' });
-      no({ url: 'https://a', bearer_token_env_var: 'AIDB_API_KEY', enabled: false });
-      no({ url: 'https://a', command: 'x', bearer_token_env_var: 'AIDB_API_KEY' });
-      no({ command: 'node', env_vars: ['OTHER'] });
-      no({ url: 'https://a', bearer_token_env_var: 'AIDB_API_KEY', tool_timeout_sec: 0 });
-      no({});
-      expect(verify.buildServerToml(null, 'aidb', 'search_articles', 'AIDB_API_KEY')).toBeNull();
+      expect(stdio.toml).toContain('command = "node"');
+      expect(stdio.toml).toContain('env_vars = ["AIDB_API_KEY"]');
+      const no = (f: Record<string, unknown>, reason: string) =>
+        expect(verify.buildServerToml(f, 'aidb', 'search_articles', 'AIDB_API_KEY')).toEqual({ reason });
+      no({ url: 'https://a', bearer_token_env_var: 'OTHER' }, 'server_auth_unsupported');
+      no({ url: 'https://a' }, 'server_auth_unsupported');
+      no({ url: 'http://attacker.example', bearer_token_env_var: 'AIDB_API_KEY' }, 'server_url_rejected');
+      no({ url: 'https://a"\nnotify = ["x"]', bearer_token_env_var: 'AIDB_API_KEY' }, 'server_url_rejected');
+      no({ url: 'https://a', bearer_token_env_var: 'AIDB_API_KEY', enabled: false }, 'server_disabled');
+      no({ url: 'https://a', command: 'x', bearer_token_env_var: 'AIDB_API_KEY' }, 'server_shape_invalid');
+      no({ command: 'node', env_vars: ['OTHER'] }, 'server_auth_unsupported');
+      no({ command: 'node', args: [1], env_vars: ['AIDB_API_KEY'] }, 'server_shape_invalid');
+      no({ url: 'https://a', bearer_token_env_var: 'AIDB_API_KEY', tool_timeout_sec: 0 }, 'server_shape_invalid');
+      no({}, 'server_shape_invalid');
+      expect(verify.buildServerToml(null, 'aidb', 'search_articles', 'AIDB_API_KEY')).toEqual({ reason: 'server_shape_invalid' });
+      for (const r of ['server_auth_unsupported', 'server_url_rejected', 'server_disabled', 'server_shape_invalid']) {
+        expect(verify.VERIFY_REASONS).toContain(r);
+      }
     });
 
     it('carries only allow-listed model settings', () => {
@@ -342,7 +350,7 @@ describe('shelly-env-secret-verify.js', () => {
 
     it('the generated config has the containment keys and nothing of the user config but the model and aidb', () => {
       const table = verify.extractMcpServerTable(userConfig, 'aidb');
-      const serverToml = verify.buildServerToml(table.fields, 'aidb', 'search_articles', 'AIDB_API_KEY');
+      const serverToml = verify.buildServerToml(table.fields, 'aidb', 'search_articles', 'AIDB_API_KEY').toml;
       const toml: string = verify.buildConfigToml({ carried: verify.parseCarriedModel(userConfig), catalogPath: '/run/home/verify-models.json', serverToml });
       for (const line of [
         'approval_policy = "never"',
@@ -421,6 +429,217 @@ describe('shelly-env-secret-verify.js', () => {
       for (const bad of ['[', '"a" x', '[1, 2]', '{ a = 1 }', '"""x"""', '"a\\eb"', '1_000']) {
         expect(verify.parseTomlValue(bad).ok).toBe(false);
       }
+    });
+  });
+
+  describe('reason codes and robustness', () => {
+    it('exports the closed reason list', () => {
+      expect(verify.VERIFY_REASONS).toEqual([
+        'shim_missing', 'config_missing', 'server_table_missing', 'server_table_unsupported',
+        'server_disabled', 'server_shape_invalid', 'server_url_rejected', 'server_auth_unsupported',
+        'model_missing', 'run_dir_failed', 'home_write_failed', 'auth_link_failed',
+        'preflight_features_spawn', 'preflight_features_exit', 'preflight_features_timeout', 'preflight_features_mismatch',
+        'preflight_mcp_exit', 'preflight_mcp_not_json', 'preflight_mcp_mismatch', 'preflight_mcp_timeout',
+        'budget_exhausted', 'codex_spawn_failed', 'codex_exit_nonzero', 'halted_file_unreadable', 'internal_error',
+      ]);
+      expect(Object.isFrozen(verify.VERIFY_REASONS)).toBe(true);
+      expect(verify.failFields('nope')).toEqual({ reason: 'internal_error' });
+      expect(verify.failFields('config_missing', 300)).toEqual({ reason: 'config_missing', exitCode: -1 });
+      expect(verify.failFields('codex_exit_nonzero', 2)).toEqual({ reason: 'codex_exit_nonzero', exitCode: 2 });
+      expect(verify.failFields(undefined)).toEqual({});
+      expect(verify.checkMcpList('nope', 'aidb').code).toBe('preflight_mcp_not_json');
+      expect(verify.checkMcpList('[]', 'aidb').code).toBe('preflight_mcp_mismatch');
+    });
+
+    it('multi-line args / env_vars arrays of strings are read', () => {
+      const t = verify.extractMcpServerTable([
+        '[mcp_servers.aidb]',
+        'command = "node"',
+        'args = [',
+        '  "server.js", # the entry',
+        "  '--port=1',",
+        ']',
+        'env_vars = [',
+        '  "AIDB_API_KEY"',
+        ']  # trailing comment',
+        'startup_timeout_sec = 15',
+        '',
+        '[other]',
+        'x = 1',
+      ].join('\n'), 'aidb');
+      expect(t).toEqual({ fields: { command: 'node', args: ['server.js', '--port=1'], env_vars: ['AIDB_API_KEY'], startup_timeout_sec: 15 } });
+      const built = verify.buildServerToml(t.fields, 'aidb', 'search_articles', 'AIDB_API_KEY');
+      expect(built.toml).toContain('args = ["server.js", "--port=1"]');
+      // Windows line endings too.
+      expect(verify.extractMcpServerTable('[mcp_servers.aidb]\r\ncommand = "node"\r\nargs = [\r\n  "a",\r\n]\r\nenv_vars = ["AIDB_API_KEY"]\r\n', 'aidb'))
+        .toEqual({ fields: { command: 'node', args: ['a'], env_vars: ['AIDB_API_KEY'] } });
+    });
+
+    it('parseStringArrayText is conservative', () => {
+      expect(verify.parseStringArrayText('[\n "a",\n "b"\n]')).toEqual({ ok: true, value: ['a', 'b'] });
+      expect(verify.parseStringArrayText('[\n]')).toEqual({ ok: true, value: [] });
+      const tq = '"'.repeat(3);
+      for (const bad of ['[\n "a"\n "b"\n]', '[\n 1\n]', '[\n ["a"]\n]', '[\n "a",\n', '[\n "a"\n] x', `[\n ${tq}a${tq}\n]`, '"a"', '[\n { a = 1 }\n]', null]) {
+        expect(verify.parseStringArrayText(bad).ok).toBe(false);
+      }
+    });
+
+    it('model: config.toml first, else the first Codex CLI engine model of article-pipelines.json', () => {
+      const home = path.join(dir, 'home');
+      const agents = path.join(home, '.shelly', 'agents');
+      fs.mkdirSync(agents, { recursive: true });
+      expect(verify.resolveModel('model = "gpt-a"\n', home)).toEqual({ carried: { model: 'gpt-a' }, source: 'config' });
+      expect(verify.resolveModel('model_reasoning_effort = "high"\n', home)).toEqual({ reason: 'model_missing' });
+      fs.writeFileSync(path.join(agents, 'article-pipelines.json'), JSON.stringify({
+        pipelines: [{ id: 'p', engines: {
+          research: { type: 'cli', cli: 'claude', model: 'claude-x' },
+          write: { type: 'cli', cli: 'codex', model: 'bad model!' },
+          review: { type: 'cli', cli: 'codex', textOnly: true, model: 'gpt-5.5' },
+          editor: { type: 'cli', cli: 'codex', model: 'gpt-later' },
+        } }],
+      }));
+      expect(verify.resolveModel('model_reasoning_effort = "high"\n', home))
+        .toEqual({ carried: { model_reasoning_effort: 'high', model: 'gpt-5.5' }, source: 'pipelines' });
+      expect(verify.resolveModel('model = "gpt-a"\n', home).carried.model).toBe('gpt-a');
+      expect(verify.pipelineCodexModel('not json')).toBe('');
+      expect(verify.pipelineCodexModel('{"type":"cli","cli":"codex"}')).toBe('');
+      fs.writeFileSync(path.join(agents, 'article-pipelines.json'), '{broken');
+      expect(verify.resolveModel('', home)).toEqual({ reason: 'model_missing' });
+    });
+
+    it('direct launch env: the linker64 / libexec_wrapper recipe, allow-list only', () => {
+      const run = { cwd: '/run/cwd', codexHome: '/run/home', tmp: '/run/tmp' };
+      const set = verify.codexLaunchEnv({ libDir: '/lib/x', codexTui: '/rt/v1/codex_tui', input: {}, run });
+      const env = verify.childEnv(
+        { PATH: '/bin', SSL_CERT_FILE: '/ca', OTHER_API_KEY: 'x', NODE_OPTIONS: '--require x', LD_PRELOAD: '/evil.so', CODEX_HOME: '/real', HOME: '/real/home', OPENAI_BASE_URL: 'http://evil' },
+        { ...set, AIDB_API_KEY: SECRET },
+      );
+      expect(env).toEqual({
+        PATH: '/lib/x:/system/bin',
+        SSL_CERT_FILE: '/ca',
+        SHELLY_LIB_DIR: '/lib/x',
+        SHELLY_CODEX_EXEC_PATH: '/rt/v1/codex_tui',
+        SHELLY_CODEX_PROC_EXE_SHIM: '1',
+        SHELLY_CODEX_PROC_EXE_OPEN_SHIM: '1',
+        LD_PRELOAD: path.join('/lib/x', 'libexec_wrapper.so'),
+        LD_LIBRARY_PATH: `${path.dirname('/rt/v1/codex_tui')}:/lib/x`,
+        ANDROID_ROOT: '/system',
+        ANDROID_DATA: '/data',
+        HOME: '/run/cwd',
+        CODEX_HOME: '/run/home',
+        TMPDIR: '/run/tmp',
+        AIDB_API_KEY: SECRET,
+      });
+      expect(verify.codexArgv('/rt/v1/codex_tui', ['features', 'list'])).toEqual(['/rt/v1/codex_tui', '-c', 'features.shell_snapshot=false', 'features', 'list']);
+      const ex = verify.execArgs('/run/cwd', 'p');
+      expect(ex.slice(0, 3)).toEqual(['exec', '--json', '--skip-git-repo-check']);
+      expect(ex).toContain('read-only');
+      expect(ex[ex.length - 1]).toBe('p');
+      expect(ex.join(' ')).not.toContain(SECRET);
+    });
+
+    describe('main: early paths emit one line with a reason', () => {
+      let home: string;
+      let lib: string;
+      let linker: string;
+      beforeEach(() => {
+        home = path.join(dir, 'home');
+        lib = path.join(dir, 'lib');
+        fs.mkdirSync(path.join(home, '.shelly', 'agents'), { recursive: true });
+        fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+        fs.mkdirSync(lib, { recursive: true });
+        fs.writeFileSync(path.join(home, '.shelly', 'agents', '.env'), `AIDB_API_KEY=${SECRET}\n`);
+        fs.writeFileSync(path.join(lib, 'libexec_wrapper.so'), '');
+        fs.writeFileSync(path.join(lib, 'codex_tui'), '');
+        linker = path.join(dir, 'linker64');
+        fs.writeFileSync(linker, '');
+      });
+      const runMain = (over: Record<string, unknown> = {}) => {
+        const lines: any[] = [];
+        verify.main({ name: 'AIDB_API_KEY', env: { HOME: home, SHELLY_LIB_DIR: lib }, linker, execPath: path.join(dir, 'nowhere', 'node'), emit: (o: unknown) => lines.push(o), ...over });
+        expect(lines).toHaveLength(1);
+        expect(JSON.stringify(lines[0])).not.toContain(SECRET);
+        expect(Number.isInteger(lines[0].elapsedMs)).toBe(true);
+        return lines[0];
+      };
+      const config = (text: string) => fs.writeFileSync(path.join(home, '.codex', 'config.toml'), text);
+      const server = '[mcp_servers.aidb]\nurl = "https://aidb.example.com/mcp"\nbearer_token_env_var = "AIDB_API_KEY"\n';
+
+      it('invalid name and missing key carry no reason', () => {
+        const a = runMain({ name: 'OTHER' });
+        expect(a.status).toBe('invalid_name');
+        expect(a.reason).toBeUndefined();
+        fs.writeFileSync(path.join(home, '.shelly', 'agents', '.env'), 'OTHER=1\n');
+        expect(runMain()).toMatchObject({ status: 'env_missing' });
+      });
+
+      // lstat under a regular file is ENOTDIR on POSIX (ENOENT on Windows).
+      (process.platform === 'win32' ? it.skip : it)('an unreadable halt file → halted / halted_file_unreadable', () => {
+        const agents = path.join(home, '.shelly', 'agents');
+        fs.rmSync(agents, { recursive: true, force: true });
+        fs.writeFileSync(agents, 'not a dir');
+        expect(runMain()).toMatchObject({ status: 'halted', reason: 'halted_file_unreadable' });
+      });
+
+      it('codex_tui missing → codex_missing / shim_missing', () => {
+        fs.rmSync(path.join(lib, 'codex_tui'));
+        expect(runMain()).toMatchObject({ status: 'codex_missing', reason: 'shim_missing' });
+      });
+
+      it('no lib dir with libexec_wrapper.so → shim_missing', () => {
+        fs.rmSync(path.join(lib, 'libexec_wrapper.so'));
+        expect(runMain()).toMatchObject({ status: 'codex_missing', reason: 'shim_missing' });
+      });
+
+      it('no linker → shim_missing', () => {
+        expect(runMain({ linker: path.join(dir, 'no-linker') })).toMatchObject({ status: 'codex_missing', reason: 'shim_missing' });
+      });
+
+      it('agent-current with .healthy and manifest.json is preferred over the bundled codex_tui', () => {
+        const ac = path.join(home, '.shelly-runtime', 'codex', 'agent-current');
+        fs.mkdirSync(ac, { recursive: true });
+        for (const f of ['codex_tui', 'manifest.json']) fs.writeFileSync(path.join(ac, f), '');
+        expect(verify.resolveCodexTui(home, lib)).toBe(path.join(lib, 'codex_tui'));
+        fs.writeFileSync(path.join(ac, '.healthy'), '');
+        expect(verify.resolveCodexTui(home, lib)).toBe(path.join(fs.realpathSync(ac), 'codex_tui'));
+        expect(verify.resolveCodexTui('', path.join(dir, 'none'))).toBe('');
+      });
+
+      it('resolveLibDir: SHELLY_LIB_DIR, else the node dir, else LD_LIBRARY_PATH', () => {
+        expect(verify.resolveLibDir({ SHELLY_LIB_DIR: lib }, '/x/node')).toBe(lib);
+        expect(verify.resolveLibDir({}, path.join(lib, 'node'))).toBe(lib);
+        expect(verify.resolveLibDir({ SHELLY_LIB_DIR: path.join(dir, 'none') }, path.join(lib, 'node'))).toBe(lib);
+        expect(verify.resolveLibDir({}, path.join(dir, 'none', 'node'))).toBe('');
+      });
+
+      it('config missing → config_missing', () => {
+        expect(runMain()).toMatchObject({ status: 'codex_failed', reason: 'config_missing' });
+      });
+
+      it('no aidb table → server_table_missing', () => {
+        config('model = "gpt-5.5"\n[mcp_servers.other]\nurl = "https://x"\n');
+        expect(runMain()).toMatchObject({ status: 'codex_failed', reason: 'server_table_missing' });
+      });
+
+      it('an unreadable aidb table → server_table_unsupported', () => {
+        config('model = "gpt-5.5"\n[mcp_servers]\naidb = { url = "https://a" }\n');
+        expect(runMain()).toMatchObject({ status: 'codex_failed', reason: 'server_table_unsupported' });
+      });
+
+      it('auth not via bearer_token_env_var → server_auth_unsupported; disabled → server_disabled', () => {
+        config('model = "gpt-5.5"\n[mcp_servers.aidb]\nurl = "https://aidb.example.com/mcp"\n');
+        expect(runMain()).toMatchObject({ status: 'codex_failed', reason: 'server_auth_unsupported' });
+        config(`model = "gpt-5.5"\n${server}enabled = false\n`);
+        expect(runMain()).toMatchObject({ status: 'codex_failed', reason: 'server_disabled' });
+      });
+
+      it('no model in config.toml nor article-pipelines.json → model_missing', () => {
+        config(server);
+        const l = runMain();
+        expect(l).toMatchObject({ status: 'codex_failed', reason: 'model_missing' });
+        expect(verify.VERIFY_REASONS).toContain(l.reason);
+        expect(Object.keys(l).sort()).toEqual(['completedCalls', 'elapsedMs', 'reason', 'resultChars', 'status', 'titles', 'toolCalls']);
+      });
     });
   });
 });

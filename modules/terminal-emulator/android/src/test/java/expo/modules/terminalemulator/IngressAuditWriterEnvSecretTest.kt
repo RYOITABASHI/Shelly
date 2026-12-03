@@ -109,4 +109,19 @@ class IngressAuditWriterEnvSecretTest {
         assertNull(IngressAuditWriter.buildEnvSecretLineFromJson(ts, "not json"))
         assertNull(IngressAuditWriter.buildEnvSecretLineFromJson(ts, base().put("code", "a".repeat(600)).toString()))
     }
+
+    @Test
+    fun verifyReasonIsAcceptedFromTheClosedListOnly() {
+        val ok = IngressAuditWriter.buildEnvSecretLine(ts, p, "verified", "AIDB_API_KEY", 10, 10, true, "codex_failed", "preflight_mcp_exit")
+        assertEquals("preflight_mcp_exit", JSONObject(ok!!).getString("verifyReason"))
+        assertNull(IngressAuditWriter.buildEnvSecretLine(ts, p, "verified", "AIDB_API_KEY", 10, 10, true, "ok", "not-a-reason"))
+        assertFalse(JSONObject(build()!!).has("verifyReason"))
+    }
+
+    @Test
+    fun rnJsonNeverAcceptsVerifyReason() {
+        val j = JSONObject().put("kind", "mcp_env_secret").put("event", "mcp_env_secret").put("code", "denied")
+            .put("name", "AIDB_API_KEY").put("verifyReason", "internal_error")
+        assertNull(IngressAuditWriter.buildEnvSecretLineFromJson(ts, j.toString()))
+    }
 }

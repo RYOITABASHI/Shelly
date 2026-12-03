@@ -377,4 +377,70 @@ class StagedEnvSecretCoreTest {
             assertEquals(setOf("ok", "error", "code"), o.keys().asSequence().toSet())
         }
     }
+
+    // ── reasons, presentValue, matchesRequest ─────────────────────────────
+
+    private fun parseWith(o: JSONObject) = StagedEnvSecretCore.parseVerification(marker(o.put("status", "tool_failed")), null)
+
+    @Test
+    fun reasonParsing() {
+        assertEquals("shim_missing", parseWith(JSONObject().put("reason", "shim_missing")).reason)
+        assertEquals("unknown", parseWith(JSONObject().put("reason", "made-up")).reason)
+        assertEquals("unknown", parseWith(JSONObject().put("reason", "unknown")).reason)
+        assertNull(parseWith(JSONObject()).reason)
+        assertNull(parseWith(JSONObject().put("reason", 5)).reason)
+    }
+
+    @Test
+    fun exitCodeAndElapsedAreClamped() {
+        val v = parseWith(JSONObject().put("exitCode", 255).put("elapsedMs", 600000))
+        assertEquals(255, v.exitCode)
+        assertEquals(600000, v.elapsedMs)
+        assertEquals(-1, parseWith(JSONObject().put("exitCode", -1)).exitCode)
+        assertNull(parseWith(JSONObject().put("exitCode", 256)).exitCode)
+        assertNull(parseWith(JSONObject().put("exitCode", -2)).exitCode)
+        assertNull(parseWith(JSONObject().put("elapsedMs", 600001)).elapsedMs)
+        assertNull(parseWith(JSONObject().put("elapsedMs", -1)).elapsedMs)
+        assertNull(parseWith(JSONObject()).exitCode)
+    }
+
+    @Test
+    fun noMarkerHasNativeReasonAndJsonEmitsFieldsOnlyWhenSet() {
+        val v = StagedEnvSecretCore.parseVerification("nothing", null)
+        assertEquals("unreadable", v.status)
+        assertEquals("native_no_marker", v.reason)
+        assertEquals("native_no_marker", v.toJson().getString("reason"))
+        val j = StagedEnvSecretCore.notRun().toJson()
+        assertFalse(j.has("reason"))
+        assertFalse(j.has("exitCode"))
+        assertFalse(j.has("elapsedMs"))
+    }
+
+    @Test
+    fun presentValueCases() {
+        val v = value
+        fun pv(env: String) = StagedEnvSecretCore.presentValue(bytes(env), name)?.let { String(it, Charsets.US_ASCII) }
+        assertEquals(v, pv("$name=$v\n"))
+        assertEquals(v, pv("# c\nOTHER=x\nexport $name=\"$v\"\n$name=$v\n"))
+        assertNull(pv(""))
+        assertNull(pv("OTHER=$v\n"))
+        assertNull(pv("$name=$v\n$name=other-value-123\n"))
+        assertNull(pv("$name=short\n"))
+        assertNull(pv("$name=bad value here\n"))
+        assertNull(pv("$name=\n"))
+    }
+
+    @Test
+    fun matchesRequestBindsWithAndWithoutNewline() {
+        val plain = bytes(value)
+        val nl = bytes("$value\n")
+        val plainArgs = parsed(plain)
+        val nlArgs = parsed(nl)
+        assertTrue(StagedEnvSecretCore.matchesRequest(plain, plainArgs))
+        assertTrue(StagedEnvSecretCore.matchesRequest(plain, nlArgs))
+        assertTrue(StagedEnvSecretCore.matchesRequest(plain, plainArgs))
+        assertFalse(StagedEnvSecretCore.matchesRequest(bytes("test-value-0123456780"), plainArgs))
+        assertFalse(StagedEnvSecretCore.matchesRequest(bytes("test-value-0123456780"), nlArgs))
+        assertFalse(StagedEnvSecretCore.matchesRequest(bytes("$value-x"), nlArgs))
+    }
 }

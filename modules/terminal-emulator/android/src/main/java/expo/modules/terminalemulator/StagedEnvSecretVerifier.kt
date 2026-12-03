@@ -44,26 +44,27 @@ object StagedEnvSecretVerifier {
             LibExtractor.ensureExtracted(app).first
         } catch (e: Exception) {
             Log.w(TAG, "runtime extraction failed type=${e.javaClass.simpleName}")
-            return StagedEnvSecretCore.Verification("codex_failed", 0, 0, 0, null, emptyList(), null)
+            return StagedEnvSecretCore.Verification("codex_failed", 0, 0, 0, null, emptyList(), null, reason = "native_extract_failed")
         }
         val libPath = libDir.absolutePath
         val bashPath = LibExtractor.getBashPath(app)
         NativeExecEnvironment.seedTls(app, home.absolutePath)
-        val helper = writeHelper(app) ?: return StagedEnvSecretCore.Verification("codex_failed", 0, 0, 0, null, emptyList(), null)
+        val helper = writeHelper(app) ?: return StagedEnvSecretCore.Verification("codex_failed", 0, 0, 0, null, emptyList(), null, reason = "native_helper_write_failed")
         try {
             val command = NativeExecEnvironment.wrap(
                 libPath,
                 home.absolutePath,
-                "unset LD_PRELOAD && /system/bin/linker64 ${q("$libPath/node")} ${q(helper.absolutePath)} ${q(name)}",
+                "export SHELLY_LIB_DIR=${q(libPath)} && unset LD_PRELOAD && /system/bin/linker64 ${q("$libPath/node")} ${q(helper.absolutePath)} ${q(name)}",
             )
             val result = ShellyJNI.execSubprocess("/system/bin/linker64", bashPath, libPath, home.absolutePath, command, EXEC_TIMEOUT_MS)
             val exit = result.getOrNull(0)?.toIntOrNull() ?: -1
             val v = StagedEnvSecretCore.parseVerification(result.getOrNull(1), value)
-            Log.i(TAG, "$name check exit=$exit status=${v.status} calls=${v.toolCalls}/${v.completedCalls} resultChars=${v.resultChars}")
+            val stderrLen = result.getOrNull(2)?.length ?: 0
+            Log.i(TAG, "$name check exit=$exit status=${v.status} reason=${v.reason} stderrLen=$stderrLen calls=${v.toolCalls}/${v.completedCalls} resultChars=${v.resultChars}")
             return v
         } catch (e: Exception) {
             Log.w(TAG, "check failed type=${e.javaClass.simpleName}")
-            return StagedEnvSecretCore.Verification("codex_failed", 0, 0, 0, null, emptyList(), null)
+            return StagedEnvSecretCore.Verification("codex_failed", 0, 0, 0, null, emptyList(), null, reason = "native_exec_failed")
         } finally {
             runCatching { Os.remove(helper.path) }
         }
