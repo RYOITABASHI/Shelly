@@ -325,6 +325,8 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         // Barrier: wait for a launch already committing (it re-checked before
         // `stopped` flipped); none can begin after this returns.
         synchronized(commitLock) { }
+        // An in-flight env-secret job may still finish and write its result.
+        runCatching { envSecretExecutor.shutdown() }
         val t: HandlerThread? = synchronized(this) {
             stopped = true
             runCatching { observer?.stopWatching() }
@@ -500,6 +502,11 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         // else is run_agent's (an unknown tool is refused there at ARGS).
         if (request.tool == StreamFeedCore.OP) {
             processStreamFeed(request, name, claimed, now)
+            return
+        }
+        // apply_staged_env_secret (StagedEnvSecretCore): its own decision, rule only.
+        if (request.tool == StagedEnvSecretCore.OP) {
+            processEnvSecret(request, name, claimed, now)
             return
         }
         // The launcher submission reader (phase 2 D2) is answered here, never handed to RN.
@@ -682,6 +689,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         feed: Boolean = false,
         svc: ServiceControlDecision.Args? = null,
         install: Boolean = false,
+        envSecret: String? = null,
     ) {
         val dest = File(requestsDir, name)
         val token = File(handoffsDir, request.callId)
@@ -689,6 +697,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         when {
             svc != null -> svcAudit(svc.op, request.principal, svc, "handed_off")
             install -> installAudit(request, "handed_off")
+            envSecret != null -> envSecretAudit(request.principal, "handed_off", envSecret)
             feed -> feedAudit(request.principal, "handed_off")
             else -> audit("mcp_typed_op_handed_off", agentId, request.principal, null)
         }
@@ -709,6 +718,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         when {
             svc != null -> svcAudit(svc.op, request.principal, svc, "handoff_failed")
             install -> installAudit(request, "handoff_failed")
+            envSecret != null -> envSecretAudit(request.principal, "handoff_failed", envSecret)
             feed -> feedAudit(request.principal, "handoff_failed")
             else -> audit("mcp_typed_op_handoff_failed", agentId, request.principal, why)
         }
@@ -797,6 +807,98 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
     private fun feedAudit(principal: String?, code: String) {
         if (!IngressAuditWriter.appendStreamFeedLine(app, principal, code, null, null, null)) {
             Log.w(TAG, "audit line not written (${IngressAuditWriter.STREAM_FEED_KIND} $code)")
+        }
+    }
+
+    // ── apply_staged_env_secret (StagedEnvSecretCore / StagedEnvSecretStore) ──
+
+    private fun processEnvSecret(request: McpTypedOpDecision.Request, name: String, claimed: File, now: Long) {
+        when (val outcome = StagedEnvSecretCore.decide(request, envSecretSteps, now)) {
+            is StagedEnvSecretCore.Outcome.Refuse -> envSecretRefuse(request, claimed, outcome.refusal, outcome.name)
+            is StagedEnvSecretCore.Outcome.Execute -> envSecretExecute(request, claimed, outcome)
+            is StagedEnvSecretCore.Outcome.Handoff -> handOff(request, name, claimed, null, envSecret = outcome.name)
+        }
+    }
+
+    private fun envSecretRefuse(request: McpTypedOpDecision.Request, claimed: File, r: McpTypedOpDecision.Refusal, envName: String?) {
+        envSecretAudit(request.principal, r.code, envName)
+        writeResult(request.callId, StagedEnvSecretCore.errorResult(r))
+        delete(claimed)
+        Log.i(TAG, "apply_staged_env_secret refused (${r.code})")
+    }
+
+    /**
+     * A rule matched. Under [commitLock] the request is marked started; the
+     * store then re-checks STOP-ALL, the deadline, the epoch, the setting and
+     * that the same rule still matches right before the rename (it writes the
+     * `applying` line first). The Codex check runs after the write, outside
+     * the commit lock (stop() never waits on it), and its result is part of
+     * this request's one answer.
+     */
+    private fun envSecretExecute(request: McpTypedOpDecision.Request, claimed: File, x: StagedEnvSecretCore.Outcome.Execute) {
+        val started = commit {
+            IngressHaltCoordinator.begin(app, request.callId, IngressHaltCoordinator.State.STARTED)
+        }
+        if (!started) return
+        envSecretAudit(request.principal, "always_allowed", x.args.name)
+        Log.i(TAG, "always-allow rule ${x.ruleId} matched apply_staged_env_secret ${x.args.name}")
+        val deadline = request.receivedAtMs + McpTypedOpDecision.MAX_REQUEST_AGE_MS
+        // The write and the Codex check (up to ~200 s) run off the handler thread so
+        // other typed ops and stop() are not blocked. The row stays STARTED (and the
+        // claimed file is skipped by the orphan sweep via hasClaim) until
+        // writeResult -> IngressHaltCoordinator.complete.
+        val job = Runnable {
+            val json = try {
+                StagedEnvSecretStore.applyAndVerify(app, x.args, request.principal, deadline) {
+                    synchronized(commitLock) {
+                        when {
+                            !isCurrent() -> StagedEnvSecretCore.REVOKED
+                            !envSecretSteps.typedOpsOn() -> StagedEnvSecretCore.DISABLED
+                            envSecretSteps.matchRule(request.principal, x.args.name) != x.ruleId -> StagedEnvSecretCore.TARGET_CHANGED
+                            else -> null
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "env secret job failed type=${e.javaClass.simpleName}")
+                StagedEnvSecretCore.errorResult(StagedEnvSecretCore.WRITE_FAILED)
+            }
+            writeResult(request.callId, json)
+            delete(claimed)
+        }
+        try {
+            envSecretExecutor.execute(job)
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            // stop() shut the executor down: nothing was written.
+            writeResult(request.callId, StagedEnvSecretCore.errorResult(StagedEnvSecretCore.REVOKED))
+            delete(claimed)
+        }
+    }
+
+    /** One worker for apply_staged_env_secret jobs; shut down (not awaited) by stop(). */
+    private val envSecretExecutor: java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "ShellyEnvSecret").also { it.isDaemon = true }
+        }
+
+    private val envSecretSteps = object : StagedEnvSecretCore.Steps {
+        override fun typedOpsOn(): Boolean = steps.typedOpsOn()
+        override fun epochCurrent(): Boolean = isCurrent()
+        // Strict (only ENOENT is "off"), as put_stream_feed.
+        override fun halted(): Boolean = StreamFeedStore.haltedStrict(app)
+        override fun matchRule(principal: String, name: String): String? = try {
+            McpAlwaysAllowStore.findMatch(
+                McpAlwaysAllowStore.read(app).rules, principal, StagedEnvSecretCore.OP, StagedEnvSecretCore.target(name), null,
+            )?.id
+        } catch (e: Exception) {
+            null
+        }
+        override fun rnLive(): Boolean = steps.rnLive()
+    }
+
+    private fun envSecretAudit(principal: String?, code: String, envName: String?) {
+        if (!IngressAuditWriter.appendEnvSecretLine(app, principal, code, envName)) {
+            Log.w(TAG, "audit line not written (${IngressAuditWriter.ENV_SECRET_KIND} $code)")
         }
     }
 

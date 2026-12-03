@@ -16,6 +16,8 @@
 
 ## History
 
+- 2026-12-03: CC (`feat/apply-staged-env-secret`) added the typed op `apply_staged_env_secret` for placing a staged secret into `~/.shelly/agents/.env` and a Codex-based verification step. Implemented; on-device verification open; see P1 “ステージ済みシークレット配置 op `apply_staged_env_secret`”.
+
 - 2026-12-02: Codex recorded the remaining MCP ingress front-independence work and device verification under P1.
 
 - 2026-12-01: Codex (`feat/tailcat-transfer`) added the optional Tailcat pack, settings transfer screen, and single-file transfer helper. Android/APK verification remains open; see P1 “Tailcat temporary file transfer”.
@@ -111,6 +113,13 @@
 - 2026-08-15: AI Pane scrollback was forcibly snapped to the bottom while streaming or re-rendering. Fixed with 100 px near-bottom tracking, gated auto-scroll, and local-send reset; a jump-to-latest affordance remains a possible future enhancement.
 
 - 2026-08-15: Agent Chat / Ask panes had the same scrollback auto-follow bug class as AI Pane. Fixed with a 60 px near-bottom guard and local-send reset; Android device QA remains P2.
+
+### ステージ済みシークレット配置 op `apply_staged_env_secret` — 実装済み・実機未検証 (P1)（2026-12-03、ブランチ `feat/apply-staged-env-secret`）
+
+- **実装済み**: CLAUDE.md の Architecture Decisions「ステージ済みシークレットの配置は型付き op `apply_staged_env_secret`」の行を参照（`StagedEnvSecretCore.kt` / `StagedEnvSecretStore.kt` / `StagedEnvSecretVerifier.kt`、`McpTypedOpConsumer` の経路、`scripts/shelly-env-secret-verify.js`）。値はコード・ログ・監査・結果のいずれにも出ない。
+- **残り（実機 E2E）**: (1) 初回は「常に許可」を一度タップして一回限りの設定にする（以後はタップなし）、(2) `~/.shelly/agents/.env` のバイト数が増える、(3) ステージファイルが削除される、(4) Codex の `search_articles` が結果を返す。
+- **既知の制限**: (a) Codex の確認中（最大約 200 秒）はコンシューマースレッドがブロックされる。(b) 許可リストは `AIDB_API_KEY` の 1 件のみ。(c) aidb から返るタイトルは信頼できないデータとして扱い、指示として解釈しない。
+- **Why not now**: 実機での E2E が未了のため完了扱いにしない。
 
 ### MCP の背面 ingress — Phase A（service_control / request_pipeline_refire のネイティブ処理）実装済み・実機 / JVM テスト未検証、Phase B 未着手（2026-11-28、ブランチ `feat/mcp-native-service-control`、P1）
 

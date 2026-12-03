@@ -104,6 +104,9 @@ import {
   type StreamFeedStoreFailureCode,
 } from '@/lib/mcp-stream-feed';
 import {
+  ENV_SECRET_OP, envSecretTarget, isEnvSecretName, parseEnvSecretResult, validateEnvSecretArgs,
+} from '@/lib/mcp-env-secret';
+import {
   parseServiceControlResult, SERVICE_FAILURE_CODES, serviceControlRuleBind, serviceControlRuleLabel,
   serviceControlRuleTarget, validateServiceControlArgs, type ServiceControlErrorCode,
 } from '@/lib/mcp-service-control';
@@ -1078,6 +1081,8 @@ async function callTool(
       return runAgentTool(args, epoch, ingress, callId, deadlineMs);
     case 'put_stream_feed':
       return streamFeedTool(args, epoch, ingress, callId, deadlineMs);
+    case 'apply_staged_env_secret':
+      return envSecretTool(args, epoch, ingress, callId, deadlineMs);
     case 'get_run_result':
       return getRunResultTool(args, epoch, ingress);
     default:
@@ -1898,6 +1903,147 @@ async function streamFeedTool(
     return await store({ via: 'tap' });
   } catch {
     return refuse('native_error', 'the feed could not be stored');
+  }
+}
+
+/**
+ * apply_staged_env_secret (lib/mcp-env-secret.ts): places one allow-listed key
+ * from a file the owner staged in the app's external files dir. The request
+ * carries only name / sha256 / size; the value never enters JS. Order:
+ * setting, arguments, epoch, STOP-ALL, native support, deadline, then (1) an
+ * always-allow rule for (principal, apply_staged_env_secret, `env-secret:NAME`),
+ * (2) `not_attended` when Shelly is not in the foreground, (3) the dialog.
+ * There is NO "Skip all approvals" step (owner spec: rule or tap only).
+ * Native validates again and writes the outcome lines itself.
+ */
+type ToolErrorCode = Extract<ToolResult, { ok: false }>['code'];
+
+async function envSecretTool(
+  args: Record<string, unknown>, epoch: number, ingress: McpIngress, callId: string,
+  deadlineMs: number,
+): Promise<ToolResult> {
+  const lineBase = { kind: 'mcp_env_secret', event: 'mcp_env_secret', principal: ingress.principal };
+  const rawName = typeof args?.name === 'string' ? args.name.slice(0, 40) : '';
+  const audit = async (code: string): Promise<void> => {
+    try {
+      const ok = await TerminalEmulator.appendMcpIngressAudit?.(null, JSON.stringify({ ...lineBase, code, ...(isEnvSecretName(rawName) ? { name: rawName } : {}) }));
+      if (!ok) logError('MCPBridge', `apply_staged_env_secret audit line not written (${code})`);
+    } catch {
+      logError('MCPBridge', `apply_staged_env_secret audit line not written (${code})`);
+    }
+  };
+  const refuse = async (code: string, error: string): Promise<ToolResult> => {
+    if (epoch !== queueEpoch) {
+      await audit('revoked');
+      return { ok: false, error: REVOKED_ERROR, code: 'revoked' };
+    }
+    await audit(code);
+    return { ok: false, error, code: code as ToolErrorCode };
+  };
+
+  if (!typedOpsEnabled()) return refuse('disabled', TYPED_OPS_DISABLED_MESSAGE);
+  const valid = validateEnvSecretArgs(args);
+  if ('message' in valid) return refuse(valid.code, valid.message);
+  if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+  if (await stopAllActive()) return refuse('halted', 'all agents are stopped (STOP-ALL is on)');
+  if (typeof TerminalEmulator.applyStagedEnvSecret !== 'function') return refuse('native_error', 'apply_staged_env_secret is not available in this build');
+  if (Date.now() >= deadlineMs) return refuse('timeout', 'the request expired before it could be shown for approval');
+
+  const { name, expectedSha256, expectedBytes } = valid.args;
+  const op = ENV_SECRET_OP;
+  const target = envSecretTarget(name);
+  const principalTag = ingress.principal.slice(0, 8);
+  const tag = `name=${name} bytes=${expectedBytes}`;
+  const ruleGone = 'the always-allow rule no longer applies (removed, or the rules became unreadable); call apply_staged_env_secret again';
+
+  const place = async (auth: { via: 'tap' } | { via: 'rule'; ruleId: string }): Promise<ToolResult> => {
+    if (auth.via === 'rule') {
+      if (!(await mcpAlwaysAllowMatches(ingress.principal, op, target, null))) return refuse('target_changed', ruleGone);
+      const still = findAlwaysAllowMatch((await listMcpAlwaysAllowRules()).rules, ingress.principal, op, target, null);
+      if (!still || still.id !== auth.ruleId) return refuse('target_changed', ruleGone);
+    }
+    if (!typedOpsEnabled()) return refuse('disabled', TYPED_OPS_DISABLED_MESSAGE);
+    if (await stopAllActive()) return refuse('halted', 'all agents are stopped (STOP-ALL is on)');
+    if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+    if (Date.now() >= deadlineMs) return refuse('timeout', 'the request expired before the key could be placed');
+
+    let raw: unknown;
+    try {
+      raw = await TerminalEmulator.applyStagedEnvSecret!(name, expectedSha256, expectedBytes, ingress.principal, deadlineMs, callId);
+    } catch {
+      return refuse('native_error', 'the key could not be placed');
+    }
+    // Native returned: the value may already be placed, so report its result regardless of the epoch.
+    const parsed = parseEnvSecretResult(raw, name);
+    if (!parsed) {
+      await audit('native_error');
+      return { ok: false, error: 'could not read the placement result; check the audit log', code: 'native_error' };
+    }
+    // Native wrote the outcome line itself.
+    if ('error' in parsed) {
+      logInfo('MCPBridge', `apply_staged_env_secret not applied (${parsed.code}, ${tag}, principal=${principalTag})`);
+      return { ok: false, error: parsed.error, code: parsed.code as ToolErrorCode };
+    }
+    logInfo('MCPBridge', `apply_staged_env_secret done (${tag}, principal=${principalTag})`);
+    return parsed;
+  };
+
+  try {
+    // 1. always-allow rule (only after every refusal class above).
+    if (await mcpAlwaysAllowMatches(ingress.principal, op, target, null)) {
+      const rule = findAlwaysAllowMatch((await listMcpAlwaysAllowRules()).rules, ingress.principal, op, target, null);
+      if (rule) {
+        logInfo('MCPBridge', `always-allow rule ${rule.id} matched apply_staged_env_secret (principal=${principalTag})`);
+        await audit('always_allowed');
+        return await place({ via: 'rule', ruleId: rule.id });
+      }
+      logError('MCPBridge', 'always-allow rule matched apply_staged_env_secret but could not be listed; asking instead');
+    }
+
+    // No "Skip all approvals" step: a key is placed by a rule or a tap only.
+
+    // 2. Nobody to ask: refuse at once, never queue a dialog in the background.
+    const notAttended = 'Shelly is not in the foreground on the phone and no always-allow rule matches; nobody can approve this now';
+    if (!appIsForeground()) {
+      logInfo('MCPBridge', 'apply_staged_env_secret refused (not_attended)');
+      return await refuse('not_attended', notAttended);
+    }
+
+    // 3. Dialog (deny / once / always allow this client to place this key).
+    await audit('approval_requested');
+    if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+    if (!appIsForeground()) {
+      logInfo('MCPBridge', 'apply_staged_env_secret refused (not_attended)');
+      return await refuse('not_attended', notAttended);
+    }
+    const dialogBudgetMs = Math.min(approvalTimeoutMs, deadlineMs - Date.now() - DIALOG_DEADLINE_MARGIN_MS);
+    if (!(dialogBudgetMs > 0)) return refuse('timeout', 'the request expired before it could be shown for approval');
+    const label = t('mcp.env_secret_rule_label', { name });
+    const { decision } = await requestApprovalDetailed({
+      kind: 'apply_staged_env_secret',
+      summary: t('mcp.approval_env_secret', { name }),
+      detail: t('mcp.approval_env_secret_detail', { name, bytes: String(expectedBytes), sha: expectedSha256.slice(0, 12) }),
+      origin: ingress,
+      alwaysAllowable: { op, targetLabel: label },
+    }, dialogBudgetMs, approvalTimeoutMs, callId);
+    if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+    if (decision === 'deny') return refuse('denied', 'denied by user (or timed out waiting for a response)');
+    if (Date.now() >= deadlineMs) return refuse('timeout', 'the approval came after the request expired');
+    if (decision === 'always') {
+      const added = await addMcpAlwaysAllowRule(ingress.principal, op, target, null, label, null, callId);
+      if (added.ok) {
+        logInfo('MCPBridge', `always-allow rule ${added.id} ${added.code} for apply_staged_env_secret (principal=${principalTag})`);
+        await audit('always_allow_saved');
+      } else {
+        logError('MCPBridge', `always-allow rule not saved (${added.code}); placing once`);
+        await audit('always_allow_not_saved');
+        showToast('mcp.always_allow_not_saved_env_secret', 'The "always allow" rule could not be saved. The key is placed this once.');
+      }
+    }
+    // A tap authorized this call itself (once or always): no rule re-match.
+    return await place({ via: 'tap' });
+  } catch {
+    return refuse('native_error', 'the key could not be placed');
   }
 }
 
@@ -2891,7 +3037,7 @@ let stopped = true;
 const inFlightRequestFiles = new Set<string>();
 
 /** Typed ops arrive in requests/ only through the native consumer's handoff. */
-const TYPED_REQUEST_TOOLS: ReadonlySet<string> = new Set(['run_agent', 'put_stream_feed']);
+const TYPED_REQUEST_TOOLS: ReadonlySet<string> = new Set(['run_agent', 'put_stream_feed', 'apply_staged_env_secret']);
 /** So do raw tools (McpRawToolConsumer, scripts/shelly-mcp-server.js RAW_REQUEST_TOOLS). */
 const RAW_REQUEST_TOOLS: ReadonlySet<string> = new Set(['run_command', 'write_file']);
 export const HANDOFFS_DIR = `${QUEUE_DIR}/handoffs`;

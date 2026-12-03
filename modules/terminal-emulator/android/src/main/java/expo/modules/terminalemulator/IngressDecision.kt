@@ -51,6 +51,8 @@ object IngressDecision {
     const val OP_RUN_AGENT = "run_agent"
     const val OP_SUBMIT_INSTRUCTION = "submit_instruction"
     const val OP_PUT_STREAM_FEED = "put_stream_feed"
+    // A value-free staged secret appended to ~/.shelly/agents/.env (StagedEnvSecretCore).
+    const val OP_APPLY_STAGED_ENV_SECRET = "apply_staged_env_secret"
     // Phase 2 D2: the reader of launcher submissions (LauncherSubmissionCore).
     const val OP_GET_LAUNCHER_SUBMISSION = "get_launcher_submission"
     const val OP_LIST_LAUNCHER_SUBMISSIONS = "list_launcher_submissions"
@@ -82,6 +84,16 @@ object IngressDecision {
         // launcher reads and nothing in Shelly executes. No TARGET (the sink is
         // fixed), no action consent / step 7 / idempotency (it starts nothing).
         OP_PUT_STREAM_FEED to setOf(
+            Stage.SETTING, Stage.ARGS, Stage.EPOCH, Stage.STOP_ALL, Stage.ALWAYS_ALLOW,
+        ),
+        // A staged secret placed into .env (StagedEnvSecretCore). The value
+        // never travels in the request (it is read from a fixed staged file),
+        // so there is no content to taint-check. No APPROVE_ALL: the blanket
+        // "Skip all approvals" switch never writes a secret; only a per-name
+        // always-allow rule (made by an "always allow" tap) or a tap does. No
+        // TARGET to resolve (the name is allow-listed), no action consent /
+        // step 7 / idempotency (it starts no run; a repeat is already_present).
+        OP_APPLY_STAGED_ENV_SECRET to setOf(
             Stage.SETTING, Stage.ARGS, Stage.EPOCH, Stage.STOP_ALL, Stage.ALWAYS_ALLOW,
         ),
         // The launcher submission reader (phase 2 fact sheet §4, D2). No

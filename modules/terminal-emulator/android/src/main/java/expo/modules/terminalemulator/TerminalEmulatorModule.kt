@@ -2180,6 +2180,35 @@ class TerminalEmulatorModule : Module() {
             }
         }
 
+        // apply_staged_env_secret (StagedEnvSecretStore.kt): the RN MCP bridge
+        // places a staged secret it was handed after the approval tap or a
+        // rule match. Native re-validates the three arguments, reads the staged
+        // file itself, re-checks STOP-ALL / the deadline, writes the audit lines
+        // and runs the Codex check. Returns the final ToolResult JSON. The
+        // value never crosses into JS: no argument or result carries it.
+        AsyncFunction("applyStagedEnvSecret") Coroutine { name: String, expectedSha256: String, expectedBytes: Double, principal: String, deadlineMs: Double, callId: String ->
+            withContext(Dispatchers.IO) {
+                val ctx = requireReactContext()
+                if (!expectedBytes.isFinite() || !deadlineMs.isFinite()) {
+                    StagedEnvSecretCore.errorResult(McpTypedOpDecision.Refusal("invalid_params", "invalid arguments"))
+                } else if (!IngressHaltCoordinator.begin(ctx, callId, IngressHaltCoordinator.State.STARTED, StagedEnvSecretCore.OP)) {
+                    StagedEnvSecretCore.errorResult(StagedEnvSecretCore.HALTED)
+                } else {
+                    val p = if (McpAlwaysAllowStore.isValidPrincipal(principal)) principal else null
+                    val args = org.json.JSONObject().put("name", name).put("expectedSha256", expectedSha256).put("expectedBytes", expectedBytes)
+                    val deadline = if (deadlineMs > 0) deadlineMs.toLong() else 0L
+                    when (val checked = StagedEnvSecretCore.validate(args)) {
+                        is StagedEnvSecretCore.Args -> StagedEnvSecretStore.applyAndVerify(ctx, checked, p, deadline)
+                        is McpTypedOpDecision.Refusal -> {
+                            IngressAuditWriter.appendEnvSecretLine(ctx, p, checked.code, null)
+                            StagedEnvSecretCore.errorResult(checked)
+                        }
+                        else -> StagedEnvSecretCore.errorResult(McpTypedOpDecision.Refusal("invalid_params", "invalid arguments"))
+                    }
+                }
+            }
+        }
+
         // Trusted callers of the launcher ingress (TrustedCallerStore; D6: the
         // package and certificate pins are entered on the device, never shipped).
         // Only Settings calls these; no file, queue or shell command reaches them.
