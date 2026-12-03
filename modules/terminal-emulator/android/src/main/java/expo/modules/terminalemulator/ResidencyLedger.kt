@@ -279,18 +279,31 @@ object ResidencyLedger {
         }
     }
 
+    private fun readServiceRecord(home: File, id: String): ManagedServices.Record? {
+        val text = runCatching {
+            val f = File(home, "${ManagedServices.serviceDir(id)}/${ManagedServices.RECORD_FILE}")
+            val st = Os.lstat(f.path)
+            if (!OsConstants.S_ISREG(st.st_mode) || st.st_size > 4096) null else f.readText()
+        }.getOrNull()
+        return ManagedServices.parseRecord(text)
+    }
+
     /** A service should be running (started, never stopped on purpose): ticks are armed for it. */
     private fun anyWanted(context: Context): Boolean {
         val home = HomeInitializer.getHomeDir(context)
-        return ManagedServices.REGISTRY.keys.any { id ->
-            val text = runCatching {
-                val f = File(home, "${ManagedServices.serviceDir(id)}/${ManagedServices.RECORD_FILE}")
-                val st = Os.lstat(f.path)
-                if (!OsConstants.S_ISREG(st.st_mode) || st.st_size > 4096) null else f.readText()
-            }.getOrNull()
-            val rec = ManagedServices.parseRecord(text)
-            rec != null && (rec.stoppedAt == null || rec.haltStop)
-        }
+        return ManagedServices.REGISTRY.keys.any { ResidencyLedgerCore.isWanted(readServiceRecord(home, it)) }
+    }
+
+    private fun shouldReconcileOnTick(context: Context): Boolean {
+        val home = HomeInitializer.getHomeDir(context)
+        val services = ManagedServices.REGISTRY.values.asSequence()
+            .filter { it.autostart && !ManagedServiceSupervisor.ownsService(it.id) }
+            .mapNotNull { spec ->
+                val record = readServiceRecord(home, spec.id)
+                if (!ResidencyLedgerCore.isWanted(record)) return@mapNotNull null
+                ResidencyLedgerCore.TickService(spec.autostart, record, ManagedServiceSupervisor.status(context, spec))
+            }
+        return ResidencyLedgerCore.shouldReconcileOnTick(services)
     }
 
     /**
@@ -338,7 +351,8 @@ object ResidencyLedger {
     /**
      * ACTION_RESIDENCY_TICK: under a partial WakeLock, one `tick` line per
      * known service (with /health for a health-checked one), then the next
-     * tick armed while a service is wanted. [done] runs on a background thread
+     * tick armed while a service is wanted and reconciliation requested for a
+     * wanted autostart service that lost its process. [done] runs on a background thread
      * when finished (or after [TICK_WAIT_MS] at the latest).
      */
     fun onTick(context: Context, done: () -> Unit) {
@@ -359,6 +373,7 @@ object ResidencyLedger {
                 val barrier = executor.submit { }
                 runCatching { barrier.get(TICK_WAIT_MS, TimeUnit.MILLISECONDS) }
                 if (anyWanted(app)) armAt(app, System.currentTimeMillis() + ResidencyLedgerCore.TICK_MS)
+                if (shouldReconcileOnTick(app)) ManagedServiceSupervisor.reconcileInBackground(app, "tick")
             } catch (e: Throwable) {
                 Log.w(TAG, "residency tick failed type=${e.javaClass.simpleName}")
             } finally {

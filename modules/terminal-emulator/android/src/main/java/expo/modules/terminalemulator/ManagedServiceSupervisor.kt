@@ -620,11 +620,12 @@ object ManagedServiceSupervisor {
         }
     }
 
+    /** A restart is pending, or a registered process is still owned by its waiter. */
+    internal fun ownsService(id: String): Boolean =
+        synchronized(lock) { pending.containsKey(id) || running.containsKey(id) }
+
     private fun reconcileOne(context: Context, spec: ManagedServices.Spec, reason: String) {
-        // A restart is already waiting, or a process this supervisor spawned is
-        // still registered (alive, or exited with its waiter not done yet): the
-        // exit path owns this service.
-        if (synchronized(lock) { pending.containsKey(spec.id) || running.containsKey(spec.id) }) return
+        if (ownsService(spec.id)) return
         // Never started here, or stopped on purpose: nothing to read further
         // before the status check.
         val record = readRecord(context, spec.id) ?: return
