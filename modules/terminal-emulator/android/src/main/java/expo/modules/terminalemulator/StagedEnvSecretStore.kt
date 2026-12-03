@@ -297,7 +297,7 @@ object StagedEnvSecretStore {
 
     private fun syncDir(dir: File) {
         try {
-            val fd = Os.open(dir.path, OsConstants.O_RDONLY or OsConstants.O_DIRECTORY or OsConstants.O_CLOEXEC, 0)
+            val fd = Os.open(dir.path, OsConstants.O_RDONLY or OsConstants.O_CLOEXEC, 0)
             try { Os.fsync(fd) } finally { runCatching { Os.close(fd) } }
         } catch (e: Exception) {
             // Best effort (some file systems refuse fsync on a directory).
