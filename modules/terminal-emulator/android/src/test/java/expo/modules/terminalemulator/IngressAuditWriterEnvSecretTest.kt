@@ -48,7 +48,7 @@ class IngressAuditWriterEnvSecretTest {
     fun rejectsNamesOutsideTheAllowList() {
         assertNull(build(name = "OTHER_KEY"))
         assertNull(build(name = "aidb_api_key"))
-        assertNull(build(name = "AIDB_API_KEY=secret-value-123"))
+        assertNull(build(name = "AIDB_API_KEY=x"))
         assertNull(build(name = ""))
     }
 
