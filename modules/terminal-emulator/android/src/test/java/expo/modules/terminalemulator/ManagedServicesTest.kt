@@ -11,20 +11,19 @@ import org.junit.Test
 /** The pure half of the service_control supervisor (ManagedServices.kt). */
 class ManagedServicesTest {
     private val delivery = ManagedServices.spec("article-delivery")!!
-    private val executor = ManagedServices.spec("council-executor")!!
     private val launch = delivery.launch!!
     private val now = 1_764_000_000_000L
     private val stale = delivery.heartbeat!!.staleMs
 
     @Test
     fun registryIsClosed() {
-        assertEquals(listOf("article-delivery", "council-executor"), ManagedServices.REGISTRY.keys.toList())
+        assertEquals(listOf("article-delivery"), ManagedServices.REGISTRY.keys.toList())
         assertNull(ManagedServices.spec("Article-Delivery"))
         assertNull(ManagedServices.spec("../agents"))
         assertNull(ManagedServices.spec(""))
         assertNull(ManagedServices.spec(null))
         assertNull(ManagedServices.spec("council-facade"))
-        assertNull(executor.launch)
+        assertNull(ManagedServices.spec("council-executor"))
         assertEquals(".shelly/agents/.env.article-delivery.js", launch.script)
         assertEquals(listOf("loop"), launch.args)
         assertEquals(11 * 60_000L, stale)
@@ -126,7 +125,7 @@ class ManagedServicesTest {
         val fresh = ManagedServices.Beat(6293, now - 30_000)
         val old = ManagedServices.Beat(6293, now - stale - 1)
 
-        assertEquals(ManagedServices.State.NOT_CONFIGURED, ManagedServices.decide(executor, null, null, null, now).state)
+        assertEquals(ManagedServices.State.NOT_CONFIGURED, ManagedServices.decide(delivery.copy(launch = null), null, null, null, now).state)
 
         val running = ManagedServices.decide(delivery, live, null, fresh, now)
         assertEquals(ManagedServices.State.RUNNING, running.state)
@@ -163,10 +162,8 @@ class ManagedServicesTest {
 
     @Test
     fun decideTreatsAResolvedHealthCheckLikeAHeartbeat() {
-        // A resolved council-executor Spec (REGISTRY's own entry stays launch=null;
-        // this is the shape ManagedServiceSupervisor builds from the on-device file).
-        val resolved = executor.copy(
-            launch = launch.copy(script = "council-spike/dist/executor/server.js", workDir = "council-spike"),
+        val resolved = delivery.copy(
+            heartbeat = null,
             health = ManagedServices.HealthCheck(port = 8791, timeoutMs = 1_500L, staleMs = 60_000L),
         )
         val live = ManagedServices.Live(4242, now - 10_000, supervised = true)
@@ -280,9 +277,9 @@ class ManagedServicesTest {
         assertNull(IngressAuditWriter.buildServiceControlLine(now, p, "start", "other", "started"))
         assertNull(IngressAuditWriter.buildServiceControlLine(now, p, "start", "article-delivery", "Started!"))
 
-        val fromRn = IngressAuditWriter.buildServiceControlLineFromJson(now,
-            """{"kind":"mcp_service_control","event":"mcp_service_control","principal":"$p","action":"stop","serviceId":"council-executor","code":"denied"}""")
-        assertEquals("denied", JSONObject(fromRn!!).getString("code"))
+        val fromRn = """{"kind":"mcp_service_control","event":"mcp_service_control","principal":"$p","action":"stop","serviceId":"article-delivery","code":"denied"}"""
+        assertEquals("denied", JSONObject(IngressAuditWriter.buildServiceControlLineFromJson(now, fromRn)!!).getString("code"))
+        assertNull(IngressAuditWriter.buildServiceControlLineFromJson(now, fromRn.replace("article-delivery", "council-executor")))
         // Unchecked arguments: the refusal line names neither, and only that code may omit them.
         assertNotNull(IngressAuditWriter.buildServiceControlLineFromJson(now,
             """{"kind":"mcp_service_control","event":"mcp_service_control","principal":"$p","code":"invalid_params"}"""))
@@ -290,22 +287,6 @@ class ManagedServicesTest {
         // Extra fields (a path, a command) are refused.
         assertNull(IngressAuditWriter.buildServiceControlLineFromJson(now,
             """{"kind":"mcp_service_control","event":"mcp_service_control","principal":"$p","action":"start","serviceId":"article-delivery","code":"x","path":"/sdcard"}"""))
-    }
-
-    @Test
-    fun executorRecordRoundTripsAndRejectsInvalidScripts() {
-        val r = ManagedServices.Record(6293, "123", 1_000L, script = "council-spike/dist/executor/server.js")
-        assertEquals(r, ManagedServices.parseRecord(ManagedServices.encodeRecord(r)))
-        // A record without script (article-delivery) round-trips without one.
-        val plain = ManagedServices.Record(6293, "123", 1_000L)
-        assertFalse(JSONObject(ManagedServices.encodeRecord(plain)).has("script"))
-        // Any other script value is dropped, never the record itself.
-        for (bad in listOf("../x/dist/executor/server.js", "a/b/dist/executor/server.js", "x/dist/other.js", "/abs/dist/executor/server.js")) {
-            val parsed = ManagedServices.parseRecord("""{"v":1,"pid":6293,"startTime":"123","startedAt":1000,"script":"$bad"}""")
-            assertNotNull(parsed)
-            assertNull(parsed!!.script)
-            assertFalse(JSONObject(ManagedServices.encodeRecord(r.copy(script = bad))).has("script"))
-        }
     }
 
     private fun http(head: String, body: String): ByteArray = (head + "\r\n\r\n" + body).toByteArray(Charsets.UTF_8)
@@ -341,36 +322,37 @@ class ManagedServicesTest {
         val canon = "/data/data/x/files/home"
         // article-delivery: unchanged absolute spelling.
         assertEquals(abs, ManagedServices.commandHome(launch, abs, canon))
-        // council-executor (workDir set): the canonical path node's ESM entry check compares against.
-        val executor = launch.copy(script = "council-spike/dist/executor/server.js", workDir = "council-spike")
-        assertEquals(canon, ManagedServices.commandHome(executor, abs, canon))
-        val cmd = ManagedServices.hostCommand(executor, ManagedServices.commandHome(executor, abs, canon), "/l", "$abs/log")
-        assertTrue(cmd.contains("'$canon/council-spike/dist/executor/server.js'"))
+        // With a workDir override, node's ESM entry check uses the canonical path.
+        val custom = launch.copy(script = "example/dist/server.js", workDir = "example")
+        assertEquals(canon, ManagedServices.commandHome(custom, abs, canon))
+        val cmd = ManagedServices.hostCommand(custom, ManagedServices.commandHome(custom, abs, canon), "/l", "$abs/log")
+        assertTrue(cmd.contains("'$canon/example/dist/server.js'"))
         // Unknown or relative canonical form: falls back to the absolute one.
-        assertEquals(abs, ManagedServices.commandHome(executor, abs, null))
-        assertEquals(abs, ManagedServices.commandHome(executor, abs, "relative"))
+        assertEquals(abs, ManagedServices.commandHome(custom, abs, null))
+        assertEquals(abs, ManagedServices.commandHome(custom, abs, "relative"))
     }
 
     @Test
     fun serviceControlSpecAuditLineIsClosed() {
         val digest = "a".repeat(64)
-        val line = IngressAuditWriter.buildServiceControlSpecLine(now, "council-executor", true, "ok", digest)
+        assertNull(IngressAuditWriter.buildServiceControlSpecLine(now, "council-executor", true, "ok", digest))
+        val line = IngressAuditWriter.buildServiceControlSpecLine(now, "article-delivery", true, "ok", digest)
         assertNotNull(line)
         val o = JSONObject(line!!)
         assertEquals("mcp_service_control_spec", o.getString("kind"))
         assertEquals("mcp_service_control_spec", o.getString("event"))
-        assertEquals("council-executor", o.getString("serviceId"))
+        assertEquals("article-delivery", o.getString("serviceId"))
         assertTrue(o.getBoolean("ok"))
         assertEquals("ok", o.getString("reason"))
         assertEquals(digest, o.getString("digest"))
         // A refused reading carries no digest; an "ok" one must have one.
-        val refused = IngressAuditWriter.buildServiceControlSpecLine(now, "council-executor", false, "bad_json", null)
+        val refused = IngressAuditWriter.buildServiceControlSpecLine(now, "article-delivery", false, "bad_json", null)
         assertNotNull(refused)
         assertFalse(JSONObject(refused!!).has("digest"))
-        assertNull(IngressAuditWriter.buildServiceControlSpecLine(now, "council-executor", true, "ok", null))
-        assertNull(IngressAuditWriter.buildServiceControlSpecLine(now, "council-executor", true, "ok", "not-hex"))
+        assertNull(IngressAuditWriter.buildServiceControlSpecLine(now, "article-delivery", true, "ok", null))
+        assertNull(IngressAuditWriter.buildServiceControlSpecLine(now, "article-delivery", true, "ok", "not-hex"))
         assertNull(IngressAuditWriter.buildServiceControlSpecLine(now, "other", true, "ok", digest))
-        assertNull(IngressAuditWriter.buildServiceControlSpecLine(now, "council-executor", true, "Not Lowercase!", digest))
+        assertNull(IngressAuditWriter.buildServiceControlSpecLine(now, "article-delivery", true, "Not Lowercase!", digest))
     }
 
     // ── S2: automatic recovery ─────────────────────────────────────────────
@@ -384,10 +366,8 @@ class ManagedServicesTest {
     )
 
     @Test
-    fun bothServicesAreAutostart() {
-        assertTrue(ManagedServices.REGISTRY.values.all { it.autostart })
-        // A resolved copy keeps it (resolvedSpec uses copy()).
-        assertTrue(executor.copy(launch = launch).autostart)
+    fun articleDeliveryAutostarts() {
+        assertTrue(delivery.autostart)
     }
 
     @Test
@@ -485,11 +465,10 @@ class ManagedServicesTest {
         assertEquals(ManagedServices.ReconcileAction.HALTED_STOP, act(delivery, rec(), alive, true))
         assertEquals(ManagedServices.ReconcileAction.ADOPT, act(delivery, rec(), alive, false))
         // Healthy but no verifiable pid: left alone.
-        val f = executor.copy(launch = launch)
-        assertEquals(ManagedServices.ReconcileAction.UNVERIFIED, act(f, rec(), st(ManagedServices.State.RUNNING), false))
+        assertEquals(ManagedServices.ReconcileAction.UNVERIFIED, act(delivery, rec(), st(ManagedServices.State.RUNNING), false))
         // No usable launch spec (or only a stop-only identity).
-        assertEquals(ManagedServices.ReconcileAction.NOT_CONFIGURED, act(executor, rec(), st(ManagedServices.State.NOT_CONFIGURED), false))
-        assertEquals(ManagedServices.ReconcileAction.NOT_CONFIGURED, act(f.copy(stopOnly = true), rec(), dead, false))
+        assertEquals(ManagedServices.ReconcileAction.NOT_CONFIGURED, act(delivery.copy(launch = null), rec(), st(ManagedServices.State.NOT_CONFIGURED), false))
+        assertEquals(ManagedServices.ReconcileAction.NOT_CONFIGURED, act(delivery.copy(stopOnly = true), rec(), dead, false))
     }
 
     @Test
@@ -499,13 +478,11 @@ class ManagedServicesTest {
         val userStop = rec(stoppedAt = now)
         val haltStop = userStop.copy(haltStop = true)
 
-        for (spec in listOf(delivery, executor.copy(launch = launch))) {
-            assertEquals(ManagedServices.ReconcileAction.NONE, ManagedServices.reconcileAction(spec, userStop, stopped, true))
-            assertEquals(ManagedServices.ReconcileAction.NONE, ManagedServices.reconcileAction(spec, userStop, stopped, false))
-            assertEquals(ManagedServices.ReconcileAction.HALTED, ManagedServices.reconcileAction(spec, haltStop, stopped, true))
-            assertEquals(ManagedServices.ReconcileAction.START, ManagedServices.reconcileAction(spec, haltStop, stopped, false))
-            assertEquals(ManagedServices.ReconcileAction.ADOPT, ManagedServices.reconcileAction(spec, haltStop, survivor, false))
-        }
+        assertEquals(ManagedServices.ReconcileAction.NONE, ManagedServices.reconcileAction(delivery, userStop, stopped, true))
+        assertEquals(ManagedServices.ReconcileAction.NONE, ManagedServices.reconcileAction(delivery, userStop, stopped, false))
+        assertEquals(ManagedServices.ReconcileAction.HALTED, ManagedServices.reconcileAction(delivery, haltStop, stopped, true))
+        assertEquals(ManagedServices.ReconcileAction.START, ManagedServices.reconcileAction(delivery, haltStop, stopped, false))
+        assertEquals(ManagedServices.ReconcileAction.ADOPT, ManagedServices.reconcileAction(delivery, haltStop, survivor, false))
     }
 
     @Test
@@ -516,7 +493,7 @@ class ManagedServicesTest {
                 val code = ManagedServices.autoCode(p, c)
                 assertTrue(code, re.matches(code))
                 assertEquals("${p}_$c", code)
-                assertNotNull(IngressAuditWriter.buildServiceControlLine(now, null, "start", "council-executor", code))
+                assertNotNull(IngressAuditWriter.buildServiceControlLine(now, null, "start", "article-delivery", code))
             }
         }
         for (c in listOf("restart_scheduled", "restart_limit", "restart_record_failed", "reconcile_restart_limit", "reconcile_unverified", "reconcile_halted", "adopt_failed")) {

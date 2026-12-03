@@ -51,7 +51,7 @@ class ServiceControlDecisionTest {
     @Test
     fun bindsMatchTheTsDerivation() {
         val binds = fixture.getJSONArray("binds")
-        assertTrue(binds.length() >= 9)
+        assertTrue(binds.length() >= 6)
         for (i in 0 until binds.length()) {
             val b = binds.getJSONObject(i)
             val a = ServiceControlDecision.validate(b.getString("tool"), b.getJSONObject("args")) as ServiceControlDecision.Args
@@ -110,6 +110,14 @@ class ServiceControlDecisionTest {
     }
 
     private val start = JSONObject().put("action", "start").put("serviceId", "article-delivery")
+
+    @Test
+    fun retiredServiceIsRefusedLikeAnyUnknownId() {
+        fun validate(id: String) = ServiceControlDecision.validateService(JSONObject().put("action", "start").put("serviceId", id))
+        val refusal = ServiceControlDecision.Refusal("invalid_params", "serviceId must be one of: article-delivery")
+        assertEquals(refusal, validate("unknown"))
+        assertEquals(refusal, validate("council-executor"))
+    }
 
     @Test
     fun ladderOrderIsRns() {

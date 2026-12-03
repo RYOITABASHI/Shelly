@@ -143,9 +143,6 @@ class TerminalSessionService : Service() {
         createNotificationChannel()
         instance = this
         runCatching { IngressHaltCoordinator.reconcile(applicationContext) }
-        // A council-executor that outlived an app restart: the STOP-ALL watcher
-        // covers it from its persisted launch identity (ManagedServiceSupervisor).
-        runCatching { ManagedServiceSupervisor.adoptPersisted(applicationContext) }
         // Residency evidence: the 10-minute tick is armed while a supervised
         // service is wanted running; overlay displays are reported (detection only).
         runCatching { ResidencyLedger.ensureArmedLater(applicationContext) }

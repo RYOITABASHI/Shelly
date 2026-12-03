@@ -78,7 +78,7 @@ describe('residency-judge', () => {
   });
 
   it('accepts the tool result, the data object, or an MCP content wrapper', () => {
-    const data = { serviceId: 'council-executor', entries: ticks(2), verification: { chainOk: true } };
+    const data = { serviceId: 'article-delivery', entries: ticks(2), verification: { chainOk: true } };
     expect(judgeMod.extractPayload(data).entries).toHaveLength(2);
     expect(judgeMod.extractPayload({ ok: true, data }).entries).toHaveLength(2);
     expect(judgeMod.extractPayload({ result: { content: [{ type: 'text', text: JSON.stringify(data) }] } }).entries).toHaveLength(2);
@@ -87,7 +87,7 @@ describe('residency-judge', () => {
 
   it('main prints a table and one VERDICT line, and always returns 0', () => {
     const out: string[] = [];
-    const data = { serviceId: 'council-executor', entries: ticks(6, [2]), verification: { lines: 5, firstSeq: 1, lastSeq: 5, chainOk: true, brokenAtSeq: null, unparsed: 0, mac: 'unverified' } };
+    const data = { serviceId: 'article-delivery', entries: ticks(6, [2]), verification: { lines: 5, firstSeq: 1, lastSeq: 5, chainOk: true, brokenAtSeq: null, unparsed: 0, mac: 'unverified' } };
     const code = judgeMod.main(['x.json', '--from', '2026-11-28T00:00:00Z', '--to', '2026-11-28T01:00:00Z'], () => JSON.stringify({ ok: true, data }), (t: string) => out.push(t));
     expect(code).toBe(0);
     const text = out.join('\n');

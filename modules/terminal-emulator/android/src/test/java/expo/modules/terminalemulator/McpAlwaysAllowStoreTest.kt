@@ -46,6 +46,16 @@ class McpAlwaysAllowStoreTest {
         JSONObject().put("version", 1).put("rules", JSONArray().also { a -> rules.forEach { a.put(it) } }).toString()
 
     @Test
+    fun retiredServiceRulesAreSkippedOnlyWhenReadingExistingState() {
+        val retired = rule(op = "service_control", target = "service:council-executor:start")
+        val delivery = retired.copy(id = "r_0000000000000002", target = "service:article-delivery:start")
+        assertEquals(listOf(delivery), McpAlwaysAllowStore.decode(McpAlwaysAllowStore.encode(listOf(retired, delivery))))
+        assertFalse(McpAlwaysAllowStore.isValidRule(retired))
+        assertNull(McpAlwaysAllowStore.findMatch(listOf(retired), retired.principal, retired.op, retired.target, retired.bind))
+        assertNull(McpAlwaysAllowStore.decode(McpAlwaysAllowStore.encode(listOf(retired.copy(principal = "bad"), delivery))))
+    }
+
+    @Test
     fun actionConsentIsExplicitBoundMetadataAndLegacyRulesStayLegacy() {
         val legacy = rule()
         assertNull(McpAlwaysAllowStore.decode(McpAlwaysAllowStore.encode(listOf(legacy)))!![0].actionPolicyPin)

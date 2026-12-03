@@ -21,7 +21,7 @@ export type ServiceControlAction = (typeof SERVICE_CONTROL_ACTIONS)[number];
  * Keep in step with ManagedServices.REGISTRY (Kotlin); the parity test reads
  * the Kotlin source.
  */
-export const SERVICE_IDS = ['article-delivery', 'council-executor'] as const;
+export const SERVICE_IDS = ['article-delivery'] as const;
 export type ServiceId = (typeof SERVICE_IDS)[number];
 
 /** Keep in step with ManagedServices.State (Kotlin). */
@@ -155,7 +155,7 @@ export const SERVICE_FAILURE_CODES: ReadonlySet<ServiceResultCode> = new Set([
 // STOP-ALL); a rule never rescues a STOP-ALL refusal. A rule names ONE
 // service and ONE action (a `status` rule never covers `start`).
 
-export const SERVICE_CONTROL_TARGET_RE = /^service:(article-delivery|council-executor):(start|status|stop)$/;
+export const SERVICE_CONTROL_TARGET_RE = /^service:article-delivery:(start|status|stop)$/;
 
 /** The canonical always-allow target for these arguments: `service:<id>:<action>`. */
 export function serviceControlRuleTarget(args: ServiceControlArgs): string {

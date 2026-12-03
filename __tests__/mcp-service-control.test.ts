@@ -16,6 +16,10 @@ const registryKt = readFileSync(join(KT_DIR, 'ManagedServices.kt'), 'utf8');
 const serverJs = readFileSync(join(__dirname, '..', 'scripts/shelly-mcp-server.js'), 'utf8');
 
 describe('validateServiceControlArgs', () => {
+  it('registers article-delivery only', () => {
+    expect(SERVICE_IDS).toEqual(['article-delivery']);
+  });
+
   it('accepts exactly {action, serviceId} from the closed sets', () => {
     for (const action of SERVICE_CONTROL_ACTIONS) {
       for (const serviceId of SERVICE_IDS) {
@@ -142,6 +146,6 @@ describe('parity with the native registry and the server', () => {
 
   it('offers the same enums in the MCP tool schema', () => {
     expect(serverJs).toContain(`action: { type: 'string', enum: ['start', 'status', 'stop'] }`);
-    expect(serverJs).toContain(`serviceId: { type: 'string', enum: ['article-delivery', 'council-executor'] }`);
+    expect(serverJs).toContain(`serviceId: { type: 'string', enum: ['article-delivery'] }`);
   });
 });

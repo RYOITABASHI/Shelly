@@ -117,7 +117,7 @@ describe('pure helpers', () => {
 
   it('normalizeTarget: service_control → service:<id>:<action>; anything off → null', () => {
     expect(normalizeTarget('service_control', { action: 'start', serviceId: 'article-delivery' })).toBe('service:article-delivery:start');
-    expect(normalizeTarget('service_control', { action: 'status', serviceId: 'council-executor' })).toBe('service:council-executor:status');
+    expect(normalizeTarget('service_control', { action: 'status', serviceId: 'council-executor' })).toBeNull();
     for (const args of [
       { action: 'restart', serviceId: 'article-delivery' }, { action: 'start', serviceId: 'other' },
       { action: 'start', serviceId: 'article-delivery', command: 'x' }, { action: 'start' }, {}, null, [],
@@ -128,6 +128,8 @@ describe('pure helpers', () => {
     for (const t of ['service:article-delivery:*', 'service:*:start', 'agent:article-delivery', 'service:article-delivery']) {
       expect(isValidAlwaysAllowTarget('service_control', t)).toBe(false);
     }
+    const retired = rule({ op: 'service_control', target: 'service:council-executor:status' });
+    expect(findAlwaysAllowMatch([retired], P1, retired.op, retired.target, BIND_A)).toBeNull();
     // Targets never cross ops.
     expect(isValidAlwaysAllowTarget('run_agent', 'service:article-delivery:start')).toBe(false);
     expect(isValidAlwaysAllowTarget('service_control', 'agent:daily')).toBe(false);
