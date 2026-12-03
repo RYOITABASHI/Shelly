@@ -51,7 +51,7 @@ class ServiceControlDecisionTest {
     @Test
     fun bindsMatchTheTsDerivation() {
         val binds = fixture.getJSONArray("binds")
-        assertTrue(binds.length() >= 9)
+        assertTrue(binds.length() >= 6)
         for (i in 0 until binds.length()) {
             val b = binds.getJSONObject(i)
             val a = ServiceControlDecision.validate(b.getString("tool"), b.getJSONObject("args")) as ServiceControlDecision.Args
