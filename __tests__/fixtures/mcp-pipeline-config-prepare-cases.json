@@ -1,0 +1,1271 @@
+{
+  "home": "/data/example-home",
+  "resultDeadlineMs": 1790000000000,
+  "settings": {
+    "agentVaultPath": "/storage/emulated/0/Example",
+    "agentCustomPath": "/sdcard/Custom"
+  },
+  "texts": {
+    "base": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "large": {
+      "text": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+      "padToBytes": 262144
+    },
+    "one-byte": "{",
+    "malformed": "{\"version\":1,}",
+    "research-change": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Another dummy research instruction\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "rubric": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}},\"editor\":{\"type\":\"gemini-api\",\"rubric\":\"Dummy rubric\"}}]}",
+    "rubric-change": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}},\"editor\":{\"type\":\"gemini-api\",\"rubric\":\"Another dummy rubric\"}}]}",
+    "footer-change": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Another dummy footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "new-pipeline": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}},{\"id\":\"example-b\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/Second/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "with-digest": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}],\"digest\":{\"name\":\"Example digest\",\"prompt\":\"Example digest prompt\",\"lang\":\"en\",\"schedule\":\"0 12 * * *\",\"outputFolder\":\"/sdcard/Example/Digest/\",\"footer\":\"Example digest footer\",\"engine\":{\"type\":\"gemini-api\"},\"streams\":[{\"folder\":\"First\",\"label\":\"First example\"}]}}",
+    "reordered": "{\"version\":1,\"pipelines\":[{\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}},\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"footer\":\"Example footer\",\"outputFolder\":\"/sdcard/Example/First/\",\"schedule\":\"0 9 * * *\",\"lang\":\"en\",\"prompt\":\"Example prompt\",\"name\":\"Example draft\",\"id\":\"example-a\"}]}",
+    "research-500": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "research-501": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "write-500": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "write-501": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "review-338": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "review-339": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "review-500": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "revise-500": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "revise-501": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "topics-500": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\",\"topics\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}},\"queue\":true}]}",
+    "topics-501": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\",\"topics\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}},\"queue\":true}]}",
+    "rubric-500": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}},\"editor\":{\"type\":\"gemini-api\",\"rubric\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\"}}]}",
+    "rubric-501": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}},\"editor\":{\"type\":\"gemini-api\",\"rubric\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\"}}]}"
+  },
+  "cases": [
+    {
+      "name": "matching digest and zero rebuild pairs",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "expectedBytes": 429,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "valid filename punctuation",
+      "args": {
+        "stagedPath": "/sdcard/Download/8.example-name_2.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/8.example-name_2.json",
+          "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "expectedBytes": 429,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "nested path",
+      "args": {
+        "stagedPath": "/sdcard/Download/sub/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_path"
+      }
+    },
+    {
+      "name": "wrong parent",
+      "args": {
+        "stagedPath": "/sdcard/Documents/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_path"
+      }
+    },
+    {
+      "name": "leading dot",
+      "args": {
+        "stagedPath": "/sdcard/Download/.example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_path"
+      }
+    },
+    {
+      "name": "leading underscore",
+      "args": {
+        "stagedPath": "/sdcard/Download/_example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_path"
+      }
+    },
+    {
+      "name": "double dot",
+      "args": {
+        "stagedPath": "/sdcard/Download/example..json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_path"
+      }
+    },
+    {
+      "name": "uppercase extension",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.JSON",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_path"
+      }
+    },
+    {
+      "name": "control character",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json\n",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_path"
+      }
+    },
+    {
+      "name": "zero bytes rejected by argument validation",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 0,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_size"
+      }
+    },
+    {
+      "name": "one byte passes size and digest checks before JSON parsing",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "021fb596db81e6d02bf3d2586ee3981fe519f275c0ac9ca76bbcf2ebb4097d96",
+        "expectedBytes": 1,
+        "rebuild": []
+      },
+      "staged": "one-byte",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "262144 bytes accepted",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "e6da216b58b4b1024ddc49620063374eb4f39bbabd913ebd51f732c50f9d925a",
+        "expectedBytes": 262144,
+        "rebuild": []
+      },
+      "staged": "large",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "e6da216b58b4b1024ddc49620063374eb4f39bbabd913ebd51f732c50f9d925a",
+          "expectedBytes": 262144,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "262145 bytes rejected by argument validation",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 262145,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_size"
+      }
+    },
+    {
+      "name": "valid expected size differs from measured size",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 1,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "size_mismatch"
+      }
+    },
+    {
+      "name": "uppercase digest rejected by argument validation",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_digest"
+      }
+    },
+    {
+      "name": "well-formed digest differs from measured digest",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "digest_mismatch"
+      }
+    },
+    {
+      "name": "malformed staged JSON",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "7e38d599020c716b48c9822352412f29b28ed008e6dd617ec22e1362f06d2c16",
+        "expectedBytes": 14,
+        "rebuild": []
+      },
+      "staged": "malformed",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "malformed current JSON",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "malformed",
+      "expect": {
+        "code": "invalid_current"
+      }
+    },
+    {
+      "name": "research at 500 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "6dbfa37fd22d8d341917f747b1075377d7f86721d3b80094c2e062d3f24b23b7",
+        "expectedBytes": 2413,
+        "rebuild": []
+      },
+      "staged": "research-500",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "6dbfa37fd22d8d341917f747b1075377d7f86721d3b80094c2e062d3f24b23b7",
+          "expectedBytes": 2413,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [
+            "example-a"
+          ],
+          "webSearchChangedPipelineIds": [
+            "example-a"
+          ],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "research at 501 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "19a295647011a05ebbccb5f4fb8b9d840bf253dba707714b2648c8cc8add747a",
+        "expectedBytes": 2417,
+        "rebuild": []
+      },
+      "staged": "research-501",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "write at 500 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "3f685578378b79a2a47d10fe522bcbad959f544def6974edbd8f864b346f6cd0",
+        "expectedBytes": 2414,
+        "rebuild": []
+      },
+      "staged": "write-500",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "3f685578378b79a2a47d10fe522bcbad959f544def6974edbd8f864b346f6cd0",
+          "expectedBytes": 2414,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [
+            "example-a"
+          ],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "write at 501 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "73bdbe459e540a71aaaf9be3c5ec02c3942f790ec03d54f6b2a600a5d2cd6a87",
+        "expectedBytes": 2418,
+        "rebuild": []
+      },
+      "staged": "write-501",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "review at 338 Unicode code points including appended contract in the 500-step cap",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "b3b0c8bf2d3b1f06992b43749907c1b6e8ec22b5d761179e54c5822e36980572",
+        "expectedBytes": 1767,
+        "rebuild": []
+      },
+      "staged": "review-338",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "b3b0c8bf2d3b1f06992b43749907c1b6e8ec22b5d761179e54c5822e36980572",
+          "expectedBytes": 1767,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [
+            "example-a"
+          ],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "review at 339 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "5003e579ee0c700f8e6044b3d4c50350a2ee98d845338f8e3f587460f7aca683",
+        "expectedBytes": 1771,
+        "rebuild": []
+      },
+      "staged": "review-339",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "review at 500 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "b63a1e4d439ee218c7cd278e3aa48b2fa3ac9c2aed2fd468ee29f31603f67ae9",
+        "expectedBytes": 2415,
+        "rebuild": []
+      },
+      "staged": "review-500",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "revise at 500 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "74d2ee40073ca695cc5628c0c153c16634b393d3b6e3cc003a6b9357daa6745c",
+        "expectedBytes": 2413,
+        "rebuild": []
+      },
+      "staged": "revise-500",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "74d2ee40073ca695cc5628c0c153c16634b393d3b6e3cc003a6b9357daa6745c",
+          "expectedBytes": 2413,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [
+            "example-a"
+          ],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "revise at 501 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "440628fea9d6b970443fd4d779573de2197e07b4cee5f6ebd91af2a0b0d777a2",
+        "expectedBytes": 2417,
+        "rebuild": []
+      },
+      "staged": "revise-501",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "topics at 500 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "e43787a629edb746b872dee2137f2eb73f0d1c515c00c7744cdc9e47f8896fa5",
+        "expectedBytes": 2454,
+        "rebuild": []
+      },
+      "staged": "topics-500",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "e43787a629edb746b872dee2137f2eb73f0d1c515c00c7744cdc9e47f8896fa5",
+          "expectedBytes": 2454,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [
+            "example-a"
+          ],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "topics at 501 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "70ba2c4c7527d5c860a494b5e695f6a3badfc22921c7fced3989975735353f16",
+        "expectedBytes": 2458,
+        "rebuild": []
+      },
+      "staged": "topics-501",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "rubric at 500 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "d7d5090ae6018c12c3ab88fdd9f3a8d2ca9adc73b3f321bf6f434a5207e7d488",
+        "expectedBytes": 2472,
+        "rebuild": []
+      },
+      "staged": "rubric-500",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "d7d5090ae6018c12c3ab88fdd9f3a8d2ca9adc73b3f321bf6f434a5207e7d488",
+          "expectedBytes": 2472,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [
+            "example-a"
+          ],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "rubric at 501 Unicode code points",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "b3cd4388d707098eeeba0e31a6afe50ae5ec864bc85aeaca84bc345c7c8fcb66",
+        "expectedBytes": 2476,
+        "rebuild": []
+      },
+      "staged": "rubric-501",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "33 rebuild pairs accepted",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": [
+          {
+            "agentId": "dummy-01",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-02",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-03",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-04",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-05",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-06",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-07",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-08",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-09",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-10",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-11",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-12",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-13",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-14",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-15",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-16",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-17",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-18",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-19",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-20",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-21",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-22",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-23",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-24",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-25",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-26",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-27",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-28",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-29",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-30",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-31",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-32",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-33",
+            "pipelineId": "example-a"
+          }
+        ]
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "expectedBytes": 429,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [
+            {"agentId":"dummy-01","pipelineId":"example-a"},
+            {"agentId":"dummy-02","pipelineId":"example-a"},
+            {"agentId":"dummy-03","pipelineId":"example-a"},
+            {"agentId":"dummy-04","pipelineId":"example-a"},
+            {"agentId":"dummy-05","pipelineId":"example-a"},
+            {"agentId":"dummy-06","pipelineId":"example-a"},
+            {"agentId":"dummy-07","pipelineId":"example-a"},
+            {"agentId":"dummy-08","pipelineId":"example-a"},
+            {"agentId":"dummy-09","pipelineId":"example-a"},
+            {"agentId":"dummy-10","pipelineId":"example-a"},
+            {"agentId":"dummy-11","pipelineId":"example-a"},
+            {"agentId":"dummy-12","pipelineId":"example-a"},
+            {"agentId":"dummy-13","pipelineId":"example-a"},
+            {"agentId":"dummy-14","pipelineId":"example-a"},
+            {"agentId":"dummy-15","pipelineId":"example-a"},
+            {"agentId":"dummy-16","pipelineId":"example-a"},
+            {"agentId":"dummy-17","pipelineId":"example-a"},
+            {"agentId":"dummy-18","pipelineId":"example-a"},
+            {"agentId":"dummy-19","pipelineId":"example-a"},
+            {"agentId":"dummy-20","pipelineId":"example-a"},
+            {"agentId":"dummy-21","pipelineId":"example-a"},
+            {"agentId":"dummy-22","pipelineId":"example-a"},
+            {"agentId":"dummy-23","pipelineId":"example-a"},
+            {"agentId":"dummy-24","pipelineId":"example-a"},
+            {"agentId":"dummy-25","pipelineId":"example-a"},
+            {"agentId":"dummy-26","pipelineId":"example-a"},
+            {"agentId":"dummy-27","pipelineId":"example-a"},
+            {"agentId":"dummy-28","pipelineId":"example-a"},
+            {"agentId":"dummy-29","pipelineId":"example-a"},
+            {"agentId":"dummy-30","pipelineId":"example-a"},
+            {"agentId":"dummy-31","pipelineId":"example-a"},
+            {"agentId":"dummy-32","pipelineId":"example-a"},
+            {"agentId":"dummy-33","pipelineId":"example-a"}
+          ],
+          "rebuilds": [
+            {"agentId":"dummy-01","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-02","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-03","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-04","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-05","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-06","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-07","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-08","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-09","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-10","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-11","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-12","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-13","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-14","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-15","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-16","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-17","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-18","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-19","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-20","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-21","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-22","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-23","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-24","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-25","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-26","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-27","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-28","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-29","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-30","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-31","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-32","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}},
+            {"agentId":"dummy-33","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}}
+          ],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "34 rebuild pairs rejected",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": [
+          {
+            "agentId": "dummy-01",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-02",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-03",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-04",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-05",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-06",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-07",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-08",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-09",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-10",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-11",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-12",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-13",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-14",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-15",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-16",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-17",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-18",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-19",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-20",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-21",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-22",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-23",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-24",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-25",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-26",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-27",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-28",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-29",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-30",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-31",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-32",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-33",
+            "pipelineId": "example-a"
+          },
+          {
+            "agentId": "dummy-34",
+            "pipelineId": "example-a"
+          }
+        ]
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_rebuild"
+      }
+    },
+    {
+      "name": "malformed agent id",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": [
+          {
+            "agentId": "../dummy",
+            "pipelineId": "example-a"
+          }
+        ]
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_rebuild"
+      }
+    },
+    {
+      "name": "unregistered but syntactically valid agent id accepted",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": [
+          {
+            "agentId": "unknown-dummy-agent",
+            "pipelineId": "example-a"
+          }
+        ]
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "expectedBytes": 429,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [
+            {"agentId":"unknown-dummy-agent","pipelineId":"example-a"}
+          ],
+          "rebuilds": [
+            {"agentId":"unknown-dummy-agent","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}}
+          ],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "unknown pipeline id",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": [
+          {
+            "agentId": "dummy-agent",
+            "pipelineId": "unknown-dummy-pipeline"
+          }
+        ]
+      },
+      "staged": "base",
+      "current": "base",
+      "expect": {
+        "code": "invalid_rebuild"
+      }
+    },
+    {
+      "name": "research instruction change requires web search re-consent",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "3ce35450adba688a2898f702ac646e2135cad9781ee82274676cdbd8971fce3c",
+        "expectedBytes": 447,
+        "rebuild": []
+      },
+      "staged": "research-change",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "3ce35450adba688a2898f702ac646e2135cad9781ee82274676cdbd8971fce3c",
+          "expectedBytes": 447,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [
+            "example-a"
+          ],
+          "webSearchChangedPipelineIds": [
+            "example-a"
+          ],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "rubric-only change does not require web search re-consent",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c3967736aeaa36b1a6f3acbc05ffbf05c6eca3ee56f737d1b0bf833e19361cb4",
+        "expectedBytes": 492,
+        "rebuild": []
+      },
+      "staged": "rubric-change",
+      "current": "rubric",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "c3967736aeaa36b1a6f3acbc05ffbf05c6eca3ee56f737d1b0bf833e19361cb4",
+          "expectedBytes": 492,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "2d8c79378b5714f92b56dd91ca7bf701e63a3b2af3a470f11f9ecd9b565d0050",
+          "changedPipelineIds": [
+            "example-a"
+          ],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "footer-only change does not require web search re-consent",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "a732f7b3c1c655110f11a05529c13e99a0ceb853e119f4e3ed8e057de92e76c9",
+        "expectedBytes": 435,
+        "rebuild": []
+      },
+      "staged": "footer-change",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "a732f7b3c1c655110f11a05529c13e99a0ceb853e119f4e3ed8e057de92e76c9",
+          "expectedBytes": 435,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [
+            "example-a"
+          ],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "new pipeline with research requires web search re-consent",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "e9a792248393fce8e00c8d43dcd8827e37538a46fea8e992c7d786a008c28359",
+        "expectedBytes": 832,
+        "rebuild": [
+          {
+            "agentId": "dummy-b",
+            "pipelineId": "example-b"
+          },
+          {
+            "agentId": "dummy-a",
+            "pipelineId": "example-a"
+          }
+        ]
+      },
+      "staged": "new-pipeline",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "e9a792248393fce8e00c8d43dcd8827e37538a46fea8e992c7d786a008c28359",
+          "expectedBytes": 832,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [
+            "example-b"
+          ],
+          "webSearchChangedPipelineIds": [
+            "example-b"
+          ],
+          "rebuildPairs": [
+            {"agentId":"dummy-b","pipelineId":"example-b"},
+            {"agentId":"dummy-a","pipelineId":"example-a"}
+          ],
+          "rebuilds": [
+            {"agentId":"dummy-b","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-b","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/Second/","outputTemplate":"{date}-example-b.md"},"memoryOff":true}},
+            {"agentId":"dummy-a","preset":{"name":"Example draft","prompt":"Example prompt","orchestration":{"steps":[{"instruction":"Example research","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example writing","tool":{"type":"gemini-api"},"toolPinned":true},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,1],"round":1}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[1,2],"round":1}},{"instruction":"Example review\n\nOutput contract: the first line of your answer is exactly \"VERDICT: PASS\" (nothing needs fixing) or \"VERDICT: REVISE\", followed by at most 10 numbered findings.","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"review","of":[0,3],"round":2}},{"instruction":"Example revision","tool":{"type":"gemini-api"},"toolPinned":true,"handoff":{"kind":"revise","of":[3,4],"round":2}},{"instruction":"Assemble the draft with frontmatter and Sources (no model)","local":{"kind":"assemble","parts":[[1,3,5]],"stream":"example-a","footer":"Example footer","quality":{"selfTalk":true}}}],"longform":true},"schedule":"0 9 * * *","scheduleLabel":"0 9 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/First/","outputTemplate":"{date}-example-a.md"},"memoryOff":true}}
+          ],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "removed pipeline stays in changed ids only",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "new-pipeline",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "expectedBytes": 429,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "e9a792248393fce8e00c8d43dcd8827e37538a46fea8e992c7d786a008c28359",
+          "changedPipelineIds": [
+            "example-b"
+          ],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "key order alone is not a change",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+        "expectedBytes": 429,
+        "rebuild": []
+      },
+      "staged": "base",
+      "current": "reordered",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "expectedBytes": 429,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "43f2d0b5e97dbfce253911aadf503f1f1a8531a492927c52e06c44965bb0ecd2",
+          "changedPipelineIds": [],
+          "webSearchChangedPipelineIds": [],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "absent current config and digest rebuild",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "83d67c930f0bb34f0335c039cade96cc7802db1378ea36de4ac408b8b68cfeb8",
+        "expectedBytes": 693,
+        "rebuild": [
+          {
+            "agentId": "dummy-digest",
+            "pipelineId": "digest"
+          }
+        ]
+      },
+      "staged": "with-digest",
+      "current": null,
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "83d67c930f0bb34f0335c039cade96cc7802db1378ea36de4ac408b8b68cfeb8",
+          "expectedBytes": 693,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": null,
+          "changedPipelineIds": [
+            "example-a",
+            "digest"
+          ],
+          "webSearchChangedPipelineIds": [
+            "example-a"
+          ],
+          "rebuildPairs": [
+            {"agentId":"dummy-digest","pipelineId":"digest"}
+          ],
+          "rebuilds": [
+            {"agentId":"dummy-digest","preset":{"name":"Example digest","prompt":"Example digest prompt","orchestration":{"steps":[{"instruction":"List today's drafts (no model)","local":{"kind":"list-drafts","streams":[{"folder":"First","label":"First example"}]}},{"instruction":"Save the list as the digest (no model)","local":{"kind":"assemble","parts":[[0]],"stream":"digest","footer":"Example digest footer","plain":true}}],"longform":true},"schedule":"0 12 * * *","scheduleLabel":"0 12 * * *","autonomous":false,"tool":{"type":"gemini-api"},"action":{"type":"draft"},"output":{"outputPath":"/sdcard/Example/Digest/","outputTemplate":"{date}-digest.md"},"memoryOff":true}}
+          ],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    }
+  ]
+}

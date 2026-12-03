@@ -16,6 +16,8 @@
 
 ## History
 
+- 2026-12-03: Codex recorded the native prepare rule ownership decision and the remaining MCP ingress bundles 2h-2 and 2h-3 under P1.
+
 - 2026-12-03: CC (`feat/apply-staged-env-secret`) added the typed op `apply_staged_env_secret` for placing a staged secret into `~/.shelly/agents/.env` and a Codex-based verification step. Implemented; on-device verification open; see P1 “ステージ済みシークレット配置 op `apply_staged_env_secret`”.
 
 - 2026-12-02: Codex recorded the remaining MCP ingress front-independence work and device verification under P1.
@@ -4412,6 +4414,8 @@ coreutils: /sdcard/Download/patch-codex.sh: Permission denied
 ### MCP ingress front-independence
 
 - **Units 1–2 remain open.** Native approval and completion are wired for `stage_install` and `update_delivery_script`. `update_pipeline_config` still uses RN for config validation, sealed Web Search re-consent, agent rebuilds and opt-in rebinding. Keep those flows available until native completion preserves those checks and outcomes.
+- **Bundle 2h-1 — prepare rule ownership.** Native prepare is the canonical home for validation, Web Search materiality and snapshot construction so `update_pipeline_config` can eventually prepare with RN absent. The existing TypeScript prepare remains the live RN implementation and the reference pinned by the shared Jest and JVM rule table. Confirm parity in CI before switching callers to native results.
+- **Bundle 2h-2** remains open for native presentation with the re-consent list, execution sealing, atomic swap and connection to the approval machine. **Bundle 2h-3** remains open for choosing and connecting the rebuild execution path, opt-in rebinding and its audit outcomes.
 - **Verification.** Run the Kotlin compile and JVM tests in CI, then verify unlocked and full-screen presentations, installer confirmation, prompt loss and synchronous STOP-ALL on device with RN absent.
 - **Unit 3** covers the raw `run_command` and `write_file` presentation switch, as scoped by the owner.
 
