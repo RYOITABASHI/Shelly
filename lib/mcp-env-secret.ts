@@ -62,6 +62,17 @@ const VERIFY_STATUSES = new Set([
   'ok', 'tool_failed', 'no_tool_call', 'empty_result', 'timeout', 'halted', 'codex_failed',
   'codex_missing', 'env_missing', 'invalid_name', 'unreadable', 'not_run',
 ]);
+/** Keep in step with StagedEnvSecretCore.VERIFY_REASONS (a test compares the lists). */
+export const VERIFY_REASONS: readonly string[] = [
+  'shim_missing', 'config_missing', 'server_table_missing', 'server_table_unsupported', 'server_disabled',
+  'server_shape_invalid', 'server_url_rejected', 'server_auth_unsupported', 'model_missing', 'run_dir_failed',
+  'home_write_failed', 'auth_link_failed', 'preflight_features_spawn', 'preflight_features_exit',
+  'preflight_features_timeout', 'preflight_features_mismatch', 'preflight_mcp_exit', 'preflight_mcp_not_json',
+  'preflight_mcp_mismatch', 'preflight_mcp_timeout', 'budget_exhausted', 'codex_spawn_failed',
+  'codex_exit_nonzero', 'halted_file_unreadable', 'internal_error',
+  'native_extract_failed', 'native_helper_write_failed', 'native_exec_failed', 'native_no_marker', 'native_exception',
+  'unknown',
+];
 const CODE_RE = /^[a-z_]{1,32}$/;
 
 export type EnvSecretToolResult =
@@ -90,7 +101,7 @@ export function parseEnvSecretResult(raw: unknown, name: EnvSecretName): EnvSecr
   }
   if (o.ok !== true || !o.data || typeof o.data !== 'object') return null;
   const d = o.data as Record<string, unknown>;
-  if (d.status !== 'applied' && d.status !== 'already_present') return null;
+  if (d.status !== 'applied' && d.status !== 'already_present' && d.status !== 'verify_only') return null;
   if (d.name !== name) return null;
   const int = (x: unknown) => typeof x === 'number' && Number.isSafeInteger(x) && x >= 0;
   if (!int(d.envBytesBefore) || !int(d.envBytesAfter) || typeof d.stageDeleted !== 'boolean') return null;
@@ -113,6 +124,9 @@ export function parseEnvSecretResult(raw: unknown, name: EnvSecretName): EnvSecr
         ...(int(ver.items) ? { items: ver.items } : {}),
         titles,
         ...(typeof ver.codexExit === 'number' && Number.isInteger(ver.codexExit) ? { codexExit: ver.codexExit } : {}),
+        ...(typeof ver.reason === 'string' ? { reason: VERIFY_REASONS.includes(ver.reason) ? ver.reason : 'unknown' } : {}),
+        ...(typeof ver.exitCode === 'number' && Number.isInteger(ver.exitCode) ? { exitCode: ver.exitCode } : {}),
+        ...(typeof ver.elapsedMs === 'number' && Number.isInteger(ver.elapsedMs) ? { elapsedMs: ver.elapsedMs } : {}),
       },
       untrusted: true,
     },

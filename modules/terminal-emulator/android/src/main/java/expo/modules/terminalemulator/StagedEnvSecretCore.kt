@@ -90,6 +90,7 @@ object StagedEnvSecretCore {
         "the name already has a different value in .env; it is never overwritten (change it in Settings). The staged file is kept",
     )
     val ENV_CHANGED = McpTypedOpDecision.Refusal("env_changed", ".env changed while the value was being placed; nothing was written, call again")
+    val VERIFY_COOLDOWN = McpTypedOpDecision.Refusal("verify_cooldown", "the Codex check for this name ran less than 60 seconds ago; try again later")
     val WRITE_FAILED = McpTypedOpDecision.Refusal("write_failed", ".env could not be written; the previous file is kept")
 
     /** The three arguments, strictly. [Args] or a Refusal. Never throws. */
@@ -141,6 +142,39 @@ object StagedEnvSecretCore {
         }
         val text = String(stage, 0, end, Charsets.US_ASCII)
         return if (VALUE_RE.matches(text)) stage.copyOf(end) else null
+    }
+
+    /**
+     * The value already in .env for [name] when every line for it agrees and
+     * it passes the same value checks as a staged file; else null. Used by
+     * the verify-only path (the staged file is gone). Caller zeroes it.
+     */
+    fun presentValue(env: ByteArray, name: String): ByteArray? {
+        var found: String? = null
+        for (raw in String(env, Charsets.UTF_8).split('\n')) {
+            val line = raw.trim()
+            if (line.isEmpty() || line[0] == '#') continue
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            val key = line.substring(0, eq).trim().removePrefix("export ").trim()
+            if (key != name) continue
+            var v = line.substring(eq + 1).trim()
+            if (v.length >= 2 && ((v[0] == '\'' && v.last() == '\'') || (v[0] == '"' && v.last() == '"'))) {
+                v = v.substring(1, v.length - 1)
+            }
+            if (found != null && found != v) return null
+            found = v
+        }
+        val f = found ?: return null
+        if (!f.all { it.code < 0x80 }) return null
+        return valueOf(f.toByteArray(Charsets.US_ASCII))
+    }
+
+    /** True when [value] is what the request declared (size and sha256, with or without the final newline). */
+    fun matchesRequest(value: ByteArray, args: Args): Boolean {
+        if (value.size == args.expectedBytes && sha256Hex(value) == args.expectedSha256) return true
+        val nl = value + byteArrayOf('\n'.code.toByte())
+        return nl.size == args.expectedBytes && sha256Hex(nl).also { nl.fill(0) } == args.expectedSha256
     }
 
     /** What .env already says about [name]. */
@@ -249,6 +283,21 @@ object StagedEnvSecretCore {
         "codex_missing", "env_missing", "invalid_name", "unreadable", "not_run",
     )
 
+    /**
+     * Why a check did not reach `ok` (helper reasons + native ones). A closed
+     * list: anything else reads as `unknown`. Keep in step with lib/mcp-env-secret.ts.
+     */
+    val VERIFY_REASONS: Set<String> = setOf(
+        "shim_missing", "config_missing", "server_table_missing", "server_table_unsupported", "server_disabled",
+        "server_shape_invalid", "server_url_rejected", "server_auth_unsupported", "model_missing", "run_dir_failed",
+        "home_write_failed", "auth_link_failed", "preflight_features_spawn", "preflight_features_exit",
+        "preflight_features_timeout", "preflight_features_mismatch", "preflight_mcp_exit", "preflight_mcp_not_json",
+        "preflight_mcp_mismatch", "preflight_mcp_timeout", "budget_exhausted", "codex_spawn_failed",
+        "codex_exit_nonzero", "halted_file_unreadable", "internal_error",
+        "native_extract_failed", "native_helper_write_failed", "native_exec_failed", "native_no_marker", "native_exception",
+        "unknown",
+    )
+
     /** What the Codex check saw: counts and up to three short titles, never the value. */
     data class Verification(
         val status: String,
@@ -258,6 +307,9 @@ object StagedEnvSecretCore {
         val items: Int?,
         val titles: List<String>,
         val codexExit: Int?,
+        val reason: String? = null,
+        val exitCode: Int? = null,
+        val elapsedMs: Int? = null,
     ) {
         fun toJson(): JSONObject = JSONObject()
             .put("status", status)
@@ -267,6 +319,9 @@ object StagedEnvSecretCore {
             .apply { if (items != null) put("items", items) }
             .put("titles", JSONArray(titles))
             .apply { if (codexExit != null) put("codexExit", codexExit) }
+            .apply { if (reason != null) put("reason", reason) }
+            .apply { if (exitCode != null) put("exitCode", exitCode) }
+            .apply { if (elapsedMs != null) put("elapsedMs", elapsedMs) }
     }
 
     fun notRun(): Verification = Verification("not_run", 0, 0, 0, null, emptyList(), null)
@@ -283,13 +338,16 @@ object StagedEnvSecretCore {
      */
     fun parseVerification(stdout: String?, value: ByteArray?): Verification {
         val line = stdout?.split('\n')?.lastOrNull { it.startsWith(VERIFY_MARKER) }
-            ?: return Verification("unreadable", 0, 0, 0, null, emptyList(), null)
+            ?: return Verification("unreadable", 0, 0, 0, null, emptyList(), null, reason = "native_no_marker")
         return try {
             val o = JSONObject(line.substring(VERIFY_MARKER.length))
             val status = (o.opt("status") as? String)?.takeIf { it in VERIFY_STATUSES } ?: "unreadable"
             fun count(k: String): Int = (o.opt(k) as? Number)?.toInt()?.coerceIn(0, 1_000_000) ?: 0
             val items = (o.opt("items") as? Number)?.toInt()?.coerceIn(0, 1_000_000)
             val exit = (o.opt("codexExit") as? Number)?.toInt()
+            val reason = (o.opt("reason") as? String)?.let { if (it in VERIFY_REASONS) it else "unknown" }
+            val exitCode = (o.opt("exitCode") as? Number)?.toInt()?.takeIf { it in -1..255 }
+            val elapsedMs = (o.opt("elapsedMs") as? Number)?.toInt()?.takeIf { it in 0..600_000 }
             val secret = value?.let { String(it, Charsets.US_ASCII) }
             val titles = mutableListOf<String>()
             val arr = o.optJSONArray("titles")
@@ -300,13 +358,13 @@ object StagedEnvSecretCore {
                     titles.add(t)
                 }
             }
-            Verification(status, count("toolCalls"), count("completedCalls"), count("resultChars"), items, titles, exit)
+            Verification(status, count("toolCalls"), count("completedCalls"), count("resultChars"), items, titles, exit, reason, exitCode, elapsedMs)
         } catch (e: Exception) {
             Verification("unreadable", 0, 0, 0, null, emptyList(), null)
         }
     }
 
-    /** status: `applied` or `already_present`. */
+    /** status: `applied`, `already_present` or `verify_only`. */
     fun appliedResult(
         status: String,
         name: String,

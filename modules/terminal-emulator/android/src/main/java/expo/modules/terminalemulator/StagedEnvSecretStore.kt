@@ -70,11 +70,11 @@ object StagedEnvSecretStore {
                     StagedEnvSecretVerifier.run(app, args.name, result.value)
                 } catch (e: Exception) {
                     Log.w(TAG, "verification failed to run type=${e.javaClass.simpleName}")
-                    StagedEnvSecretCore.Verification("codex_failed", 0, 0, 0, null, emptyList(), null)
+                    StagedEnvSecretCore.Verification("codex_failed", 0, 0, 0, null, emptyList(), null, reason = "native_exception")
                 } finally {
                     result.value.fill(0)
                 }
-                audit(app, principal, "verified", args.name, result.envBytesBefore, result.envBytesAfter, result.stageDeleted, verification.status)
+                audit(app, principal, "verified", args.name, result.envBytesBefore, result.envBytesAfter, result.stageDeleted, verification.status, verification.reason)
                 Log.i(TAG, "${args.name} ${result.status} envBytes=${result.envBytesBefore}->${result.envBytesAfter} stageDeleted=${result.stageDeleted} verify=${verification.status} calls=${verification.completedCalls}")
                 StagedEnvSecretCore.appliedResult(
                     result.status, args.name, result.envBytesBefore, result.envBytesAfter, result.stageDeleted, verification,
@@ -100,6 +100,10 @@ object StagedEnvSecretStore {
 
         // 1. The staged file: a regular, single-link, non-symlink file of the declared size and digest.
         val stageFile = stageFile(app, name) ?: return refuse(StagedEnvSecretCore.STAGE_MISSING)
+        // Staged file gone (ENOENT only): maybe the owner wants just the Codex check re-run.
+        if (try { lstatOrNull(stageFile) == null } catch (e: Exception) { false }) {
+            return verifyOnly(app, args, principal, deadlineMs, beforeWrite)
+        }
         val stage = readRegularFile(stageFile, StagedEnvSecretCore.MAX_STAGE_BYTES, requireSingleLink = true)
             ?: return refuse(StagedEnvSecretCore.STAGE_MISSING)
         val value = when (val checked = StagedEnvSecretCore.checkStage(stage, args)) {
@@ -165,6 +169,56 @@ object StagedEnvSecretStore {
         }
     }
 
+    /** In-memory last verify-only run per name (ms); a 60 s cooldown. */
+    private val lastVerifyOnlyMs = HashMap<String, Long>()
+    private const val VERIFY_ONLY_COOLDOWN_MS = 60_000L
+
+    /**
+     * The staged file is gone. When .env already holds the name with a value
+     * that matches the request's size and sha256, no write happens at all:
+     * the normal Codex check runs. Any mismatch is the plain STAGE_MISSING
+     * (no oracle about what .env holds). Called inside the synchronized [apply].
+     */
+    private fun verifyOnly(
+        app: Context,
+        args: StagedEnvSecretCore.Args,
+        principal: String?,
+        deadlineMs: Long,
+        beforeWrite: () -> McpTypedOpDecision.Refusal?,
+    ): ApplyResult {
+        val name = args.name
+        fun refuse(r: McpTypedOpDecision.Refusal): ApplyResult {
+            audit(app, principal, r.code, name)
+            return ApplyResult.Refused(r)
+        }
+        fun missing(): ApplyResult = refuse(StagedEnvSecretCore.STAGE_MISSING)
+        val home = HomeInitializer.getHomeDir(app)
+        val agentsDir = File(File(home, ".shelly"), "agents")
+        if (!isRealDir(File(home, ".shelly")) || !isRealDir(agentsDir)) return missing()
+        val envFile = File(agentsDir, ".env")
+        val envStat = try { lstatOrNull(envFile) } catch (e: Exception) { null }
+        if (envStat == null || !OsConstants.S_ISREG(envStat.st_mode)) return missing()
+        val env = readRegularFile(envFile, StagedEnvSecretCore.MAX_ENV_BYTES, requireSingleLink = false) ?: return missing()
+        var value: ByteArray? = null
+        var handedOver = false
+        try {
+            value = StagedEnvSecretCore.presentValue(env, name)
+            if (value == null || !StagedEnvSecretCore.matchesRequest(value, args)) return missing()
+            beforeWrite()?.let { return refuse(it) }
+            gate(app, deadlineMs)?.let { return refuse(it) }
+            val now = System.currentTimeMillis()
+            val last = lastVerifyOnlyMs[name]
+            if (last != null && now - last in 0 until VERIFY_ONLY_COOLDOWN_MS) return refuse(StagedEnvSecretCore.VERIFY_COOLDOWN)
+            lastVerifyOnlyMs[name] = now
+            audit(app, principal, "verify_only", name, env.size, env.size, true)
+            handedOver = true
+            return ApplyResult.Done("verify_only", env.size, env.size, true, value)
+        } finally {
+            env.fill(0)
+            if (!handedOver) value?.fill(0)
+        }
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────
 
     /** `<getExternalFilesDir(null)>/<STAGE_FILES[name]>`, or null when the dir is unavailable. */
@@ -189,8 +243,9 @@ object StagedEnvSecretStore {
         after: Int? = null,
         stageDeleted: Boolean? = null,
         verify: String? = null,
+        verifyReason: String? = null,
     ): Boolean {
-        val ok = IngressAuditWriter.appendEnvSecretLine(app, principal, code, name, before, after, stageDeleted, verify)
+        val ok = IngressAuditWriter.appendEnvSecretLine(app, principal, code, name, before, after, stageDeleted, verify, verifyReason)
         if (!ok) Log.w(TAG, "audit line not written ($code)")
         return ok
     }

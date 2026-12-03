@@ -583,7 +583,7 @@ const TOOLS = [
   },
   {
     name: 'apply_staged_env_secret',
-    description: 'Places one allow-listed key the owner staged on the phone. Shelly reads the staged file for that name from its app-specific external files dir, appends one new NAME=value line to the agents key file (never overwriting an existing one), deletes the staged file, then has Codex make one test call with the key and returns counts/titles only. The key is never returned. Needs an approval tap on the phone unless the owner set always-allow for this client and name. May take up to about 200 seconds after the tap.',
+    description: 'Places one allow-listed key the owner staged on the phone. Shelly reads the staged file for that name from its app-specific external files dir, appends one new NAME=value line to the agents key file (never overwriting an existing one), deletes the staged file, then has Codex make one test call with the key and returns counts/titles only. If the staged file is gone and the name is already in the key file with the same sha256 and size, it re-runs only the Codex check (status verify_only). The key is never returned. Needs an approval tap on the phone unless the owner set always-allow for this client and name. May take up to about 200 seconds after the tap.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
