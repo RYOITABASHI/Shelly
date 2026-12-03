@@ -2110,8 +2110,7 @@ function renderStepEvidence(evidence) {
   for (const s of evidence.sources) {
     const title = sanitizeUntrusted(s.title, MAX_SOURCE_TITLE_CHARS);
     const date = s.date ? sanitizeUntrusted(s.date, 32) : '';
-    const provenance = s.provenance === 'aidb' ? ' (AIDB)' : '';
-    if (!append(`[${s.id}] ${title}${provenance}${s.url ? ` — ${s.url}` : ''}${date ? ` (${date})` : ''}`))
+    if (!append(`[${s.id}] ${title} — ${s.url}${date ? ` (${date})` : ''}`))
       break;
   }
   if (evidence.items.length) {
