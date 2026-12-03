@@ -409,7 +409,7 @@ const TOOLS = [
       type: 'object',
       additionalProperties: false,
       properties: {
-        serviceId: { type: 'string', enum: ['article-delivery', 'council-executor'], description: 'The supervised service' },
+        serviceId: { type: 'string', enum: ['article-delivery'], description: 'The supervised service' },
         sinceMs: { type: 'number', description: 'Only lines with at >= sinceMs (epoch ms); the oldest `limit` of them are returned' },
         limit: { type: 'number', description: 'At most this many lines (default 500, max 2000); without sinceMs the newest are kept' },
       },
@@ -523,7 +523,7 @@ const TOOLS = [
       additionalProperties: false,
       properties: {
         action: { type: 'string', enum: ['start', 'status', 'stop'] },
-        serviceId: { type: 'string', enum: ['article-delivery', 'council-executor'] },
+        serviceId: { type: 'string', enum: ['article-delivery'] },
       },
       required: ['action', 'serviceId'],
     },
@@ -2007,7 +2007,7 @@ function readChatRequests(homeDir, io = DEFAULT_LOG_IO) {
 // step with ResidencyLedgerCore.kt. Read-only; nothing is written or run.
 // Never throws.
 
-const RESIDENCY_SERVICES = new Set(['article-delivery', 'council-executor']);
+const RESIDENCY_SERVICES = new Set(['article-delivery']);
 // Oldest first: the rotated generation, then the current one.
 const RESIDENCY_FILES = ['residency.jsonl.1', 'residency.jsonl'];
 // ResidencyLedgerCore.MAX_BYTES + one line of slack.
@@ -2133,7 +2133,7 @@ function splitResidencyLines(bytes) {
 
 function readResidency(homeDir, args, io = DEFAULT_LOG_IO) {
   const serviceId = typeof args.serviceId === 'string' ? args.serviceId : '';
-  if (!RESIDENCY_SERVICES.has(serviceId)) return { ok: false, error: 'serviceId must be article-delivery or council-executor' };
+  if (!RESIDENCY_SERVICES.has(serviceId)) return { ok: false, error: 'serviceId must be article-delivery' };
   let sinceMs = null;
   if (args.sinceMs !== undefined) {
     if (typeof args.sinceMs !== 'number' || !Number.isFinite(args.sinceMs) || args.sinceMs < 0) return { ok: false, error: 'sinceMs must be a non-negative number (epoch ms)' };

@@ -112,6 +112,14 @@ class ServiceControlDecisionTest {
     private val start = JSONObject().put("action", "start").put("serviceId", "article-delivery")
 
     @Test
+    fun retiredServiceIsRefusedLikeAnyUnknownId() {
+        fun validate(id: String) = ServiceControlDecision.validateService(JSONObject().put("action", "start").put("serviceId", id))
+        val refusal = ServiceControlDecision.Refusal("invalid_params", "serviceId must be one of: article-delivery")
+        assertEquals(refusal, validate("unknown"))
+        assertEquals(refusal, validate("council-executor"))
+    }
+
+    @Test
     fun ladderOrderIsRns() {
         val f = Facts(rnLive = false)
         ServiceControlDecision.decide(req("service_control", start), f, now)

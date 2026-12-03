@@ -89,7 +89,7 @@ object McpAlwaysAllowStore {
     private val TARGET_RES: Map<String, Regex> = mapOf(
         "run_agent" to Regex("^agent:[A-Za-z0-9_-]{1,128}$"),
         // Same as SERVICE_CONTROL_TARGET_RE in lib/mcp-service-control.ts.
-        "service_control" to Regex("^service:(article-delivery|council-executor):(start|status|stop)$"),
+        "service_control" to Regex("^service:article-delivery:(start|status|stop)$"),
         // Same as PIPELINE_REFIRE_TARGET_RE in lib/mcp-pipeline-refire.ts.
         "request_pipeline_refire" to Regex("^pipeline:[a-z0-9-]{1,32}$"),
         // The launcher ingress has one target (fact sheet §1, C3).
@@ -164,8 +164,12 @@ object McpAlwaysAllowStore {
 
     fun ruleKey(r: Rule): String = ruleKey(r.principal, r.op, r.target)
 
-    fun isValidRule(r: Rule): Boolean =
-        ID_RE.matches(r.id) && isValidPrincipalFor(r.op, r.principal) && isTypedOp(r.op) && isValidTarget(r.op, r.target) &&
+    private val retiredServiceTarget = Regex("^service:council-executor:(start|status|stop)$")
+
+    fun isValidRule(r: Rule): Boolean = isValidRule(r, isValidTarget(r.op, r.target))
+
+    private fun isValidRule(r: Rule, validTarget: Boolean): Boolean =
+        ID_RE.matches(r.id) && isValidPrincipalFor(r.op, r.principal) && isTypedOp(r.op) && validTarget &&
             isValidBind(r.bind) && isValidLabel(r.label) && r.createdAt >= 0 &&
             (r.actionPolicyPin == null || (r.bind != null && isValidPolicyPin(r.actionPolicyPin)))
 
@@ -224,9 +228,11 @@ object McpAlwaysAllowStore {
                     createdAt = (created as Number).toLong(),
                     actionPolicyPin = if (o.has("actionPolicyPin")) o.get("actionPolicyPin") as? String ?: return null else null,
                 )
-                if (!isValidRule(r)) return null
+                // A retired grant in existing signed state must not disable other grants.
+                val retired = r.op == "service_control" && retiredServiceTarget.matches(r.target)
+                if (!isValidRule(r, retired || isValidTarget(r.op, r.target))) return null
                 if (!ids.add(r.id) || !keys.add(ruleKey(r))) return null
-                out.add(r)
+                if (!retired) out.add(r)
             }
             return out
         } catch (e: Exception) {

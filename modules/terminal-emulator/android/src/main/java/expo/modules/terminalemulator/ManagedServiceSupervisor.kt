@@ -60,15 +60,8 @@ object ManagedServiceSupervisor {
     private const val LAUNCH_SETTLE_MS = 1_500L
     private const val STOP_GRACE_MS = 5_000L
 
-    /**
-     * [spec]: the exact Spec this process was launched from. While it is alive,
-     * resolvedSpec answers with it instead of re-reading the on-device launch
-     * spec, so a stop / STOP-ALL can never lose the process to a launch-spec
-     * file that was deleted, broken or edited after the start.
-     */
     private class Running(
         val id: String, val proc: java.lang.Process, val pid: Int, val startTime: String, val startedAt: Long,
-        val spec: ManagedServices.Spec,
     ) {
         @Volatile var stopping = false
     }
@@ -110,14 +103,12 @@ object ManagedServiceSupervisor {
      * Returns the fields lib/mcp-service-control.ts parseServiceControlResult reads.
      */
     fun control(context: Context, action: String, serviceId: String, principal: String?): Map<String, Any?> {
-        val base = ManagedServices.spec(serviceId)
-        if (base == null || action !in ManagedServices.ACTIONS) {
+        val spec = ManagedServices.spec(serviceId)
+        if (spec == null || action !in ManagedServices.ACTIONS) {
             throw IllegalArgumentException("unknown service or action")
         }
         val app = context.applicationContext
         synchronized(controlLock) {
-            val spec = resolvedSpec(app, base)
-            if (spec.stopOnly) ensureHaltWatcher(app)
             // A start or stop on request replaces any restart still waiting.
             if (action != "status") cancelPending(spec.id)
             return when (action) {
@@ -126,92 +117,6 @@ object ManagedServiceSupervisor {
                 else -> result("status", spec, status(app, spec))
             }
         }
-    }
-
-    // ── On-device launch spec resolution ──────────────────────────────────────
-
-    private val externalServices = ExternalSpec.Service.entries.associateBy { it.id }
-    private val specAuditLock = Any()
-    private val lastSpecAudit = mutableMapOf<String, Triple<Boolean, String, String?>>()
-
-    private fun resolvedSpec(context: Context, base: ManagedServices.Spec): ManagedServices.Spec {
-        val service = externalServices[base.id] ?: return base
-        val live = synchronized(lock) { running[base.id] }
-        if (live != null && startOf(live.pid) == live.startTime) return live.spec
-        val fromFile = resolveExternalSpec(context, base, service)
-        // A live service named by state.json outranks the file: the file may have
-        // been deleted, broken or changed since that process was launched, and
-        // only its launch-time identity still verifies (and so stops) it. The
-        // file's full Spec is used only when it launches that same script.
-        val persisted = recoveredExternalSpec(context, base, service) ?: return fromFile
-        if (fromFile.launch != null && fromFile.launch.script == persisted.launch?.script) return fromFile
-        Log.w(TAG, "${base.id}: using the launch-time identity from state.json (pid live, spec file unusable or changed)")
-        return persisted
-    }
-
-    /** A verified survivor from an earlier app process, outside [running]. */
-    private fun persistedOrphan(context: Context, service: ExternalSpec.Service): ManagedServices.Spec? {
-        val base = ManagedServices.spec(service.id) ?: return null
-        val live = synchronized(lock) { running[base.id] }
-        if (live != null && startOf(live.pid) == live.startTime) return null
-        return recoveredExternalSpec(context, base, service)
-    }
-
-    /**
-     * Called when the app's service starts (TerminalSessionService.onCreate):
-     * if a service from before an app restart is still alive, the STOP-ALL
-     * watcher watches it too. Runs its /proc checks off the caller's thread.
-     */
-    fun adoptPersisted(context: Context) {
-        val app = context.applicationContext
-        Thread({
-            runCatching { if (externalServices.values.any { persistedOrphan(app, it) != null }) ensureHaltWatcher(app) }
-        }, "ShellySvcAdopt").apply { isDaemon = true; start() }
-    }
-
-    /**
-     * The launch-spec file is unusable, but state.json may still name a live
-     * service (started by this supervisor before an app restart): its persisted
-     * script, re-verified against /proc (same uid, pid + starttime, cmdline is
-     * exactly `node <home>/<script>`), yields a stop-only Spec, so stop and
-     * STOP-ALL never depend on the mutable launch-spec file. A start under it
-     * is refused (Spec.stopOnly).
-     */
-    private fun recoveredExternalSpec(
-        context: Context, base: ManagedServices.Spec, service: ExternalSpec.Service,
-    ): ManagedServices.Spec? {
-        val rec = readRecord(context, base.id) ?: return null
-        val script = rec.script?.takeIf { service.matchesScript(it) } ?: return null
-        if (rec.stoppedAt != null || rec.exitedAt != null || startOf(rec.pid) != rec.startTime) return null
-        val launch = ManagedServices.Launch(script, emptyList(), ManagedServices.DEFAULT_ENV, workDir = script.substringBefore('/'))
-        if (!isServiceProcess(context, launch, rec.pid)) return null
-        return base.copy(launch = launch, stopOnly = true)
-    }
-
-    private fun resolveExternalSpec(
-        context: Context, base: ManagedServices.Spec, service: ExternalSpec.Service,
-    ): ManagedServices.Spec {
-        val (text, parsed) = ExternalSpec.read(service, home(context), ::readSmall)
-        // The digest is recorded only for a usable spec: a refused file may hold
-        // a literal secret, and even its hash stays out of the audit.
-        val digest = if (parsed.launch != null) text?.let { sha256Hex(it) } else null
-        val outcome = Triple(parsed.launch != null, parsed.reason, digest)
-        synchronized(specAuditLock) {
-            if (lastSpecAudit[base.id] != outcome) {
-                lastSpecAudit[base.id] = outcome
-                if (!IngressAuditWriter.appendServiceControlSpecLine(context, base.id, outcome.first, outcome.second, digest)) {
-                    Log.w(TAG, "${base.id} spec audit line not written (reason=${parsed.reason})")
-                }
-                if (parsed.launch == null) Log.w(TAG, "${base.id} launch spec not usable: reason=${parsed.reason}")
-            }
-        }
-        if (parsed.launch == null) return base
-        return base.copy(launch = parsed.launch, health = parsed.health)
-    }
-
-    private fun sha256Hex(text: String): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
     }
 
     /**
@@ -317,7 +222,7 @@ object ManagedServiceSupervisor {
     fun residencySample(context: Context, svc: String, reason: String, code: String?, withHealth: Boolean): ResidencyLedgerCore.Sample? {
         val base = ManagedServices.spec(svc) ?: return null
         val app = context.applicationContext
-        return sampleOf(app, resolvedSpec(app, base), reason, code, withHealth, exited = null)
+        return sampleOf(app, base, reason, code, withHealth, exited = null)
     }
 
     private fun sampleOf(
@@ -482,7 +387,7 @@ object ManagedServiceSupervisor {
     ): String {
         HomeInitializer.initialize(context) // regenerates a stale ~/.bashrc after an update (as CodexRemoteHost)
         val libDir = LibExtractor.extractAll(context)
-        // council-executor spawns the bare codex_exec, which its PATH resolves to
+        // A wrapped launch resolves the bare codex_exec on its PATH to
         // `<libDir>/codex_exec`: that file must be the APK's launcher at this
         // start, not whatever is on disk (extractAll refreshes it only once per
         // process). Not verifiable -> no start.
@@ -534,12 +439,12 @@ object ManagedServiceSupervisor {
             runCatching { proc.destroyForcibly() }
             return "launch_failed"
         }
-        val r = Running(spec.id, proc, pid, start, startedAt, spec)
+        val r = Running(spec.id, proc, pid, start, startedAt)
         synchronized(lock) { running[spec.id] = r }
         val recorded = writeRecord(
             context, spec.id,
             ManagedServices.Record(
-                pid, start, startedAt, script = launch.script.takeIf { ManagedServices.isExternalScript(it) },
+                pid, start, startedAt,
                 // An automatic start keeps counting against the restart budget.
                 restarts = carry?.restarts ?: 0,
                 restartWindowAt = carry?.restartWindowAt,
@@ -652,7 +557,7 @@ object ManagedServiceSupervisor {
                 val rec = readRecord(context, id)
                 if (rec == null || rec.pid != token.pid || rec.startTime != token.startTime || rec.stoppedAt != null) return
                 if (!consumeDue(context, base, rec, "restart")) return
-                runCatching { start(context, resolvedSpec(context, base), null, Auto("restart", rec)) }
+                runCatching { start(context, base, null, Auto("restart", rec)) }
                     .onFailure { Log.e(TAG, "$id: restart failed: ${it.javaClass.simpleName}") }
             }
         } finally {
@@ -715,16 +620,15 @@ object ManagedServiceSupervisor {
         }
     }
 
-    private fun reconcileOne(context: Context, base: ManagedServices.Spec, reason: String) {
+    private fun reconcileOne(context: Context, spec: ManagedServices.Spec, reason: String) {
         // A restart is already waiting, or a process this supervisor spawned is
         // still registered (alive, or exited with its waiter not done yet): the
         // exit path owns this service.
-        if (synchronized(lock) { pending.containsKey(base.id) || running.containsKey(base.id) }) return
+        if (synchronized(lock) { pending.containsKey(spec.id) || running.containsKey(spec.id) }) return
         // Never started here, or stopped on purpose: nothing to read further
-        // (no launch-spec read, no /health poll).
-        val record = readRecord(context, base.id) ?: return
+        // before the status check.
+        val record = readRecord(context, spec.id) ?: return
         if (record.stoppedAt != null && !record.haltStop) return
-        val spec = resolvedSpec(context, base)
         val s = status(context, spec)
         val action = ManagedServices.reconcileAction(spec, record, s, StopAllSwitches.halted(context))
         if (action != ManagedServices.ReconcileAction.NONE) Log.i(TAG, "reconcile ($reason) ${spec.id}: $action")
@@ -747,7 +651,7 @@ object ManagedServiceSupervisor {
                     audit(context, null, "start", spec, "adopt_failed")
                     return
                 }
-                start(context, resolvedSpec(context, base), null, Auto("adopt", record))
+                start(context, spec, null, Auto("adopt", record))
             }
             ManagedServices.ReconcileAction.START -> {
                 val now = System.currentTimeMillis()
@@ -898,22 +802,13 @@ object ManagedServiceSupervisor {
                 val live = synchronized(lock) { running.values.filter { startOf(it.pid) == it.startTime }.map { it.id } }
                 for (id in live) {
                     val base = ManagedServices.spec(id) ?: continue
-                    runCatching { stop(app, resolvedSpec(app, base), null, reason) }
+                    runCatching { stop(app, base, null, reason) }
                 }
                 live.size
             }
         }
         if (!emptied) Log.w(TAG, "stopAllSupervised($reason): services still running after ${ManagedServices.EXIT_SWEEP_MAX_ROUNDS} rounds")
-        // Stop survivors using their persisted, /proc-verified identities.
-        val orphanStopped = synchronized(controlLock) {
-            externalServices.values.map { service ->
-                runCatching {
-                    val orphan = persistedOrphan(app, service) ?: return@runCatching true
-                    stop(app, orphan, null, reason)["code"] in setOf("stopped", "not_running")
-                }.getOrDefault(false)
-            }.all { it }
-        }
-        return emptied && orphanStopped
+        return emptied
     }
 
     // ── STOP-ALL ───────────────────────────────────────────────────────────
@@ -928,13 +823,9 @@ object ManagedServiceSupervisor {
                     // lock before it calls ensureHaltWatcher, so it either is
                     // seen here or finds haltWatcher already null and starts a
                     // new watcher (never an exiting one that skips it).
-                    val orphans = mutableListOf<ExternalSpec.Service>()
                     val ids = synchronized(lock) {
                         val ids = running.keys.toList()
-                        for (service in externalServices.values) {
-                            if (runCatching { persistedOrphan(context, service) }.getOrNull() != null) orphans.add(service)
-                        }
-                        if (ids.isEmpty() && orphans.isEmpty()) {
+                        if (ids.isEmpty()) {
                             haltWatcher = null
                             null
                         } else ids
@@ -942,16 +833,7 @@ object ManagedServiceSupervisor {
                     if (StopAllSwitches.halted(context)) {
                         for (id in ids) {
                             val base = ManagedServices.spec(id) ?: continue
-                            runCatching { synchronized(controlLock) { stop(context, resolvedSpec(context, base), null, "STOP-ALL", codePrefix = "halt") } }
-                        }
-                        for (service in orphans) {
-                            runCatching {
-                                synchronized(controlLock) {
-                                    persistedOrphan(context, service)?.let {
-                                        stop(context, it, null, "STOP-ALL", codePrefix = "halt")
-                                    }
-                                }
-                            }
+                            runCatching { synchronized(controlLock) { stop(context, base, null, "STOP-ALL", codePrefix = "halt") } }
                         }
                     }
                     runCatching { Thread.sleep(HALT_POLL_MS) }

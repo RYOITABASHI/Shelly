@@ -80,12 +80,17 @@ describe('read_residency', () => {
     const tool = mcp.TOOLS.find((t: { name: string }) => t.name === 'read_residency');
     expect(tool.inputSchema.additionalProperties).toBe(false);
     expect(Object.keys(tool.inputSchema.properties)).toEqual(['serviceId', 'sinceMs', 'limit']);
-    expect(tool.inputSchema.properties.serviceId.enum).toEqual(['article-delivery', 'council-executor']);
+    expect(tool.inputSchema.properties.serviceId.enum).toEqual(['article-delivery']);
     expect(tool.inputSchema.required).toEqual(['serviceId']);
     expect(mcp.availableTools({}).map((t: { name: string }) => t.name)).toContain('read_residency');
     expect(mcp.APPROVAL_TOOLS.has('read_residency')).toBe(false);
     expect(mcp.TYPED_OP_TOOLS.has('read_residency')).toBe(false);
     expect(mcp.TYPED_REQUEST_TOOLS.has('read_residency')).toBe(false);
+  });
+
+  it('lists only article-delivery in the service_control schema', () => {
+    const tool = mcp.TOOLS.find((t: { name: string }) => t.name === 'service_control');
+    expect(tool.inputSchema.properties.serviceId.enum).toEqual(['article-delivery']);
   });
 
   it('the server script and its APK asset stay byte-identical', () => {
@@ -94,13 +99,15 @@ describe('read_residency', () => {
   });
 
   it('rejects an unknown service and bad arguments', async () => {
-    expect(await call({ serviceId: '../agents' })).toEqual({ ok: false, error: 'serviceId must be article-delivery or council-executor' });
-    expect((await call({ serviceId: 'council-executor', sinceMs: -1 })).ok).toBe(false);
-    expect((await call({ serviceId: 'council-executor', sinceMs: 'x' })).ok).toBe(false);
+    const unknown = await call({ serviceId: '../agents' });
+    expect(unknown).toEqual({ ok: false, error: 'serviceId must be article-delivery' });
+    expect(await call({ serviceId: 'council-executor' })).toEqual(unknown);
+    expect((await call({ serviceId: 'article-delivery', sinceMs: -1 })).ok).toBe(false);
+    expect((await call({ serviceId: 'article-delivery', sinceMs: 'x' })).ok).toBe(false);
   });
 
   it('a missing ledger is an empty, intact answer', async () => {
-    const res = await call({ serviceId: 'council-executor' });
+    const res = await call({ serviceId: 'article-delivery' });
     expect(res.ok).toBe(true);
     expect(res.data.entries).toEqual([]);
     expect(res.data.verification).toMatchObject({ lines: 0, chainOk: true, mac: 'unverified' });
@@ -108,10 +115,10 @@ describe('read_residency', () => {
   });
 
   it('returns both generations oldest first and verifies the chain across the rotation', async () => {
-    const lines = chain('council-executor', Array.from({ length: 6 }, (_, i) => ({ at: 1_764_300_000_000 + i * 600_000, health: '{"ok":true,"cliSeatKinds":["codex","claude"],"ms":9}' })));
-    write('council-executor', 'residency.jsonl.1', lines.slice(0, 4));
-    write('council-executor', 'residency.jsonl', lines.slice(4));
-    const res = await call({ serviceId: 'council-executor' });
+    const lines = chain('article-delivery', Array.from({ length: 6 }, (_, i) => ({ at: 1_764_300_000_000 + i * 600_000, health: '{"ok":true,"cliSeatKinds":["codex","claude"],"ms":9}' })));
+    write('article-delivery', 'residency.jsonl.1', lines.slice(0, 4));
+    write('article-delivery', 'residency.jsonl', lines.slice(4));
+    const res = await call({ serviceId: 'article-delivery' });
     expect(res.ok).toBe(true);
     expect(res.data.entries.map((e: { seq: number }) => e.seq)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(res.data.entries[0].health).toEqual({ ok: true, cliSeatKinds: ['codex', 'claude'], ms: 9 });
@@ -143,38 +150,38 @@ describe('read_residency', () => {
 
   it('sinceMs keeps the oldest `limit` matching lines; without it the newest are kept', async () => {
     const t0 = 1_764_300_000_000;
-    const lines = chain('council-executor', Array.from({ length: 10 }, (_, i) => ({ at: t0 + i * 600_000 })));
-    write('council-executor', 'residency.jsonl', lines);
-    const since = await call({ serviceId: 'council-executor', sinceMs: t0 + 3 * 600_000, limit: 2 });
+    const lines = chain('article-delivery', Array.from({ length: 10 }, (_, i) => ({ at: t0 + i * 600_000 })));
+    write('article-delivery', 'residency.jsonl', lines);
+    const since = await call({ serviceId: 'article-delivery', sinceMs: t0 + 3 * 600_000, limit: 2 });
     expect(since.data.entries.map((e: { seq: number }) => e.seq)).toEqual([4, 5]);
     expect(since.data).toMatchObject({ matching: 7, returned: 2, truncated: true });
-    const newest = await call({ serviceId: 'council-executor', limit: 3 });
+    const newest = await call({ serviceId: 'article-delivery', limit: 3 });
     expect(newest.data.entries.map((e: { seq: number }) => e.seq)).toEqual([8, 9, 10]);
-    const capped = await call({ serviceId: 'council-executor', limit: 999_999 });
+    const capped = await call({ serviceId: 'article-delivery', limit: 999_999 });
     expect(capped.data.returned).toBe(10);
     expect(mcp.RESIDENCY_MAX_LIMIT).toBe(2000);
   });
 
   it('projects lines to the ledger fields only and drops lines out of shape', () => {
-    const [good] = chain('council-executor', [{ at: 1_764_300_000_000 }]);
+    const [good] = chain('article-delivery', [{ at: 1_764_300_000_000 }]);
     const p = mcp.projectResidencyLine(Buffer.from(good));
     expect(Object.keys(p)).toEqual(['seq', 'at', 'elapsedRealtime', 'bootId', 'svc', 'pid', 'startTicks', 'startedAt', 'alive', 'heartbeatAt', 'health', 'versionCode', 'reason', 'code', 'prev', 'mac']);
-    expect(mcp.projectResidencyLine(Buffer.from(good.replace('"svc":"council-executor"', '"svc":"other"')))).toBeNull();
+    expect(mcp.projectResidencyLine(Buffer.from(good.replace('"svc":"article-delivery"', '"svc":"other"')))).toBeNull();
     expect(mcp.projectResidencyLine(Buffer.from(good.replace('"reason":"tick"', '"reason":"rm -rf"')))).toBeNull();
     expect(mcp.projectResidencyLine(Buffer.from(good.replace('"v":1', '"v":2')))).toBeNull();
     expect(mcp.projectResidencyLine(Buffer.from(good.replace(/"mac":"[0-9a-f]+"/, '"mac":"x"')))).toBeNull();
   });
 
   it('refuses a symlinked ledger file', async () => {
-    fs.mkdirSync(svcDir('council-executor'), { recursive: true });
+    fs.mkdirSync(svcDir('article-delivery'), { recursive: true });
     const target = path.join(dir, 'elsewhere.jsonl');
     fs.writeFileSync(target, '');
     try {
-      fs.symlinkSync(target, path.join(svcDir('council-executor'), 'residency.jsonl'));
+      fs.symlinkSync(target, path.join(svcDir('article-delivery'), 'residency.jsonl'));
     } catch {
       return; // no symlink permission (Windows without developer mode)
     }
-    const res = await call({ serviceId: 'council-executor' });
+    const res = await call({ serviceId: 'article-delivery' });
     expect(res.ok).toBe(false);
   });
 

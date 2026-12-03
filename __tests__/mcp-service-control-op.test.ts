@@ -19,7 +19,7 @@ import {
   __setMCPApprovalTimeoutForTests, __setMCPRequestSha256ForTests, revokePendingMCPRequests, setMCPBridgeKey,
   startMCPPoller, stopMCPPoller,
 } from '@/lib/mcp-server-bridge';
-import { serviceControlRuleBind } from '@/lib/mcp-service-control';
+import { serviceControlRuleBind, type ServiceControlArgs } from '@/lib/mcp-service-control';
 import { execCommand } from '@/hooks/use-native-exec';
 import { useMcpApprovalStore } from '@/store/mcp-approval-store';
 import { nodeSha256, TEST_BRIDGE_KEY, TEST_PRINCIPAL } from './helpers/mcp-signed-request';
@@ -165,8 +165,8 @@ it('returns a native failure as an error that carries the status', async () => {
   expect((r as { error: string }).error).toContain('"state":"dead"');
 });
 
-it('refuses the retired council-facade id as an unknown service', async () => {
-  const retired = await callTool(tool, { action: 'start', serviceId: 'council-facade' });
+it.each(['council-facade', 'council-executor'])('refuses the retired %s id as an unknown service', async (serviceId) => {
+  const retired = await callTool(tool, { action: 'start', serviceId });
   expect(retired).toEqual(await callTool(tool, { action: 'start', serviceId: 'unknown-service' }));
   expect(retired).toMatchObject({ ok: false, code: 'invalid_params' });
   expect(current()).toBeNull();
@@ -174,7 +174,7 @@ it('refuses the retired council-facade id as an unknown service', async () => {
 });
 
 it('refuses a malformed native answer', async () => {
-  mockServiceControl.mockResolvedValueOnce(nativeStatus({ serviceId: 'council-executor' }));
+  mockServiceControl.mockResolvedValueOnce(nativeStatus({ serviceId: 'unknown-service' }));
   expect(await approve({ action: 'status', serviceId: 'article-delivery' })).toMatchObject({ ok: false, code: 'native_error' });
   expect(audits().at(-1)).toEqual(['native_error', 'status', 'article-delivery']);
 });
@@ -189,8 +189,7 @@ it('maps a native exception to native_error', async () => {
 const START = { action: 'start', serviceId: 'article-delivery' } as const;
 const START_TARGET = 'service:article-delivery:start';
 
-type Args = { action: 'start' | 'status' | 'stop'; serviceId: 'article-delivery' | 'council-executor' };
-const bindFor = (args: Args) => serviceControlRuleBind(args, nodeSha256);
+const bindFor = (args: ServiceControlArgs) => serviceControlRuleBind(args, nodeSha256);
 
 async function addRule(over: Record<string, unknown> = {}) {
   const rule = {
