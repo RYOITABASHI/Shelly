@@ -3,8 +3,8 @@
  * shelly-plan-executor.js - Phase 0 PlanSpec executor canary.
  *
  * This intentionally supports a narrow first slice. It runs one PlanSpec without
- * sourcing run-agent-*.sh, but delegates HTTP and filesystem effects to the
- * capability broker so the broker remains the final security boundary.
+ * sourcing run-agent-*.sh. The capability broker handles general HTTP and
+ * filesystem effects. The STEAM research trial uses a fixed AIDB MCP endpoint.
  */
 
 'use strict';
@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=74
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=75
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -323,7 +323,8 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // the numbers lint to check) gets an audit line research_numbers_unchecked
 // { reason: 'no-main-card' }; observability only, behaviour unchanged.
 // v74: notification web-search consent binds to the research fingerprint.
-const EXECUTOR_SCRIPT_VERSION = 74;
+// v75: add AIDB excerpts to the STEAM article research sources.
+const EXECUTOR_SCRIPT_VERSION = 75;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -391,6 +392,7 @@ const CONFIG_ENV_KEYS = new Set([
   'LOCAL_LLM_MODEL',
   'GEMINI_MODEL',
   'PERPLEXITY_MODEL',
+  'AIDB_API_KEY',
   'CEREBRAS_MODEL',
   'GROQ_MODEL',
   'SHELLY_AGENT_OUTPUT_TARGET',
@@ -2108,7 +2110,8 @@ function renderStepEvidence(evidence) {
   for (const s of evidence.sources) {
     const title = sanitizeUntrusted(s.title, MAX_SOURCE_TITLE_CHARS);
     const date = s.date ? sanitizeUntrusted(s.date, 32) : '';
-    if (!append(`[${s.id}] ${title} — ${s.url}${date ? ` (${date})` : ''}`))
+    const provenance = s.provenance === 'aidb' ? ' (AIDB)' : '';
+    if (!append(`[${s.id}] ${title}${provenance}${s.url ? ` — ${s.url}` : ''}${date ? ` (${date})` : ''}`))
       break;
   }
   if (evidence.items.length) {
@@ -3708,8 +3711,12 @@ function assembleArticle(local, ctx) {
     const mainSource = ctx.mainSourceId ? ctx.sources.find((s) => s.id === ctx.mainSourceId) : undefined;
     if (mainSource && citedOrder.indexOf(ctx.mainSourceId) === -1) citedSources.push({ id: citedSources.length + 1, s: mainSource });
   }
-  const sources = citedSources.map(({ id, s }) =>
-    `- [${id}] [${escapeLinkText(s.title) || hostOf(s.url)}](${escapeLinkUrl(s.url)})${s.date ? ` — ${escapeHtml(s.date)}` : ''}`)
+  const sources = citedSources.map(({ id, s }) => {
+    const label = escapeLinkText(s.title) || hostOf(s.url);
+    const reference = s.url ? `[${label}](${escapeLinkUrl(s.url)})` : label;
+    const provenance = s.provenance === 'aidb' ? ' (AIDB)' : '';
+    return `- [${id}] ${reference}${provenance}${s.date ? ` — ${escapeHtml(s.date)}` : ''}`;
+  })
     .concat(materials.map((m) => `- [${m.id}] \`${m.label}\`${m.lang === 'en' ? ' (author\'s own material)' : '（筆者の資料）'}`));
   const sourcesBlock = sources.length ? `\n\n## Sources\n\n${sources.join('\n')}` : '';
   // v57: no footer block when the owner's footer is empty (a fixed voice footer still shows).
@@ -10038,6 +10045,131 @@ function openAiCompatRequest(url, authRef, model, prompt) {
   };
 }
 
+// Fixed endpoint and error labels keep bearer credentials and remote error
+// bodies out of executor logs. The deadline covers the whole MCP exchange.
+function aidbMcpPost(message, headers, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error('timeout'));
+    let request;
+    try {
+      const body = JSON.stringify({ jsonrpc: '2.0', ...message });
+      request = require('https').request('https://ai-data-base.com/mcp', {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(body),
+          Accept: 'application/json, text/event-stream',
+        },
+      }, (response) => {
+        response.on('error', () => reject(new Error('transport_error')));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          reject(new Error('http_error'));
+          request.destroy();
+          return;
+        }
+        const chunks = [];
+        let bytes = 0;
+        response.on('data', (chunk) => {
+          bytes += Buffer.byteLength(chunk);
+          if (bytes > 1024 * 1024) {
+            reject(new Error('invalid_response'));
+            request.destroy();
+            return;
+          }
+          chunks.push(Buffer.from(chunk));
+        });
+        response.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          if (message.id === undefined && !text.trim()) return resolve({});
+          try {
+            const reply = JSON.parse(text);
+            if (reply?.jsonrpc !== '2.0' || reply.id !== message.id) {
+              return reject(new Error('invalid_response'));
+            }
+            if (reply.error) return reject(new Error('rpc_error'));
+            if (!reply.result || typeof reply.result !== 'object') {
+              return reject(new Error('invalid_response'));
+            }
+            resolve({ result: reply.result, sessionId: response.headers?.['mcp-session-id'] });
+          } catch {
+            reject(new Error('invalid_response'));
+          }
+        });
+      });
+      const onAbort = () => {
+        reject(new Error('timeout'));
+        request.destroy();
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      request.on('close', () => signal.removeEventListener('abort', onAbort));
+      request.on('error', () => reject(new Error('transport_error')));
+      request.end(body);
+    } catch {
+      reject(new Error('transport_error'));
+      request?.destroy();
+    }
+  });
+}
+
+function parseAidbArticles(result, apiKey) {
+  if (result.isError) throw new Error('tool_error');
+  let payload = result.structuredContent;
+  if (payload == null && Array.isArray(result.content)) {
+    const text = result.content.find((block) => block?.type === 'text')?.text;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      throw new Error('invalid_response');
+    }
+  }
+  const articles = Array.isArray(payload) ? payload
+    : [payload?.results, payload?.articles, payload?.items, payload?.data, payload?.hits].find(Array.isArray);
+  if (!articles) throw new Error('invalid_response');
+  return articles.slice(0, 5).map((item) => {
+    const title = typeof item?.title === 'string' && item.title.trim();
+    const excerpt = typeof item?.excerpt === 'string' && item.excerpt.trim();
+    const url = cleanUrl(item?.url);
+    if (!title || !excerpt || [title, excerpt, url].some((value) => value && value.includes(apiKey))) {
+      throw new Error('invalid_response');
+    }
+    return url ? { title, excerpt, url } : { title, excerpt };
+  });
+}
+
+async function searchAidbArticles(query, apiKey, timeoutMs = 30_000) {
+  if (timeoutMs <= 0) throw new Error('timeout');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 30_000));
+  try {
+    const headers = { Authorization: `Bearer ${apiKey}` };
+    const { result: init, sessionId } = await aidbMcpPost({
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'shelly-plan-executor', version: String(EXECUTOR_SCRIPT_VERSION) },
+      },
+    }, headers, controller.signal);
+    if (typeof sessionId !== 'string' || !/^[\x21-\x7e]+$/.test(sessionId)
+        || typeof init.protocolVersion !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) {
+      throw new Error('invalid_response');
+    }
+    headers['Mcp-Session-Id'] = sessionId;
+    headers['Mcp-Protocol-Version'] = init.protocolVersion;
+    await aidbMcpPost({ method: 'notifications/initialized' }, headers, controller.signal);
+    const { result } = await aidbMcpPost({
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'search_articles', arguments: { query } },
+    }, headers, controller.signal);
+    return parseAidbArticles(result, apiKey);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function brokerStepSuffix(opts) {
   // Step zero deliberately keeps the historical single-shot filename. Later
   // orchestration steps get stable, branch-safe names before dispatch becomes
@@ -14483,6 +14615,49 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
     return local && !local.plain ? local.fetchSources : undefined;
   })();
   let sourceTextState = null;
+  let aidbResearchTried = false;
+  async function runAidbResearch(outcome) {
+    const query = outcome.research.aidbQuery;
+    if (!query || !config.AIDB_API_KEY || aidbResearchTried || opts.tainted || ingressTainted()
+      || isHalted(paths) || articleHeldPipelineId(paths.home, plan) !== 'ai-steam') return;
+    aidbResearchTried = true;
+    const audit = { source: 'aidb', querySummary: { chars: query.length }, hits: 0, titles: [] };
+    const timeoutMs = longformDeadlineMs - Date.now() - cliRunLimits().minRunMs;
+    try {
+      if (timeoutMs <= 0) throw new Error('timeout');
+      const articles = (await searchAidbArticles(query, config.AIDB_API_KEY, timeoutMs)).map((article) => {
+        const title = sanitizeUntrusted(redact(article.title), MAX_SOURCE_TITLE_CHARS);
+        const excerpt = sanitizeUntrusted(redact(article.excerpt), 800);
+        if (!title || !excerpt) throw new Error('invalid_response');
+        return { title, excerpt, url: researchNoteUrl(article.url) || '' };
+      });
+      if (!articles.length) {
+        poolAudit(outcome.record.index, 'aidb_research', audit);
+        return;
+      }
+      // The numbered span survives filtering even when the live pool is shorter.
+      // Keep reserved numbers in the memo only so filtered sources cannot be cited.
+      const liveCount = evidence.sources.length;
+      const numberedCount = Math.max(liveCount, outcome.research.parsed.indexMap.length - 1);
+      if (numberedCount + articles.length > 999) throw new Error('invalid_response');
+      const reserved = Array.from({ length: numberedCount - liveCount }, (_, i) =>
+        `[${liveCount + i + 1}] Reserved Perplexity citation number (unavailable for citation)`);
+      const excerpts = [];
+      for (const { title, excerpt, url } of articles) {
+        const source = { id: numberedCount + excerpts.length + 1, title, url, provenance: 'aidb' };
+        evidence.sources.push(source);
+        appendSourceText(evidence, source.id, `${title}\n${excerpt}`);
+        excerpts.push(`[${source.id}] ${title} (AIDB)${url ? ` — ${url}` : ''}\n${excerpt}`);
+        audit.titles.push(title);
+      }
+      audit.hits = audit.titles.length;
+      outcome.result = [outcome.result, reserved.join('\n'), '## AIDB research excerpts', excerpts.join('\n\n')].filter(Boolean).join('\n\n');
+    } catch (error) {
+      const reasons = ['timeout', 'http_error', 'transport_error', 'invalid_response', 'rpc_error', 'tool_error', 'internal_error'];
+      audit.failure = reasons.includes(error?.message) ? error.message : 'internal_error';
+    }
+    poolAudit(outcome.record.index, 'aidb_research', audit);
+  }
   // v50: the assemble step that holds the editor (re-validated), or null; the
   // editor's last score from inside a review step, which assemble reuses when
   // the text it is about to save is the very one scored.
@@ -16135,6 +16310,9 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
         if (longform) researchCapture = await longformResearchCapture(paths, stepOpts, plan, attempt, resultText, researchCapture);
         // v69 fix round 3: these sources came from the text itself.
         if (cliStep) researchCapture.parsedFromText = true;
+        if (longform && attempt.usedTool?.type === 'perplexity' && config.AIDB_API_KEY) {
+          researchCapture.aidbQuery = stepPrompt;
+        }
       }
       // 3rd-pass Codex review finding (see run()'s own comment above its
       // `let usedTool;` declaration for the full trust-check rationale):
@@ -17024,7 +17202,11 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
     if (guardResearch) outcome = await guardAndSettleResearch(i, outcome, carried);
     absorbOutcome(outcome);
     // v47: the first sources' text, once, after a longform research step.
-    if (outcome.research && !outcome.failed) await runSourceTexts(i);
+    if (outcome.research && !outcome.failed) {
+      await runSourceTexts(i);
+      // AIDB supplies excerpts and leaves the primary source-fetch budget intact.
+      await runAidbResearch(outcome);
+    }
     records.push(outcome.record);
     if (outcome.heldReason) {
       heldLanding = { reason: outcome.heldReason, note: [], detail: outcome.heldDetail || '', stepIndex: i, stepStartedAt: stepStartedAtMs.get(i) || null };
