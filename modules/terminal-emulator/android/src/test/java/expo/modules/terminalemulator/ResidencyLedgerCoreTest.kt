@@ -11,11 +11,98 @@ import org.junit.Test
 /**
  * The pure half of the residency ledger (ResidencyLedgerCore): line shape,
  * canonical form, chain verification, tail-anchor truncation detection and
- * rotation. The file I/O and the Keystore MAC need a device. Not run by CI
- * (build-dev-debug.yml / build-android.yml only assemble).
+ * rotation, and the tick reconcile decision. The file I/O and the Keystore
+ * MAC need a device.
  */
 class ResidencyLedgerCoreTest {
     private val boot = "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"
+
+    private val wanted = ManagedServices.Record(pid = 4242, startTime = "123456", startedAt = 1L)
+
+    private fun tickService(
+        state: ManagedServices.State,
+        autostart: Boolean = true,
+        record: ManagedServices.Record? = wanted,
+        supervised: Boolean = false,
+    ) = ResidencyLedgerCore.TickService(
+        autostart = autostart,
+        record = record,
+        status = ManagedServices.Status(
+            state = state,
+            pid = when (state) {
+                ManagedServices.State.RUNNING, ManagedServices.State.STARTING, ManagedServices.State.UNHEALTHY -> 4242
+                else -> null
+            },
+            startedAt = record?.startedAt,
+            lastHeartbeatAt = null,
+            supervised = supervised,
+        ),
+    )
+
+    @Test
+    fun tickReconcilesWhenAnyAutostartServiceIsWantedAndDead() {
+        val healthy = tickService(ManagedServices.State.RUNNING, supervised = true)
+        val dead = tickService(ManagedServices.State.DEAD)
+        assertTrue(ResidencyLedgerCore.shouldReconcileOnTick(sequenceOf(healthy, dead)))
+    }
+
+    @Test
+    fun tickSkipsDeliberatelyStoppedService() {
+        val stopped = tickService(ManagedServices.State.STOPPED, record = wanted.copy(stoppedAt = 2L))
+        assertFalse(ResidencyLedgerCore.shouldReconcileOnTick(sequenceOf(stopped)))
+    }
+
+    @Test
+    fun tickHonorsTheDeliberateStopRecordEvenWithADeadStatus() {
+        val stopped = tickService(ManagedServices.State.DEAD, record = wanted.copy(stoppedAt = 2L))
+        assertFalse(ResidencyLedgerCore.shouldReconcileOnTick(sequenceOf(stopped)))
+    }
+
+    @Test
+    fun tickReconcilesServiceStoppedByStopAll() {
+        val halted = tickService(
+            ManagedServices.State.STOPPED,
+            record = wanted.copy(stoppedAt = 2L, haltStop = true),
+        )
+        assertTrue(ResidencyLedgerCore.shouldReconcileOnTick(sequenceOf(halted)))
+    }
+
+    @Test
+    fun tickSkipsSupervisedRunningService() {
+        val running = tickService(ManagedServices.State.RUNNING, supervised = true)
+        assertFalse(ResidencyLedgerCore.shouldReconcileOnTick(sequenceOf(running)))
+    }
+
+    @Test
+    fun tickSkipsSupervisedDeadService() {
+        val dead = tickService(ManagedServices.State.DEAD, supervised = true)
+        assertFalse(ResidencyLedgerCore.shouldReconcileOnTick(sequenceOf(dead)))
+    }
+
+    @Test
+    fun tickSkipsLiveUnsupervisedServices() {
+        val liveStates = listOf(ManagedServices.State.RUNNING, ManagedServices.State.STARTING, ManagedServices.State.UNHEALTHY)
+        for (state in liveStates) {
+            assertFalse(state.name, ResidencyLedgerCore.shouldReconcileOnTick(sequenceOf(tickService(state))))
+        }
+    }
+
+    @Test
+    fun tickSkipsDeadServiceWithoutAutostart() {
+        val dead = tickService(ManagedServices.State.DEAD, autostart = false)
+        assertFalse(ResidencyLedgerCore.shouldReconcileOnTick(sequenceOf(dead)))
+    }
+
+    @Test
+    fun tickSkipsServiceWithoutARecord() {
+        val dead = tickService(ManagedServices.State.DEAD, record = null)
+        assertFalse(ResidencyLedgerCore.shouldReconcileOnTick(sequenceOf(dead)))
+    }
+
+    @Test
+    fun tickSkipsAnEmptyServiceList() {
+        assertFalse(ResidencyLedgerCore.shouldReconcileOnTick(emptySequence()))
+    }
 
     private fun sample(
         at: Long = 1_764_300_000_000L, svc: String = "article-delivery", reason: String = "tick",

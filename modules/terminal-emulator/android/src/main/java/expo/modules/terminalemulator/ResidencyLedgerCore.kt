@@ -30,6 +30,22 @@ import org.json.JSONObject
  * Pure: no Android imports, so it runs in JVM unit tests (ResidencyLedgerCoreTest).
  */
 object ResidencyLedgerCore {
+    internal data class TickService(
+        val autostart: Boolean,
+        val record: ManagedServices.Record?,
+        val status: ManagedServices.Status,
+    )
+
+    internal fun isWanted(record: ManagedServices.Record?): Boolean =
+        record != null && (record.stoppedAt == null || record.haltStop)
+
+    /** A wanted service with no live process can be DEAD or STOPPED after STOP-ALL. */
+    internal fun shouldReconcileOnTick(services: Sequence<TickService>): Boolean = services.any { service ->
+        service.autostart && isWanted(service.record) && !service.status.supervised &&
+            (service.status.state == ManagedServices.State.DEAD ||
+                (service.status.state == ManagedServices.State.STOPPED && service.record?.haltStop == true))
+    }
+
     const val VERSION = 1
     const val FILE = "residency.jsonl"
     const val FILE_PREV = "residency.jsonl.1"
