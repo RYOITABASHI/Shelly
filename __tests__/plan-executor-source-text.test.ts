@@ -208,6 +208,7 @@ describe('the source text block (pure)', () => {
 
 describe('a longform run with fetchSources (fixture broker)', () => {
   const LOCAL_URL = '127.0.0.1';
+  const PERPLEXITY = 'api.perplexity.ai';
   const GROQ = 'api.groq.com';
   const SITE_A = 'https://site-a.example/paper';
   const SITE_B = 'https://site-b.example/b';
@@ -219,9 +220,19 @@ describe('a longform run with fetchSources (fixture broker)', () => {
   const openAi = (text: string, citations?: string[]) => ({ body: { choices: [{ message: { content: text }, finish_reason: 'stop' }], ...(citations ? { citations } : {}) } });
   const answer = JSON.stringify(Object.fromEntries(executor.EDITOR_KEYS.map((k: string) => [k, { score: 4, reason: 'Fine.' }])));
 
-  interface Setup { home: string; planFile: string; http: string; pages: string }
+  type AidbReply = 'success' | 'error' | 'timeout' | 'malformed';
+  const aidbArticles = Array.from({ length: 6 }, (_, i) => ({
+    title: `AIDB example article ${i + 1}`,
+    excerpt: `AIDB example excerpt ${i + 1}.`,
+    ...(i !== 1 ? { url: i === 0 ? SITE_A : `https://research.example/aidb/${i + 1}` } : {}),
+  }));
 
-  function setup(opts: { fetchSources?: boolean; citations?: string[]; pages?: Record<string, string>; research?: string } = {}): Setup {
+  interface Setup { home: string; planFile: string; http: string; pages: string; aidbPreload?: string }
+
+  function setup(opts: {
+    fetchSources?: boolean; citations?: string[]; pages?: Record<string, string>; research?: string;
+    aidb?: { reply: AidbReply; keyPresent: boolean; pipelineId: string };
+  } = {}): Setup {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-source-text-'));
     fs.mkdirSync(path.join(home, '.shelly/agents/plans'), { recursive: true });
     fs.mkdirSync(path.join(home, '.shelly/tmp'), { recursive: true });
@@ -229,17 +240,30 @@ describe('a longform run with fetchSources (fixture broker)', () => {
     const outputDir = path.join(vault, 'Drafts', 'SourceText');
     fs.mkdirSync(outputDir, { recursive: true });
     const http = path.join(home, 'fake-http.json');
+    const researchReply = openAi(opts.research ?? RESEARCH, opts.citations ?? [SITE_A, INDEX, PLAIN, SITE_B]);
     fs.writeFileSync(http, JSON.stringify({
-      [LOCAL_URL]: [openAi(opts.research ?? RESEARCH, opts.citations ?? [SITE_A, INDEX, PLAIN, SITE_B]), openAi(ARTICLE), openAi('VERDICT: PASS')],
+      [LOCAL_URL]: [...(opts.aidb ? [] : [researchReply]), openAi(ARTICLE), openAi('VERDICT: PASS')],
+      ...(opts.aidb ? { [PERPLEXITY]: [researchReply] } : {}),
       [GROQ]: [openAi(answer)],
     }));
     const pages = path.join(home, 'fake-pages.json');
     fs.writeFileSync(pages, JSON.stringify(opts.pages ?? { [SITE_A]: PAGE_A }));
-    const c = config({ editor: { type: 'groq', rubric: RUBRIC }, ...(opts.fetchSources === false ? { fetchSources: undefined } : {}) });
-    const list = normalizeSteps(buildArticlePipeline(c).orchestration).map((step: any) => {
+    const c = config({
+      editor: { type: 'groq', rubric: RUBRIC },
+      ...(opts.fetchSources === false ? { fetchSources: undefined } : {}),
+      ...(opts.aidb ? { id: opts.aidb.pipelineId } : {}),
+    });
+    const list = normalizeSteps(buildArticlePipeline(c).orchestration).map((step: any, index) => {
       const { tool: _tool, toolPinned: _pinned, ...rest } = step;
       void _tool;
       void _pinned;
+      if (opts.aidb && index === 0) {
+        return {
+          ...rest,
+          tool: { type: 'perplexity', label: 'Perplexity API', authRef: 'perplexity', model: 'sonar-pro', searchMode: 'academic' },
+          toolPinned: true,
+        };
+      }
       return rest;
     });
     const policy = { level: 'L2', workspaceRoot: home, secretPaths: [], policyPath: '.shelly/agents/policy.json', denyPatterns: [], allowPatterns: [], unattended: true };
@@ -261,16 +285,80 @@ describe('a longform run with fetchSources (fixture broker)', () => {
     };
     const planFile = path.join(home, `.shelly/agents/plans/plan-agent-${AGENT_ID}.json`);
     fs.writeFileSync(planFile, JSON.stringify(plan, null, 2));
-    fs.writeFileSync(path.join(home, '.shelly/agents/.env'), `LOCAL_LLM_URL='http://${LOCAL_URL}:9'\nGROQ_API_KEY='x'\nSHELLY_DEFAULT_REQUIRE_ACTION_APPROVAL='0'\nOBSIDIAN_VAULT_PATH='${vault}'\n`);
-    return { home, planFile, http, pages };
+    if (opts.aidb) {
+      const pipelines = [{ id: c.id, outputFolder: outputDir }];
+      fs.writeFileSync(path.join(home, '.shelly/agents/article-pipelines.json'), JSON.stringify({ version: 1, pipelines }));
+    }
+    const fixtureKey = 'mock-only';
+    fs.writeFileSync(path.join(home, '.shelly/agents/.env'), `LOCAL_LLM_URL='http://${LOCAL_URL}:9'\nGROQ_API_KEY='x'\nSHELLY_DEFAULT_REQUIRE_ACTION_APPROVAL='0'\nOBSIDIAN_VAULT_PATH='${vault}'\n`
+      + (opts.aidb ? `PERPLEXITY_API_KEY='${fixtureKey}'\n` : '')
+      + (opts.aidb?.keyPresent ? `AIDB_API_KEY='${fixtureKey}'\n` : ''));
+    const aidbPreload = opts.aidb ? mockAidbHttps(home, opts.aidb.reply) : undefined;
+    return { home, planFile, http, pages, aidbPreload };
+  }
+
+  function mockAidbHttps(home: string, reply: AidbReply): string {
+    const preload = path.join(home, 'mock-aidb-https.js');
+    fs.writeFileSync(preload, `
+const { EventEmitter } = require('events');
+const { Readable } = require('stream');
+const { appendFileSync } = require('fs');
+const reply = ${JSON.stringify(reply)};
+const calls = ${JSON.stringify(path.join(home, 'aidb-calls.jsonl'))};
+const timer = global.setTimeout;
+if (reply === 'timeout') {
+  global.setTimeout = (callback, delay, ...args) => {
+    if (delay >= 29000 && delay <= 30000) return timer(callback, 20, ...args);
+    return timer(callback, delay, ...args);
+  };
+}
+require('https').request = (url, options, callback) => {
+  if (String(url) !== 'https://ai-data-base.com/mcp') throw new Error('unexpected HTTPS URL');
+  const req = new EventEmitter();
+  let payload = '';
+  req.write = (part) => { payload += part; };
+  req.destroy = () => req;
+  req.end = (part) => {
+    if (part) req.write(part);
+    const rpc = JSON.parse(payload);
+    const headers = Object.fromEntries(Object.entries(options.headers).map(([key, value]) => [key.toLowerCase(), value]));
+    appendFileSync(calls, JSON.stringify({ rpc, session: headers['mcp-session-id'], method: options.method }) + '\\n');
+    if (reply === 'timeout' && rpc.method === 'tools/call') return;
+    process.nextTick(() => {
+      let body = '';
+      let status = 200;
+      if (rpc.method === 'initialize') {
+        body = JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } } });
+      } else if (rpc.method === 'notifications/initialized') {
+        status = 202;
+      } else if (reply === 'error') {
+        status = 503;
+      } else if (reply === 'malformed') {
+        body = '{';
+      } else {
+        const text = JSON.stringify({ articles: ${JSON.stringify(aidbArticles)} });
+        body = JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text }] } });
+      }
+      const response = Readable.from(body ? [Buffer.from(body)] : []);
+      response.statusCode = status;
+      response.headers = { 'content-type': 'application/json', ...(rpc.method === 'initialize' ? { 'mcp-session-id': 'fixture-session' } : {}) };
+      callback(response);
+    });
+  };
+  return req;
+};
+`);
+    return preload;
   }
 
   function run(s: Setup, env: Record<string, string> = {}): Promise<number | null> {
     return new Promise((resolve) => {
       const args = [scriptCopy, '--plan-file', s.planFile, '--home', s.home, '--agent-id', AGENT_ID, '--broker', fixtureBroker, '--unattended', '1'];
+      if (s.aidbPreload) args.unshift('--require', s.aidbPreload);
       const childEnv: Record<string, string | undefined> = { ...process.env, HOME: s.home, SHELLY_TEST_LONGFORM_RETRY_WAIT_MS: '10', SHELLY_TEST_FAKE_HTTP: s.http, ...env };
       delete childEnv.SHELLY_RUN_ORIGIN;
       delete childEnv.SHELLY_CAP_TAINTED;
+      delete childEnv.AIDB_API_KEY;
       Object.assign(childEnv, env);
       const child = spawn(process.execPath, args, { env: childEnv as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] });
       child.on('close', (status) => resolve(status));
@@ -288,6 +376,76 @@ describe('a longform run with fetchSources (fixture broker)', () => {
     return calls.map((c, i) => (c === host ? JSON.parse(bodies[i]).messages[0].content : null)).filter((p): p is string => p !== null);
   };
   const asked = (s: Setup) => (fs.existsSync(`${s.pages}.calls`) ? fs.readFileSync(`${s.pages}.calls`, 'utf8').trim().split('\n') : []);
+  const aidbCalls = (s: Setup) => readLines(path.join(s.home, 'aidb-calls.jsonl'));
+  const aidbAudit = (s: Setup) => readAudit(s.home).filter((entry) => entry.event === 'aidb_research');
+
+  it('adds at most five AIDB articles after the numbered Perplexity sources in the STEAM run', async () => {
+    const s = setup({ aidb: { reply: 'success', keyPresent: true, pipelineId: 'ai-steam' } });
+    try {
+      expect(await run(s, { SHELLY_TEST_FAKE_PAGES: s.pages })).toBe(0);
+      const calls = aidbCalls(s);
+      expect(calls.map((call) => [call.method, call.rpc.method, call.session])).toEqual([
+        ['POST', 'initialize', undefined],
+        ['POST', 'notifications/initialized', 'fixture-session'],
+        ['POST', 'tools/call', 'fixture-session'],
+      ]);
+      const [query] = prompts(s, PERPLEXITY);
+      expect(calls[2].rpc.params).toEqual({ name: 'search_articles', arguments: { query } });
+      const [writer] = prompts(s, LOCAL_URL);
+      expect(writer).toContain('Washing study: fading after 50 washes [1]');
+      expect(writer).toContain(`[5] AIDB example article 1 (AIDB) — ${SITE_A}`);
+      expect(writer).not.toMatch(/\[1\] [^\n]*\(AIDB\)/);
+      expect(writer).toContain('[6] AIDB example article 2 (AIDB)');
+      expect(writer).toContain('AIDB example excerpt 2.');
+      expect(writer).not.toContain('AIDB example article 6');
+      // The saved draft lists cited sources only (established assembler
+      // design); the fixture writer cites [1] alone, so AIDB presence in the
+      // run is asserted through the audit below, not the draft.
+      expect(aidbAudit(s)).toEqual([expect.objectContaining({
+        source: 'aidb', querySummary: expect.objectContaining({ chars: expect.any(Number) }),
+        hits: 5, titles: aidbArticles.slice(0, 5).map(({ title }) => title),
+      })]);
+      expect(JSON.stringify(aidbAudit(s))).not.toContain('AIDB example excerpt');
+    } finally {
+      fs.rmSync(s.home, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it.each([
+    ['error', 'http_error'],
+    ['timeout', 'timeout'],
+    ['malformed', 'invalid_response'],
+  ] as const)('carries Perplexity material alone after an AIDB %s', async (reply, failure) => {
+    const s = setup({ aidb: { reply, keyPresent: true, pipelineId: 'ai-steam' } });
+    try {
+      expect(await run(s, { SHELLY_TEST_FAKE_PAGES: s.pages })).toBe(0);
+      expect(aidbCalls(s)).toHaveLength(3);
+      expect(aidbAudit(s)).toEqual([expect.objectContaining({ source: 'aidb', hits: 0, titles: [], failure })]);
+      const [writer] = prompts(s, LOCAL_URL);
+      expect(writer).toContain('Washing study: fading after 50 washes [1]');
+      expect(writer).not.toContain('AIDB');
+      expect(readResult(s.home)).toContain(ARTICLE);
+    } finally {
+      fs.rmSync(s.home, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it.each([
+    ['ai-steam', false],
+    [STREAM, true],
+  ])('makes no AIDB request for pipeline %s with key configured=%s', async (pipelineId, keyPresent) => {
+    const s = setup({ aidb: { reply: 'success', keyPresent, pipelineId } });
+    try {
+      expect(await run(s, { SHELLY_TEST_FAKE_PAGES: s.pages })).toBe(0);
+      expect(aidbCalls(s)).toEqual([]);
+      expect(aidbAudit(s)).toEqual([]);
+      const [writer] = prompts(s, LOCAL_URL);
+      expect(writer).toContain('Washing study: fading after 50 washes [1]');
+      expect(writer).not.toContain('AIDB');
+    } finally {
+      fs.rmSync(s.home, { recursive: true, force: true });
+    }
+  }, 60000);
 
   it('fetches the first usable sources after research and gives the text to write, review and the editor', async () => {
     const s = setup();

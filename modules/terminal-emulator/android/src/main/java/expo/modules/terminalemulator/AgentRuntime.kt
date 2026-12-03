@@ -604,7 +604,8 @@ object AgentRuntime {
     // v71: type-repeat demotion of article pool candidates (typeRepeat in the owner's article-pipelines.json entry); history entries carry the main-study fingerprint's four axes. JS-only (executor).
     // v73: the editor's numeric verdict drives rescue and feedback. Review and publication proceed independently of the score; the score and note are still recorded. JS-only (executor).
     // v74: bind notification web search consent to the executor fingerprint.
-    private const val CURRENT_EXECUTOR_VERSION = 74
+    // v75: add AIDB excerpts to the STEAM article research sources.
+    private const val CURRENT_EXECUTOR_VERSION = 75
     private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "dm-reply", "api-call", "social-post", "browser-pane", "__suppressed__")
     // docs/superpowers/DEFERRED.md "PlanSpec executor 経由の無人スケジュール実行に
     // local LLM autostart が無い": matches both lib/agent-executor.ts's
