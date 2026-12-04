@@ -1,0 +1,633 @@
+/**
+ * Remote local-LLM endpoint (executor v77).
+ *
+ * A PlanSpec `local` step whose LOCAL_LLM_URL is a remote, OpenAI-compatible
+ * llama.cpp server goes through the capability broker's `local-llm` auth ref:
+ * the broker binds LOCAL_LLM_API_KEY to the origin of LOCAL_LLM_URL read from
+ * the agents key file and sends it as a Bearer header. Loopback is unchanged.
+ *
+ * The "remote" server is a mock on 127.0.0.1, reached under the single-label
+ * name `remote-llm-test` (a test-only DNS mapping preloaded into the broker
+ * process), so the real executor -> broker -> HTTP path runs. All keys are
+ * dummies.
+ */
+jest.mock('@/lib/home-path', () => ({
+  getHomePath: () => '/home/shelly-test',
+}));
+
+import * as fs from 'fs';
+import * as http from 'http';
+import * as os from 'os';
+import * as path from 'path';
+import { spawn, spawnSync } from 'child_process';
+import { PLAN_SPEC_KIND, PLAN_SPEC_SCHEMA_VERSION } from '@/lib/agent-plan-spec';
+import {
+  AUTH_REFS,
+  EGRESS_ALLOWLIST,
+  LOCAL_LLM_AUTH_REF,
+  classifyEgress,
+  ipClass,
+  isLoopbackAlias,
+  isPrivateNetworkHost,
+  localLlmEndpoint,
+} from '@/lib/capability-envelope';
+
+const root = path.resolve(__dirname, '..');
+const scriptCopy = path.join(root, 'scripts', 'shelly-plan-executor.js');
+const broker = path.join(root, 'scripts', 'shelly-capability-broker.js');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const brokerModule = require('../scripts/shelly-capability-broker.js');
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const executorModule = require('../scripts/shelly-plan-executor.js');
+
+const AGENT_ID = 'agent-remote-local-llm';
+const FAKE_HOST = 'remote-llm-test';
+// Resolves (in the broker, test-only) to a public address: plain http must be refused.
+const FAKE_PUBLIC_HOST = 'remote-llm-public';
+// Resolves to loopback: the key must never go to this device.
+const FAKE_LOOPBACK_HOST = 'remote-llm-loop';
+// The private address FAKE_HOST resolves to. The broker's policy sees this
+// address; only the final socket connect is routed to the loopback mock by the
+// test preload (standing in for the tailnet route), after every broker check.
+const FAKE_PRIVATE_ADDR = '10.255.255.1';
+const DUMMY_KEY = 'dummy-local-llm-key-0123456789';
+const PIN = 'a'.repeat(64);
+const EMPTY_PROC_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-fake-proc-'));
+
+/** A --broker wrapper: maps FAKE_HOST to 127.0.0.1, records argv, runs the real broker. */
+function makeBrokerWrapper(): { wrapper: string; record: string } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-llmbox-broker-'));
+  const preload = path.join(dir, 'fake-dns.js');
+  fs.writeFileSync(preload, [
+    "'use strict';",
+    "const dns = require('dns');",
+    'const orig = dns.lookup;',
+    `const MAP = ${JSON.stringify({
+      [FAKE_HOST]: { address: FAKE_PRIVATE_ADDR, family: 4 },
+      [FAKE_PUBLIC_HOST]: { address: '8.8.8.8', family: 4 },
+      [FAKE_LOOPBACK_HOST]: { address: '127.0.0.1', family: 4 },
+    })};`,
+    'dns.lookup = function (host, opts, cb) {',
+    '  if (!Object.prototype.hasOwnProperty.call(MAP, host)) return orig.apply(this, arguments);',
+    "  if (typeof opts === 'function') { cb = opts; opts = {}; }",
+    '  const e = MAP[host];',
+    '  if (opts && opts.all) return process.nextTick(cb, null, [{ address: e.address, family: e.family }]);',
+    '  return process.nextTick(cb, null, e.address, e.family);',
+    '};',
+    '// Transport shim (test only): a connect to FAKE_PRIVATE_ADDR goes to the loopback mock.',
+    "const net = require('net');",
+    'const origConnect = net.Socket.prototype.connect;',
+    'net.Socket.prototype.connect = function (...args) {',
+    '  // Node passes either (options, cb) or its normalized [options, cb] array.',
+    '  const holder = Array.isArray(args[0]) ? args[0] : args;',
+    "  const o = holder[0] && typeof holder[0] === 'object' ? holder[0] : null;",
+    "  if (o && typeof o.lookup === 'function') {",
+    '    const inner = o.lookup;',
+    '    holder[0] = Object.assign({}, o, { lookup: (h, lo, done) => inner(h, lo, (err, addr, fam) => {',
+    `      const sub = (a) => (a === ${JSON.stringify(FAKE_PRIVATE_ADDR)} ? '127.0.0.1' : a);`,
+    '      if (Array.isArray(addr)) return done(err, addr.map((x) => Object.assign({}, x, { address: sub(x.address) })));',
+    '      return done(err, sub(addr), fam);',
+    '    }) });',
+    '  }',
+    '  return origConnect.apply(this, args);',
+    '};',
+  ].join('\n'));
+  const record = path.join(dir, 'argv.jsonl');
+  const wrapper = path.join(dir, 'broker-wrapper.js');
+  fs.writeFileSync(wrapper, [
+    "'use strict';",
+    "const fs = require('fs');",
+    "const { spawnSync } = require('child_process');",
+    'const argv = process.argv.slice(2);',
+    `fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify(argv) + '\\n');`,
+    `const r = spawnSync(process.execPath, ['--require', ${JSON.stringify(preload)}, ${JSON.stringify(broker)}].concat(argv), { stdio: 'inherit' });`,
+    'process.exit(r.status === null ? 1 : r.status);',
+  ].join('\n'));
+  return { wrapper, record };
+}
+
+function makeHome(envLines: string[]): string {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-llmbox-home-'));
+  fs.mkdirSync(path.join(home, '.shelly/agents/plans'), { recursive: true });
+  fs.mkdirSync(path.join(home, '.shelly/tmp'), { recursive: true });
+  const env = path.join(home, '.shelly/agents/.env');
+  fs.writeFileSync(env, envLines.concat(["SHELLY_DEFAULT_REQUIRE_ACTION_APPROVAL='0'", '']).join('\n'));
+  fs.chmodSync(env, 0o600);
+  return home;
+}
+
+function writePlan(home: string, extra: Record<string, unknown> = {}): string {
+  const policy = { level: 'L2', workspaceRoot: home, secretPaths: [], policyPath: '.shelly/agents/policy.json', denyPatterns: [], allowPatterns: [], unattended: false };
+  const plan = {
+    kind: PLAN_SPEC_KIND,
+    schemaVersion: PLAN_SPEC_SCHEMA_VERSION,
+    generatedAt: 1,
+    agent: { id: AGENT_ID, name: 'Remote Local LLM', autonomous: false, autonomyLevel: 'L2', requireActionApproval: false },
+    prompt: 'Summarize the day.',
+    tool: { type: 'local', label: 'Local LLM', model: 'fixture' },
+    action: { type: 'notify' },
+    paths: { home },
+    output: { outputDir: path.join(home, 'agent-output'), outputNameTemplate: '{date}-{slug}', slug: 'llmbox', useGlobalOutput: true, suggestedRoots: [] },
+    limits: { timeoutSeconds: 30, maxConcurrent: 2 },
+    policy,
+    routeDecision: { route: 'on-device', toolType: 'local', toolLabel: 'Local LLM', guard: 'configured-tool', why: 'test' },
+    ...extra,
+  };
+  const planFile = path.join(home, `.shelly/agents/plans/plan-agent-${AGENT_ID}.json`);
+  fs.writeFileSync(planFile, JSON.stringify(plan, null, 2));
+  return planFile;
+}
+
+function runExecutor(home: string, brokerPath: string, extraEnv: Record<string, string> = {}, planExtra: Record<string, unknown> = {}) {
+  return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+    const args = [scriptCopy, '--plan-file', writePlan(home, planExtra), '--home', home, '--agent-id', AGENT_ID, '--broker', brokerPath];
+    const env: Record<string, string | undefined> = {
+      ...envWithoutProxy(),
+      HOME: home,
+      SHELLY_AGENT_ESCALATION_PUBLIC_KEY_SHA256: PIN,
+      SHELLY_RUN_ORIGIN: 'user',
+      SHELLY_PLAN_EXECUTOR_PROC_ROOT: EMPTY_PROC_ROOT,
+    };
+    delete env.SHELLY_CAP_TAINTED;
+    delete env.SHELLY_INGRESS_TAINTED;
+    Object.assign(env, extraEnv);
+    const child = spawn(process.execPath, args, { env: env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (c) => (stdout += c));
+    child.stderr.on('data', (c) => (stderr += c));
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+function readRunLog(home: string): any {
+  const dir = path.join(home, `.shelly/agents/logs/${AGENT_ID}`);
+  const files = fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)).sort();
+  return JSON.parse(fs.readFileSync(path.join(dir, files[files.length - 1]), 'utf8'));
+}
+
+function brokerArgvs(record: string): string[][] {
+  if (!fs.existsSync(record)) return [];
+  return fs.readFileSync(record, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+}
+
+const flag = (argv: string[], name: string) => {
+  const i = argv.indexOf(name);
+  return i === -1 ? undefined : argv[i + 1];
+};
+
+/** process.env without proxy settings: a host-level HTTP proxy would carry the
+ *  fake hostname away from the local mock (CI has none; some dev VMs do). */
+function envWithoutProxy(): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...process.env };
+  for (const k of Object.keys(env)) {
+    if (/^(https?_proxy|all_proxy|no_proxy|node_use_env_proxy)$/i.test(k)) delete env[k];
+  }
+  return env;
+}
+
+type Seen = { url: string; authorization: string | undefined; body: any };
+
+describe('remote local-LLM endpoint — envelope / broker parity', () => {
+  it('declares the local-llm ref beside AUTH_REFS, never inside it, with the same fields in the broker', () => {
+    expect(Object.keys(AUTH_REFS).sort()).toEqual(['cerebras', 'gemini', 'groq', 'perplexity']);
+    expect(EGRESS_ALLOWLIST).not.toContain(FAKE_HOST);
+    expect(brokerModule.LOCAL_LLM_AUTH_REF).toEqual(LOCAL_LLM_AUTH_REF);
+    expect(LOCAL_LLM_AUTH_REF).toEqual({
+      ref: 'local-llm',
+      envVar: 'LOCAL_LLM_API_KEY',
+      header: 'Authorization',
+      scheme: 'Bearer ',
+      endpointEnvVar: 'LOCAL_LLM_URL',
+    });
+  });
+
+  it('isPrivateNetworkHost agrees across the TS envelope, the broker and the executor', () => {
+    const cases: Array<[string, boolean]> = [
+      ['100.64.0.1', true], ['100.127.255.254', true], ['100.128.0.1', false], ['10.1.2.3', true],
+      ['172.16.0.1', true], ['172.32.0.1', false], ['192.168.1.10', true], ['8.8.8.8', false],
+      ['[fd7a:115c:a1e0::1]', true], ['[2001:db8::1]', false], ['box.tailnet-name.ts.net', true],
+      ['lan-box', true], ['example.com', false], ['300.1.1.1', false], ['1234', false], ['', false],
+    ];
+    for (const [host, expected] of cases) {
+      expect([host, isPrivateNetworkHost(host)]).toEqual([host, expected]);
+      expect([host, brokerModule.isPrivateNetworkHost(host)]).toEqual([host, expected]);
+      expect([host, executorModule.isPrivateNetworkHost(host)]).toEqual([host, expected]);
+    }
+  });
+
+  it('ipClass / isLoopbackAlias classify every IP spelling identically in TS, broker and executor', () => {
+    const cases: Array<[string, string | null, boolean]> = [
+      ['127.0.0.2', 'loopback', true], ['::1', 'loopback', true], ['0:0:0:0:0:0:0:1', 'loopback', true],
+      ['::ffff:0:0', 'unspecified', true], ['::ffff:7f00:1', 'loopback', true], ['::ffff:127.0.0.1', 'loopback', true],
+      ['0000:0000:0000:0000:0000:ffff:7f00:0001', 'loopback', true], ['::', 'unspecified', true], ['0.0.0.0', 'unspecified', true],
+      ['::127.0.0.1', 'loopback', true], ['64:ff9b::7f00:1', 'loopback', true], ['[::1]', 'loopback', true],
+      ['fd7a:115c:a1e0::1', 'private', false], ['100.100.1.2', 'private', false], ['::ffff:10.1.2.3', 'private', false],
+      ['8.8.8.8', 'public', false], ['2001:db8::1', 'public', false], ['fe80::1', 'special', false], ['169.254.169.254', 'special', false],
+      ['1::2::3', null, false], ['localhost', null, true], ['a.localhost', null, true], ['localhost.', null, true], ['lan-box', null, false],
+    ];
+    for (const [h, cls, loop] of cases) {
+      expect([h, ipClass(h), isLoopbackAlias(h)]).toEqual([h, cls, loop]);
+      expect([h, brokerModule.ipClass(h), brokerModule.isLoopbackAlias(h)]).toEqual([h, cls, loop]);
+      expect([h, executorModule.ipClass(h), executorModule.isLoopbackAlias(h)]).toEqual([h, cls, loop]);
+    }
+  });
+
+  it('classifyEgress binds local-llm to the configured origin, identically in TS and the broker', () => {
+    const endpoint = 'http://100.100.1.2:8080';
+    const cases: Array<{ url: string; tainted: boolean; endpoint: string; decision: string }> = [
+      { url: 'http://100.100.1.2:8080/v1/chat/completions', tainted: false, endpoint, decision: 'allow' },
+      // tainted + this key: hard deny (no approval flag can release it)
+      { url: 'http://100.100.1.2:8080/v1/chat/completions', tainted: true, endpoint, decision: 'deny' },
+      // another host, another port, another scheme: never the key
+      { url: 'http://100.100.1.3:8080/v1/chat/completions', tainted: false, endpoint, decision: 'deny' },
+      { url: 'http://100.100.1.2:9090/v1/chat/completions', tainted: false, endpoint, decision: 'deny' },
+      { url: 'https://100.100.1.2:8080/v1/chat/completions', tainted: false, endpoint, decision: 'deny' },
+      { url: 'https://api.groq.com/openai/v1/chat/completions', tainted: false, endpoint, decision: 'deny' },
+      // no / loopback endpoint configured -> the ref is unusable
+      { url: 'http://100.100.1.2:8080/v1/chat/completions', tainted: false, endpoint: '', decision: 'deny' },
+      { url: 'http://127.0.0.1:8080/v1/chat/completions', tainted: false, endpoint: 'http://127.0.0.1:8080', decision: 'deny' },
+      // plain http to a public host is refused even when configured; https is fine
+      { url: 'http://llm.example.com:8080/v1/chat/completions', tainted: false, endpoint: 'http://llm.example.com:8080', decision: 'deny' },
+      { url: 'https://llm.example.com/v1/chat/completions', tainted: false, endpoint: 'https://llm.example.com', decision: 'allow' },
+      // loopback spellings are never a remote endpoint (no key to loopback)
+      { url: 'https://127.0.0.2:8080/v1/chat/completions', tainted: false, endpoint: 'https://127.0.0.2:8080', decision: 'deny' },
+      { url: 'https://[::1]:8080/v1/chat/completions', tainted: false, endpoint: 'https://[::1]:8080', decision: 'deny' },
+      { url: 'https://localhost.:8080/v1/chat/completions', tainted: false, endpoint: 'https://localhost.:8080', decision: 'deny' },
+      { url: 'https://a.localhost:8080/v1/chat/completions', tainted: false, endpoint: 'https://a.localhost:8080', decision: 'deny' },
+      { url: 'http://[::ffff:127.0.0.1]:8080/v1/chat/completions', tainted: false, endpoint: 'http://[::ffff:127.0.0.1]:8080', decision: 'deny' },
+      { url: 'https://[::ffff:0:0]:8080/v1/chat/completions', tainted: false, endpoint: 'https://[::ffff:0:0]:8080', decision: 'deny' },
+      { url: 'https://[0:0:0:0:0:ffff:7f00:1]:8080/v1/chat/completions', tainted: false, endpoint: 'https://[0:0:0:0:0:ffff:7f00:1]:8080', decision: 'deny' },
+      // credentials in the endpoint are refused
+      { url: 'http://100.100.1.2:8080/v1/chat/completions', tainted: false, endpoint: 'http://u:p@100.100.1.2:8080', decision: 'deny' },
+    ];
+    for (const c of cases) {
+      const ts = classifyEgress({ url: c.url, authRef: 'local-llm', tainted: c.tainted, localLlmEndpoint: c.endpoint });
+      const js = brokerModule.classifyEgress(c.url, 'local-llm', c.tainted, c.endpoint);
+      expect([c, ts.decision]).toEqual([c, c.decision]);
+      expect(js).toEqual(ts);
+    }
+  });
+
+  it('a configured endpoint changes nothing for any other ref or for a request without a ref', () => {
+    const endpoint = 'http://100.100.1.2:8080';
+    const url = 'http://100.100.1.2:8080/v1/chat/completions';
+    for (const [authRef, tainted] of [[null, false], [null, true], ['groq', false], ['gemini', true]] as const) {
+      const without = classifyEgress({ url, authRef, tainted });
+      const withEndpoint = classifyEgress({ url, authRef, tainted, localLlmEndpoint: endpoint });
+      expect(withEndpoint).toEqual(without);
+      expect(withEndpoint.decision).toBe('deny'); // plain http to a non-loopback host
+      expect(brokerModule.classifyEgress(url, authRef || '', tainted, endpoint)).toEqual(brokerModule.classifyEgress(url, authRef || '', tainted));
+    }
+    const httpsUrl = 'https://100.100.1.2/v1/chat/completions';
+    expect(classifyEgress({ url: httpsUrl, localLlmEndpoint: 'https://100.100.1.2' }).decision).toBe('approve');
+    expect(classifyEgress({ url: 'https://api.groq.com/x', authRef: 'groq', localLlmEndpoint: 'https://api.groq.com' }).decision).toBe('allow');
+    expect(localLlmEndpoint('https://api.groq.com')).toEqual({ origin: 'https://api.groq.com', host: 'api.groq.com', protocol: 'https:' });
+  });
+});
+
+describe('remote local-LLM endpoint — executor request building', () => {
+  it('a loopback LOCAL_LLM_URL builds exactly the pre-v77 request', () => {
+    const plan = { agent: { id: 'a' }, prompt: 'hi', tool: { type: 'local', model: 'fixture' } };
+    for (const config of [{}, { LOCAL_LLM_URL: 'http://127.0.0.1:8080' }, { LOCAL_LLM_URL: 'http://localhost:9000/', LOCAL_LLM_API_KEY_SET: '1' }]) {
+      const req = executorModule.modelRequest(plan, config, { tainted: true });
+      expect(req).toEqual({
+        url: `${(config as any).LOCAL_LLM_URL ? String((config as any).LOCAL_LLM_URL).replace(/\/+$/, '') : 'http://127.0.0.1:8080'}/v1/chat/completions`,
+        authRef: '',
+        body: {
+          model: 'fixture',
+          messages: [{ role: 'user', content: 'hi' }],
+          max_tokens: 2048,
+          chat_template_kwargs: { enable_thinking: false },
+        },
+      });
+      expect(JSON.stringify(req.body)).toBe('{"model":"fixture","messages":[{"role":"user","content":"hi"}],"max_tokens":2048,"chat_template_kwargs":{"enable_thinking":false}}');
+    }
+  });
+
+  it('a remote LOCAL_LLM_URL with the key present uses the local-llm ref and the same body', () => {
+    const plan = { agent: { id: 'a' }, prompt: 'hi', tool: { type: 'local', model: 'fixture' } };
+    const req = executorModule.modelRequest(plan, { LOCAL_LLM_URL: 'http://100.100.1.2:8080', LOCAL_LLM_MODEL: 'm', LOCAL_LLM_API_KEY_SET: '1' }, { tainted: false });
+    expect(req.url).toBe('http://100.100.1.2:8080/v1/chat/completions');
+    expect(req.authRef).toBe('local-llm');
+    expect(req.body).toEqual({ model: 'm', messages: [{ role: 'user', content: 'hi' }], max_tokens: 2048, chat_template_kwargs: { enable_thinking: false } });
+  });
+
+  it('refuses (TOOL_DENY) a missing key, a tainted run, and plain http to a public host', () => {
+    const plan = { agent: { id: 'a' }, prompt: 'hi', tool: { type: 'local', model: 'fixture' } };
+    const attempt = (config: any, opts: any) => {
+      try {
+        executorModule.modelRequest(plan, config, opts);
+        return null;
+      } catch (e: any) {
+        return e;
+      }
+    };
+    const missing = attempt({ LOCAL_LLM_URL: 'http://100.100.1.2:8080' }, { tainted: false });
+    expect(missing.exitCode).toBe(48);
+    expect(missing.message).toContain('LOCAL_LLM_API_KEY is missing');
+    const tainted = attempt({ LOCAL_LLM_URL: 'http://100.100.1.2:8080', LOCAL_LLM_API_KEY_SET: '1' }, { tainted: true });
+    expect(tainted.exitCode).toBe(48);
+    expect(tainted.message).toContain('tainted');
+    const insecure = attempt({ LOCAL_LLM_URL: 'http://llm.example.com:8080', LOCAL_LLM_API_KEY_SET: '1' }, { tainted: false });
+    expect(insecure.exitCode).toBe(48);
+    expect(insecure.message).toContain('must be https');
+    const creds = attempt({ LOCAL_LLM_URL: 'https://u:p@llm.example.com', LOCAL_LLM_API_KEY_SET: '1' }, { tainted: false });
+    expect(creds.exitCode).toBe(48);
+  });
+
+  it('parseConfigEnv records only whether LOCAL_LLM_API_KEY is present, never its value', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-llmbox-env-'));
+    const file = path.join(dir, '.env');
+    fs.writeFileSync(file, `LOCAL_LLM_URL='http://100.100.1.2:8080'\nLOCAL_LLM_API_KEY='${DUMMY_KEY}'\n`);
+    const config = executorModule.parseConfigEnv(file);
+    expect(config.LOCAL_LLM_API_KEY_SET).toBe('1');
+    expect(JSON.stringify(config)).not.toContain(DUMMY_KEY);
+    expect(config.LOCAL_LLM_API_KEY).toBeUndefined();
+    fs.writeFileSync(file, "LOCAL_LLM_URL='http://100.100.1.2:8080'\nLOCAL_LLM_API_KEY=''\n");
+    expect(executorModule.parseConfigEnv(file).LOCAL_LLM_API_KEY_SET).toBeUndefined();
+  });
+});
+
+describe('remote local-LLM endpoint — executor -> broker -> mock server', () => {
+  let server: http.Server;
+  let port = 0;
+  let seen: Seen[] = [];
+
+  beforeEach((done) => {
+    seen = [];
+    server = http.createServer((req, res) => {
+      let raw = '';
+      req.setEncoding('utf8');
+      req.on('data', (c) => (raw += c));
+      req.on('end', () => {
+        let body: any = null;
+        try {
+          body = JSON.parse(raw);
+        } catch (_) {
+          body = raw;
+        }
+        seen.push({ url: req.url || '', authorization: req.headers.authorization, body });
+        res.setHeader('Content-Type', 'application/json');
+        if (req.headers.authorization && req.headers.authorization !== `Bearer ${DUMMY_KEY}`) {
+          res.statusCode = 401;
+          res.end(JSON.stringify({ error: { message: 'Invalid API Key' } }));
+          return;
+        }
+        res.end(JSON.stringify({ choices: [{ message: { content: 'A real digest from the remote model.' } }] }));
+      });
+    });
+    server.listen(0, '127.0.0.1', () => {
+      port = (server.address() as any).port;
+      done();
+    });
+  });
+
+  afterEach((done) => {
+    server.close(() => done());
+  });
+
+  it('reaches the configured remote endpoint with the Bearer key from LOCAL_LLM_API_KEY', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper, record } = makeBrokerWrapper();
+    const result = await runExecutor(home, wrapper);
+    expect(result.status).toBe(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toBe('/v1/chat/completions');
+    expect(seen[0].authorization).toBe(`Bearer ${DUMMY_KEY}`);
+    expect(seen[0].body).toMatchObject({ model: 'fixture', max_tokens: 2048, chat_template_kwargs: { enable_thinking: false } });
+    const argv = brokerArgvs(record)[0];
+    expect(flag(argv, '--auth-ref')).toBe('local-llm');
+    expect(argv).not.toContain('--tainted');
+    expect(argv.join(' ')).not.toContain(DUMMY_KEY);
+    const log = readRunLog(home);
+    expect(log.status).toBe('success');
+    expect(JSON.stringify(log)).not.toContain(DUMMY_KEY);
+    const audit = fs.readFileSync(path.join(home, `.shelly/agents/logs/${AGENT_ID}/agent-driver-audit.jsonl`), 'utf8');
+    expect(audit).toContain('local-llm');
+    expect(audit).not.toContain(DUMMY_KEY);
+  }, 30000);
+
+  it('goes straight to the endpoint even when the environment configures an HTTP proxy', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper } = makeBrokerWrapper();
+    // A dead proxy: anything sent through it fails; the key must never go there.
+    const deadProxy = 'http://127.0.0.1:9';
+    const result = await runExecutor(home, wrapper, { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: deadProxy, http_proxy: deadProxy });
+    expect(result.status).toBe(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].authorization).toBe(`Bearer ${DUMMY_KEY}`);
+    expect(readRunLog(home).status).toBe('success');
+  }, 30000);
+
+  it('fails clearly, with no request and no fallback, when the key is missing', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`]);
+    const { wrapper, record } = makeBrokerWrapper();
+    await runExecutor(home, wrapper);
+    expect(seen).toHaveLength(0);
+    expect(brokerArgvs(record)).toHaveLength(0);
+    const log = readRunLog(home);
+    expect(log.status).not.toBe('success');
+    expect(String(log.errorMessage || '')).toContain('LOCAL_LLM_API_KEY is missing');
+  }, 30000);
+
+  it('a tainted run does not use the remote endpoint (same outcome as before v77)', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper, record } = makeBrokerWrapper();
+    await runExecutor(home, wrapper, { SHELLY_CAP_TAINTED: '1' });
+    expect(seen).toHaveLength(0);
+    expect(brokerArgvs(record)).toHaveLength(0);
+    const log = readRunLog(home);
+    expect(log.status).not.toBe('success');
+    expect(String(log.errorMessage || '')).toContain('tainted');
+  }, 30000);
+
+  it('a broker-side key refusal is terminal: no ladder fallback to another backend', async () => {
+    // Duplicate lines: the executor reads the last (present), the broker the
+    // first (empty), so only the broker notices the missing key.
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, "LOCAL_LLM_API_KEY=''", `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper, record } = makeBrokerWrapper();
+    await runExecutor(home, wrapper, {}, {
+      toolLadder: [{ type: 'cerebras', label: 'Cerebras', model: 'fixture', authRef: 'cerebras' }],
+    });
+    expect(seen).toHaveLength(0);
+    const argvs = brokerArgvs(record);
+    expect(argvs).toHaveLength(1);
+    expect(flag(argvs[0], '--auth-ref')).toBe('local-llm');
+    const log = readRunLog(home);
+    expect(log.status).not.toBe('success');
+    expect(String(log.errorMessage || '')).toContain('refused by the capability broker (rc=43)');
+    expect(String(log.errorMessage || '')).toContain('LOCAL_LLM_API_KEY');
+  }, 30000);
+
+  it('loopback requests are unchanged: no auth ref, no Authorization header, even with a key in the file', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://127.0.0.1:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper, record } = makeBrokerWrapper();
+    const result = await runExecutor(home, wrapper);
+    expect(result.status).toBe(0);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].authorization).toBeUndefined();
+    expect(seen[0].body).toEqual({
+      model: 'fixture',
+      messages: [{ role: 'user', content: expect.any(String) }],
+      max_tokens: 2048,
+      chat_template_kwargs: { enable_thinking: false },
+    });
+    expect(brokerArgvs(record)[0]).not.toContain('--auth-ref');
+  }, 30000);
+});
+
+describe('remote local-LLM endpoint — broker CLI', () => {
+  let server: http.Server;
+  let port = 0;
+  let hits = 0;
+
+  beforeAll((done) => {
+    server = http.createServer((req, res) => {
+      hits += 1;
+      req.resume();
+      req.on('end', () => res.end('{}'));
+    });
+    server.listen(0, '127.0.0.1', () => {
+      port = (server.address() as any).port;
+      done();
+    });
+  });
+
+  afterAll((done) => {
+    server.close(() => done());
+  });
+
+  function runBroker(envLines: string[], url: string, authRef: string | null, extraArgs: string[] = []) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-llmbox-cli-'));
+    const envFile = path.join(dir, '.env');
+    fs.writeFileSync(envFile, envLines.join('\n') + '\n');
+    fs.chmodSync(envFile, 0o600);
+    const { wrapper } = makeBrokerWrapper();
+    const args = [wrapper, '--op', 'http.request', '--url', url, '--secret-env-file', envFile, '--out', path.join(dir, 'out'), '--err', path.join(dir, 'err'), '--budget-file', path.join(dir, 'budget.json'), '--timeout-seconds', '5'];
+    if (authRef) args.push('--auth-ref', authRef);
+    args.push(...extraArgs);
+    // spawnSync blocks this event loop, so the request is only refused or never
+    // made in these cases (a hit would hang until the broker's timeout).
+    const r = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 20000, env: envWithoutProxy() as NodeJS.ProcessEnv });
+    return { status: r.status, err: fs.readFileSync(path.join(dir, 'err'), 'utf8') };
+  }
+
+  it('refuses the key for any URL that is not the configured endpoint', () => {
+    const env = [`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`];
+    const before = hits;
+    for (const url of [
+      `http://127.0.0.1:${port}/v1/chat/completions`,
+      `http://${FAKE_HOST}:${port + 1}/v1/chat/completions`,
+      `http://other-box:${port}/v1/chat/completions`,
+      'https://api.groq.com/openai/v1/chat/completions',
+    ]) {
+      const r = runBroker(env, url, 'local-llm');
+      expect([url, r.status]).toEqual([url, 40]);
+      expect(r.err).toContain('auth-ref-host-mismatch');
+      expect(r.err).not.toContain(DUMMY_KEY);
+    }
+    expect(hits).toBe(before);
+  });
+
+  it('a request to the configured host without the ref stays behind the approval gate', () => {
+    const r = runBroker([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`], `http://${FAKE_HOST}:${port}/v1/chat/completions`, null);
+    // plain http to a non-loopback host without the ref: denied as before v77
+    expect(r.status).toBe(40);
+    expect(r.err).toContain('insecure-scheme');
+  });
+
+  it('refuses caller headers (e.g. Host) on the local-llm ref', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-llmbox-hdr-'));
+    const headerFile = path.join(dir, 'h.json');
+    fs.writeFileSync(headerFile, JSON.stringify({ Host: 'other-vhost' }));
+    const env = [`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`];
+    const before = hits;
+    const r = runBroker(env, `http://${FAKE_HOST}:${port}/v1/chat/completions`, 'local-llm', ['--header-file', headerFile]);
+    expect(r.status).toBe(40);
+    expect(r.err).toContain('does not accept caller headers');
+    expect(hits).toBe(before);
+  });
+
+  it('refuses a group/world-readable key file for the local-llm ref', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-llmbox-mode-'));
+    const envFile = path.join(dir, '.env');
+    fs.writeFileSync(envFile, `LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'\nLOCAL_LLM_API_KEY='${DUMMY_KEY}'\n`);
+    fs.chmodSync(envFile, 0o644);
+    const { wrapper } = makeBrokerWrapper();
+    const before = hits;
+    const r = spawnSync(process.execPath, [wrapper, '--op', 'http.request', '--url', `http://${FAKE_HOST}:${port}/v1/chat/completions`, '--auth-ref', 'local-llm', '--secret-env-file', envFile, '--out', path.join(dir, 'out'), '--err', path.join(dir, 'err'), '--budget-file', path.join(dir, 'b.json')], { encoding: 'utf8', timeout: 20000, env: envWithoutProxy() as NodeJS.ProcessEnv });
+    if (process.platform !== 'win32') {
+      expect(r.status).toBe(43);
+      expect(fs.readFileSync(path.join(dir, 'err'), 'utf8')).toContain('insecure permissions');
+    }
+    expect(hits).toBe(before);
+  });
+
+  it('a tainted request may not spend the key even with --approved', () => {
+    const env = [`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`];
+    const before = hits;
+    const r = runBroker(env, `http://${FAKE_HOST}:${port}/v1/chat/completions`, 'local-llm', ['--tainted', '1', '--approved', '1']);
+    expect(r.status).toBe(40);
+    expect(r.err).toContain('tainted-secret-spend');
+    expect(hits).toBe(before);
+  });
+
+  it('plain http to a name that resolves to a public address is refused before the key is sent', () => {
+    const env = [`LOCAL_LLM_URL='http://${FAKE_PUBLIC_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`];
+    const r = runBroker(env, `http://${FAKE_PUBLIC_HOST}:${port}/v1/chat/completions`, 'local-llm');
+    expect(r.status).toBe(40);
+    expect(r.err).toContain('non-private or loopback address');
+    expect(r.err).not.toContain(DUMMY_KEY);
+  });
+
+  it('isAcceptableLocalLlmAddress never accepts loopback, and needs a private address over http', () => {
+    for (const [a, plaintext, ok] of [
+      ['100.101.1.2', true, true], ['10.0.0.1', true, true], ['fd7a:115c:a1e0::1', true, true], ['::ffff:192.168.1.2', true, true],
+      ['127.0.0.1', true, false], ['127.0.0.1', false, false], ['::1', false, false], ['::ffff:127.0.0.1', false, false], ['0.0.0.0', false, false], ['::', false, false],
+      ['::ffff:0:0', false, false], ['0:0:0:0:0:ffff:7f00:1', false, false], ['fe80::1', false, false], ['169.254.169.254', false, false],
+      ['8.8.8.8', true, false], ['8.8.8.8', false, true], ['2001:db8::1', true, false], ['lan-box', false, false],
+    ] as const) {
+      expect([a, plaintext, brokerModule.isAcceptableLocalLlmAddress(a, plaintext)]).toEqual([a, plaintext, ok]);
+    }
+  });
+
+  it('an https IP literal endpoint that is link-local is refused at connect time', () => {
+    const endpoint = 'https://169.254.169.254';
+    const r = runBroker([`LOCAL_LLM_URL='${endpoint}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`], `${endpoint}/v1/chat/completions`, 'local-llm');
+    expect(r.status).toBe(40);
+    expect(r.err).toContain('not an address the remote local-LLM key may be sent to');
+  });
+
+  it('a name that resolves to loopback never gets the key, over http or https', () => {
+    for (const scheme of ['http', 'https']) {
+      const endpoint = `${scheme}://${FAKE_LOOPBACK_HOST}:${port}`;
+      const r = runBroker([`LOCAL_LLM_URL='${endpoint}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`], `${endpoint}/v1/chat/completions`, 'local-llm');
+      expect([scheme, r.status]).toEqual([scheme, 40]);
+      expect(r.err).toMatch(/loopback/);
+      expect(r.err).not.toContain(DUMMY_KEY);
+    }
+  });
+
+  it('reads the URL and key only from canonical KEY= lines (BOM / export / spaced forms are not seen)', () => {
+    const url = 'http://100.100.1.2:8080';
+    expect(brokerModule.canonicalEnvValue(`LOCAL_LLM_URL='${url}'\n`, 'LOCAL_LLM_URL')).toBe(url);
+    expect(brokerModule.canonicalEnvValue(`LOCAL_LLM_API_KEY=${DUMMY_KEY}\r\n`, 'LOCAL_LLM_API_KEY')).toBe(DUMMY_KEY);
+    for (const line of [`\uFEFFLOCAL_LLM_API_KEY='${DUMMY_KEY}'`, `export LOCAL_LLM_API_KEY='${DUMMY_KEY}'`, ` LOCAL_LLM_API_KEY='${DUMMY_KEY}'`, `LOCAL_LLM_API_KEY ='${DUMMY_KEY}'`, `\u00A0LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]) {
+      expect([line, brokerModule.canonicalEnvValue(line + '\n', 'LOCAL_LLM_API_KEY')]).toEqual([line, '']);
+    }
+    // a BOM-prefixed key is therefore never spent: missing secret
+    const r = runBroker([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `\uFEFFLOCAL_LLM_API_KEY='${DUMMY_KEY}'`], `http://${FAKE_HOST}:${port}/v1/chat/completions`, 'local-llm');
+    expect(r.status).toBe(43);
+  });
+
+  it('refuses the ref when no remote endpoint is configured, and names the missing key when the endpoint has none', () => {
+    const noEndpoint = runBroker([`LOCAL_LLM_API_KEY='${DUMMY_KEY}'`], `http://${FAKE_HOST}:${port}/v1/chat/completions`, 'local-llm');
+    expect(noEndpoint.status).toBe(40);
+    const noKey = runBroker([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`], `http://${FAKE_HOST}:${port}/v1/chat/completions`, 'local-llm');
+    expect(noKey.status).toBe(43);
+    expect(noKey.err).toContain('LOCAL_LLM_API_KEY');
+  });
+});

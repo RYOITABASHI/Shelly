@@ -606,7 +606,7 @@ object AgentRuntime {
     // v74: bind notification web search consent to the executor fingerprint.
     // v75: add AIDB excerpts to the STEAM article research sources.
     // v76: parse AIDB SSE and text payloads, and search with a short topic query.
-    private const val CURRENT_EXECUTOR_VERSION = 76
+    private const val CURRENT_EXECUTOR_VERSION = 77
     private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "dm-reply", "api-call", "social-post", "browser-pane", "__suppressed__")
     // docs/superpowers/DEFERRED.md "PlanSpec executor 経由の無人スケジュール実行に
     // local LLM autostart が無い": matches both lib/agent-executor.ts's

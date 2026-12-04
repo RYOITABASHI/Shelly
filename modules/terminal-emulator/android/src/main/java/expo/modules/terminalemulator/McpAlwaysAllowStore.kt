@@ -97,7 +97,7 @@ object McpAlwaysAllowStore {
         // One fixed sink (StreamFeedCore.TARGET); a rule never names anything else.
         IngressDecision.OP_PUT_STREAM_FEED to Regex("^stream-feed$"),
         // One allow-listed env name per rule (StagedEnvSecretCore.STAGE_FILES).
-        IngressDecision.OP_APPLY_STAGED_ENV_SECRET to Regex("^env-secret:AIDB_API_KEY$"),
+        IngressDecision.OP_APPLY_STAGED_ENV_SECRET to Regex("^env-secret:(AIDB_API_KEY|LOCAL_LLM_API_KEY)$"),
     )
     private val RULE_KEYS = setOf("id", "principal", "op", "target", "bind", "label", "createdAt", "actionPolicyPin")
     private val ROOT_KEYS = setOf("version", "rules")

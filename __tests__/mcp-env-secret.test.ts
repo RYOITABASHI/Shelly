@@ -40,7 +40,10 @@ describe('validateEnvSecretArgs', () => {
     expect(ENV_SECRET_OP).toBe('apply_staged_env_secret');
     expect(envSecretTarget('AIDB_API_KEY')).toBe('env-secret:AIDB_API_KEY');
     expect(isEnvSecretName('AIDB_API_KEY')).toBe(true);
-    expect(ENV_SECRET_NAMES).toEqual(['AIDB_API_KEY']);
+    expect(ENV_SECRET_NAMES).toEqual(['AIDB_API_KEY', 'LOCAL_LLM_API_KEY']);
+    expect(envSecretTarget('LOCAL_LLM_API_KEY')).toBe('env-secret:LOCAL_LLM_API_KEY');
+    expect(isEnvSecretName('LOCAL_LLM_API_KEY')).toBe(true);
+    expect(validateEnvSecretArgs({ ...good, name: 'LOCAL_LLM_API_KEY' })).toEqual({ ok: true, args: { ...good, name: 'LOCAL_LLM_API_KEY' } });
   });
 
   it('refuses unknown args (a value can never ride along), bad names, shas and sizes', () => {
@@ -115,7 +118,8 @@ describe('always-allow target for apply_staged_env_secret', () => {
   it('normalizes only the allow-listed name; digest and size never enter the rule', () => {
     expect(normalizeTarget('apply_staged_env_secret', { name: 'AIDB_API_KEY' })).toBe('env-secret:AIDB_API_KEY');
     expect(normalizeTarget('apply_staged_env_secret', good)).toBe('env-secret:AIDB_API_KEY');
-    for (const n of ['OTHER', 'aidb_api_key', '', 5, null, undefined, 'AIDB_API_KEY\n', 'AIDB_API_KEY=x']) {
+    expect(normalizeTarget('apply_staged_env_secret', { name: 'LOCAL_LLM_API_KEY' })).toBe('env-secret:LOCAL_LLM_API_KEY');
+    for (const n of ['OTHER', 'aidb_api_key', '', 5, null, undefined, 'AIDB_API_KEY\n', 'AIDB_API_KEY=x', 'LOCAL_LLM_API_KEY\n', 'local_llm_api_key']) {
       expect(normalizeTarget('apply_staged_env_secret', { name: n })).toBeNull();
     }
     expect(normalizeTarget('apply_staged_env_secret', {})).toBeNull();
@@ -125,6 +129,7 @@ describe('always-allow target for apply_staged_env_secret', () => {
 
   it('target validity and MCP-only origin', () => {
     expect(isValidAlwaysAllowTarget('apply_staged_env_secret', 'env-secret:AIDB_API_KEY')).toBe(true);
+    expect(isValidAlwaysAllowTarget('apply_staged_env_secret', 'env-secret:LOCAL_LLM_API_KEY')).toBe(true);
     expect(isValidAlwaysAllowTarget('apply_staged_env_secret', 'env-secret:OTHER')).toBe(false);
     expect(isValidAlwaysAllowTarget('apply_staged_env_secret', 'stream-feed')).toBe(false);
     expect(isValidAlwaysAllowTarget('run_agent', 'env-secret:AIDB_API_KEY')).toBe(false);

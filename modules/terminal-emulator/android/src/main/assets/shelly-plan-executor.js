@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=76
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=77
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -325,7 +325,9 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // v74: notification web-search consent binds to the research fingerprint.
 // v75: add AIDB excerpts to the STEAM article research sources.
 // v76: parse AIDB SSE and text payloads, and search with a short topic query.
-const EXECUTOR_SCRIPT_VERSION = 76;
+// v77: a remote LOCAL_LLM_URL (owner's llama.cpp server) is reached through the
+// broker's `local-llm` auth ref with LOCAL_LLM_API_KEY; loopback is unchanged.
+const EXECUTOR_SCRIPT_VERSION = 77;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -852,6 +854,14 @@ function parseConfigEnv(file) {
     const eq = line.indexOf('=');
     if (eq <= 0) continue;
     let key = line.slice(0, eq).trim().replace(/^export\s+/, '');
+    // v77: only whether the remote local-LLM key is present; its value stays
+    // in the key file and is read by the broker alone.
+    if (key === LOCAL_LLM_API_KEY_ENV) {
+      const raw = line.slice(eq + 1).trim().replace(/^(['"])(.*)\1$/, '$2');
+      if (raw) out[LOCAL_LLM_API_KEY_SET] = '1';
+      else delete out[LOCAL_LLM_API_KEY_SET];
+      continue;
+    }
     if (!CONFIG_ENV_KEYS.has(key) && !isSocialConnectorConfigKey(key)) continue;
     let val = line.slice(eq + 1).trim();
     if (val.length >= 2 && val[0] === "'" && val[val.length - 1] === "'") {
@@ -9945,6 +9955,127 @@ function chatEndpoint(base) {
   return `${url}/v1/chat/completions`;
 }
 
+// v77: a remote, OpenAI-compatible LOCAL_LLM_URL (the owner's own
+// llama.cpp server) is used through the broker's `local-llm` auth ref, which
+// binds LOCAL_LLM_API_KEY to the origin of LOCAL_LLM_URL read from the key file.
+const LOCAL_LLM_AUTH_REF = 'local-llm';
+const LOCAL_LLM_API_KEY_ENV = 'LOCAL_LLM_API_KEY';
+const LOCAL_LLM_API_KEY_SET = 'LOCAL_LLM_API_KEY_SET';
+
+// Mirror of the broker's address classification (plain http only on a private host).
+/** IPv4 dotted quad -> 4 octets, else null. Pure. */
+function ipv4Octets(text) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
+  if (!m) return null;
+  const o = m.slice(1).map(Number);
+  return o.some((n) => n > 255) ? null : o;
+}
+
+/** IPv6 text (no brackets, no zone) -> 8 16-bit words, else null. Pure. */
+function ipv6Words(text) {
+  if (!/^[0-9a-f:.]+$/.test(text) || text.indexOf(':') === -1) return null;
+  let head = text;
+  let tail = [];
+  const lastColon = text.lastIndexOf(':');
+  const v4 = text.slice(lastColon + 1);
+  if (v4.indexOf('.') !== -1) {
+    const o = ipv4Octets(v4);
+    if (!o) return null;
+    tail = [(o[0] << 8) | o[1], (o[2] << 8) | o[3]];
+    head = text.slice(0, lastColon + 1);
+    if (/[^:]:$/.test(head)) head = head.slice(0, -1);
+  }
+  const parts = head.split('::');
+  if (parts.length > 2) return null;
+  const parse = (s) => (s === '' ? [] : s.split(':').map((w) => (/^[0-9a-f]{1,4}$/.test(w) ? parseInt(w, 16) : NaN)));
+  const left = parse(parts[0]);
+  const right = parts.length === 2 ? parse(parts[1]).concat(tail) : [];
+  const leftAll = parts.length === 2 ? left : left.concat(tail);
+  if (leftAll.concat(right).some((w) => Number.isNaN(w))) return null;
+  const fill = 8 - leftAll.length - right.length;
+  if (parts.length === 2 ? fill < 1 : fill !== 0) return null;
+  return leftAll.concat(new Array(fill).fill(0), right);
+}
+
+function classifyIpv4(o) {
+  if (o[0] === 127) return 'loopback';
+  if (o[0] === 0) return 'unspecified';
+  if (o[0] === 10 || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 192 && o[1] === 168) || (o[0] === 100 && o[1] >= 64 && o[1] <= 127)) return 'private';
+  if ((o[0] === 169 && o[1] === 254) || o[0] >= 224) return 'special';
+  return 'public';
+}
+
+/**
+ * 'loopback' | 'unspecified' | 'private' | 'special' | 'public' for an IP
+ * literal (IPv4, or IPv6 in any spelling: compressed, expanded, IPv4-mapped /
+ * -compatible / NAT64 classify by their embedded IPv4), or null for a name.
+ * Pure.
+ */
+function ipClass(host) {
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  const o = ipv4Octets(h);
+  if (o) return classifyIpv4(o);
+  const w = ipv6Words(h);
+  if (!w) return null;
+  const zero = (from, to) => w.slice(from, to).every((x) => x === 0);
+  const embedded = () => classifyIpv4([w[6] >> 8, w[6] & 255, w[7] >> 8, w[7] & 255]);
+  if (zero(0, 8)) return 'unspecified';
+  if (zero(0, 7) && w[7] === 1) return 'loopback';
+  if (zero(0, 5) && (w[5] === 0xffff || w[5] === 0)) return embedded();
+  if (w[0] === 0x64 && w[1] === 0xff9b && zero(2, 6)) return embedded();
+  if ((w[0] & 0xfe00) === 0xfc00) return 'private';
+  if ((w[0] & 0xffc0) === 0xfe80 || (w[0] & 0xff00) === 0xff00) return 'special';
+  return 'public';
+}
+
+/**
+ * Hosts on a private network (RFC 1918, the CGNAT range a tailnet uses, IPv6
+ * ULA, a *.ts.net name, a single-label LAN/MagicDNS name). Only the configured
+ * local-LLM endpoint may use plain http, and only on such a host (a name is
+ * re-checked on its resolved addresses by the broker). Pure.
+ */
+function isPrivateNetworkHost(host) {
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return false;
+  const c = ipClass(h);
+  if (c) return c === 'private';
+  if (/^[\d.]+$/.test(h)) return false;
+  if (/\.ts\.net$/.test(h)) return /^[a-z0-9.-]+$/.test(h);
+  return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(h);
+}
+
+/**
+ * This device under any spelling (localhost, *.localhost, 127.0.0.0/8, ::1,
+ * the unspecified address, IPv4-mapped forms): never a remote local-LLM
+ * endpoint, so the key is never sent there. Pure.
+ */
+function isLoopbackAlias(host) {
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (h === 'localhost' || /\.localhost$/.test(h)) return true;
+  const c = ipClass(h);
+  return c === 'loopback' || c === 'unspecified';
+}
+
+/**
+ * Why a non-loopback local-LLM chat URL cannot be used ('' when it can). The
+ * broker re-checks all of it against LOCAL_LLM_URL in the key file. Pure.
+ */
+function remoteLocalLlmProblem(urlText) {
+  let u;
+  try {
+    u = new URL(urlText);
+  } catch (_) {
+    return 'LOCAL_LLM_URL is not a valid URL';
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'LOCAL_LLM_URL must be http(s)';
+  if (u.username || u.password) return 'LOCAL_LLM_URL must not carry credentials; put the key in LOCAL_LLM_API_KEY';
+  if (isLoopbackAlias(u.hostname)) return 'LOCAL_LLM_URL points at this device under another name; use http://127.0.0.1:<port> for the on-device server';
+  if (u.protocol === 'http:' && !isPrivateNetworkHost(u.hostname)) {
+    return 'a remote LOCAL_LLM_URL must be https unless its host is on a private network (tailnet / LAN)';
+  }
+  return '';
+}
+
 function isLoopbackUrl(urlText) {
   try {
     const u = new URL(urlText);
@@ -9966,8 +10097,8 @@ function isLoopbackUrl(urlText) {
 //  - { mode: 'synthesis' }: summarize/write steps run cooler and shorter
 //    (temperature 0.2; local max_tokens 1024) — they restate sourced facts,
 //    they should not be creative.
-function modelRequest(plan, config) {
-  return applySourcingRequestOptions(plan, config, baseModelRequest(plan, config));
+function modelRequest(plan, config, opts) {
+  return applySourcingRequestOptions(plan, config, baseModelRequest(plan, config, opts));
 }
 
 function applySourcingRequestOptions(plan, config, request) {
@@ -9998,15 +10129,35 @@ function applySourcingRequestOptions(plan, config, request) {
   return Object.assign({}, request, { body });
 }
 
-function baseModelRequest(plan, config) {
+function baseModelRequest(plan, config, opts) {
   const prompt = plan.prompt;
   switch (plan.tool.type) {
     case 'local': {
       const url = chatEndpoint(config.LOCAL_LLM_URL || 'http://127.0.0.1:8080');
-      if (!isLoopbackUrl(url)) throw new PlanFailure('local PlanSpec endpoint must be loopback', { exitCode: EXIT.TOOL_DENY });
+      let authRef = '';
+      if (!isLoopbackUrl(url)) {
+        // v77: the configured remote endpoint (the only non-loopback URL this
+        // case can build). Every refusal is TOOL_DENY, so the ladder never
+        // falls back to another backend in its place.
+        const problem = remoteLocalLlmProblem(url);
+        if (problem) throw new PlanFailure(`local PlanSpec endpoint refused: ${problem}`, { exitCode: EXIT.TOOL_DENY });
+        if (opts && opts.tainted) {
+          throw new PlanFailure(
+            'local PlanSpec endpoint refused: a remote LOCAL_LLM_URL is not used on a tainted (untrusted-input) run; only the on-device loopback server is',
+            { exitCode: EXIT.TOOL_DENY },
+          );
+        }
+        if (config[LOCAL_LLM_API_KEY_SET] !== '1') {
+          throw new PlanFailure(
+            `local PlanSpec endpoint refused: LOCAL_LLM_URL points at a remote server but ${LOCAL_LLM_API_KEY_ENV} is missing from the agents key file (~/.shelly/agents/.env)`,
+            { exitCode: EXIT.TOOL_DENY },
+          );
+        }
+        authRef = LOCAL_LLM_AUTH_REF;
+      }
       return {
         url,
-        authRef: '',
+        authRef,
         body: {
           model: config.LOCAL_LLM_MODEL || plan.tool.model || 'Qwen3.5-0.8B-Q4_K_M',
           messages: [{ role: 'user', content: prompt }],
@@ -10677,6 +10828,14 @@ async function brokerHttpBodyFile(paths, opts, plan, request) {
   const response = readFile(outFile);
   const errorText = readFile(errFile);
   if (rc !== 0) {
+    // v77: a policy refusal of the remote local-LLM ref (deny 40, approval 41,
+    // missing key 43 — e.g. the key file changed after the executor read it)
+    // is terminal: never a ladder walk to another backend.
+    if (request.authRef === LOCAL_LLM_AUTH_REF && (rc === 40 || rc === 41 || rc === 43)) {
+      throw new PlanFailure(`local PlanSpec endpoint refused by the capability broker (rc=${rc}): ${redact(errorText).slice(0, 300)}`, {
+        exitCode: EXIT.TOOL_DENY,
+      });
+    }
     const status = rc === 23 ? 'unavailable' : 'error';
     throw new PlanFailure(`HTTP broker failed rc=${rc}: ${redact(errorText || response).slice(0, 300)}`, {
       status,
@@ -13679,7 +13838,7 @@ async function requestModelContentWithLadder(paths, opts, plan, config, checkQua
       continue;
     }
     try {
-      const request = modelRequest(attemptPlan, config);
+      const request = modelRequest(attemptPlan, config, opts);
       progressStepEvent(activeProgress, opts && opts.stepIndex, 'tool', {
         tool: String(attemptPlan.tool.label || attemptPlan.tool.type || '').slice(0, 80),
         provider: progressProvider(attemptPlan.tool, request),
@@ -18302,6 +18461,10 @@ module.exports = {
   sanitizeClosePawGoal,
   parseConfigEnv,
   isLoopbackUrl,
+  isPrivateNetworkHost,
+  ipClass,
+  isLoopbackAlias,
+  remoteLocalLlmProblem,
   // 署名付き承認 (SIGNED-APPROVAL) Migration step 2 — exported for host unit tests
   // only (see __tests__/plan-executor-signed-approval.test.ts). Not part of the
   // executor's CLI surface; SIGNED_APPROVAL_ENABLED gates all production use.
