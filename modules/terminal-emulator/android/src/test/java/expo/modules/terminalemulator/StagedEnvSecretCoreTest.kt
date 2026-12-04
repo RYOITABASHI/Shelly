@@ -259,6 +259,10 @@ class StagedEnvSecretCoreTest {
             stages,
         )
         assertTrue(StagedEnvSecretCore.isAllowedName(name))
+        assertTrue(StagedEnvSecretCore.isAllowedName("LOCAL_LLM_API_KEY"))
+        assertEquals("local-llm-key.stage", StagedEnvSecretCore.STAGE_FILES["LOCAL_LLM_API_KEY"])
+        assertNull(StagedEnvSecretCore.VERIFY_SPECS["LOCAL_LLM_API_KEY"])
+        assertNotNull(StagedEnvSecretCore.VERIFY_SPECS["AIDB_API_KEY"])
         assertFalse(StagedEnvSecretCore.isAllowedName("OTHER"))
         assertFalse(StagedEnvSecretCore.isAllowedName(null))
         assertEquals("env-secret:$name", StagedEnvSecretCore.target(name))

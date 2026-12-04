@@ -583,12 +583,12 @@ const TOOLS = [
   },
   {
     name: 'apply_staged_env_secret',
-    description: 'Places one allow-listed key the owner staged on the phone. Shelly reads the staged file for that name from its app-specific external files dir, appends one new NAME=value line to the agents key file (never overwriting an existing one), deletes the staged file, then has Codex make one test call with the key and returns counts/titles only. If the staged file is gone and the name is already in the key file with the same sha256 and size, it re-runs only the Codex check (status verify_only). The key is never returned. Needs an approval tap on the phone unless the owner set always-allow for this client and name. May take up to about 200 seconds after the tap.',
+    description: 'Places one allow-listed key the owner staged on the phone. Shelly reads the staged file for that name from its app-specific external files dir, appends one new NAME=value line to the agents key file (never overwriting an existing one), deletes the staged file, then (for AIDB_API_KEY only; LOCAL_LLM_API_KEY gets verification not_run) has Codex make one test call with the key and returns counts/titles only. If the staged file is gone and the name is already in the key file with the same sha256 and size, it re-runs only the Codex check (status verify_only). The key is never returned. Needs an approval tap on the phone unless the owner set always-allow for this client and name. May take up to about 200 seconds after the tap.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        name: { type: 'string', enum: ['AIDB_API_KEY'], description: 'Which key to place' },
+        name: { type: 'string', enum: ['AIDB_API_KEY', 'LOCAL_LLM_API_KEY'], description: 'Which key to place' },
         expectedSha256: { type: 'string', pattern: '^[0-9a-f]{64}$', description: 'sha256 of the staged file bytes' },
         expectedBytes: { type: 'integer', minimum: 1, maximum: 513, description: 'Byte length of the staged file' },
       },
@@ -782,7 +782,7 @@ function streamFeedPrecheck(args) {
 // Same checks, same order as validateEnvSecretArgs in lib/mcp-env-secret.ts and
 // StagedEnvSecretCore.validate (authoritative). Never echoes a value.
 const ENV_SECRET_ARG_KEYS = ['name', 'expectedSha256', 'expectedBytes'];
-const ENV_SECRET_NAMES = ['AIDB_API_KEY'];
+const ENV_SECRET_NAMES = ['AIDB_API_KEY', 'LOCAL_LLM_API_KEY'];
 const ENV_SECRET_MAX_STAGE_BYTES = 513;
 
 function envSecretPrecheck(args) {

@@ -428,7 +428,9 @@ describe('requestModelContentWithLadder — does NOT retry a TOOL_DENY policy/co
       threw = error;
     }
     expect(threw).not.toBeNull();
-    expect(threw.message).toContain('loopback');
+    // v77: a remote LOCAL_LLM_URL is allowed with a key; with none it is a
+    // TOOL_DENY naming the missing key (still never a ladder fallback).
+    expect(threw.message).toContain('LOCAL_LLM_API_KEY');
     // TOOL_DENY = 48 (scripts/shelly-plan-executor.js's own EXIT constant;
     // not exported, asserted by value to keep this test independent of the
     // module's internal export surface).

@@ -74,7 +74,15 @@ export type AppSettings = BaseAppSettings & {
  *  would also match a sibling connector id "mastodon-2"
  *  (SOCIAL_CONNECTOR_MASTODON_2_*), silently wiping its secrets — found in
  *  the 2026-07-22 pre-merge review of this feature. */
-function buildEnvSyncCommand(envUpdates: Array<[string, string]>, removeKeys: string[] = []): string {
+function buildEnvSyncCommand(
+  envUpdates: Array<[string, string]>,
+  removeKeys: string[] = [],
+  /** Also strip `drop` unless every `key=` line already on disk equals the new
+   *  line for `key` (checked inside the locked rewrite; a rewrite that cannot
+   *  take the lock does nothing). Used to unbind LOCAL_LLM_API_KEY from a
+   *  changed LOCAL_LLM_URL. */
+  dropWhenChanged?: { key: string; drop: string },
+): string {
   const patterns = [
     ...envUpdates.map(([key]) => `^${key}=`),
     ...removeKeys.map((key) => `^${key}=`),
@@ -84,7 +92,20 @@ function buildEnvSyncCommand(envUpdates: Array<[string, string]>, removeKeys: st
     .map(([key, value]) => `printf '%s\\n' ${shQuote(`${key}=${dotenvValue(value)}`)}`)
     .join('; ');
   const emit = lines ? `; ${lines}` : '';
-  const rewrite = `(grep -Ev '${grepPattern}' ~/.shelly/agents/.env 2>/dev/null || true${emit}) > ~/.shelly/agents/.env.tmp && mv ~/.shelly/agents/.env.tmp ~/.shelly/agents/.env && chmod 600 ~/.shelly/agents/.env`;
+  let rewrite = `(grep -Ev '${grepPattern}' ~/.shelly/agents/.env 2>/dev/null || true${emit}) > ~/.shelly/agents/.env.tmp && mv ~/.shelly/agents/.env.tmp ~/.shelly/agents/.env && chmod 600 ~/.shelly/agents/.env`;
+  const changedEntry = dropWhenChanged && envUpdates.find(([key]) => key === dropWhenChanged.key);
+  if (dropWhenChanged && changedEntry) {
+    const newLine = `${changedEntry[0]}=${dotenvValue(changedEntry[1])}`;
+    // The broker reads these two keys only from canonical `KEY=` lines (its
+    // canonicalEnvValue); every other ASCII spelling (leading space, `export`,
+    // space before `=`, duplicates) also counts as changed and is removed.
+    const anyForm = (key: string) => `^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=`;
+    rewrite =
+      `[ "$env_lock_acquired" -eq 1 ] || exit 75; ` +
+      `env_pat='${grepPattern}|${anyForm(dropWhenChanged.key)}'; env_old=$(grep -E '${anyForm(dropWhenChanged.key)}' ~/.shelly/agents/.env 2>/dev/null); ` +
+      `[ "$env_old" = ${shQuote(newLine)} ] || env_pat="$env_pat|${anyForm(dropWhenChanged.drop)}"; ` +
+      `(grep -Ev "$env_pat" ~/.shelly/agents/.env 2>/dev/null || true${emit}) > ~/.shelly/agents/.env.tmp && mv ~/.shelly/agents/.env.tmp ~/.shelly/agents/.env && chmod 600 ~/.shelly/agents/.env`;
+  }
   return `mkdir -p ~/.shelly/agents/locks && (env_lock=~/.shelly/agents/locks/env.lock; env_lock_acquired=0; env_lock_attempt=0; while [ "$env_lock_attempt" -lt 20 ]; do if mkdir "$env_lock" 2>/dev/null; then env_lock_acquired=1; break; fi; env_lock_attempt=$((env_lock_attempt + 1)); sleep 0.05; done; cleanup_env_lock() { if [ "$env_lock_acquired" -eq 1 ]; then rmdir "$env_lock" 2>/dev/null || true; fi; }; trap cleanup_env_lock EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; ${rewrite})`;
 }
 
@@ -729,7 +750,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         envUpdates.push(['LOCAL_LLM_MODEL_PATH', newSettings.localLlmModelPath]);
       }
       if (envUpdates.length > 0) {
-        queueEnvSync(buildEnvSyncCommand(envUpdates));
+        // A LOCAL_LLM_API_KEY already in .env is invalidated whenever the
+        // LOCAL_LLM_URL on disk is not exactly the one written now: the same
+        // locked rewrite drops it, so a key placed for one server never
+        // reaches another (re-stage it after changing the URL).
+        queueEnvSync(buildEnvSyncCommand(envUpdates, [], { key: 'LOCAL_LLM_URL', drop: 'LOCAL_LLM_API_KEY' }));
       }
       // Sync sound store with settings
       if ('soundEffects' in newSettings) {

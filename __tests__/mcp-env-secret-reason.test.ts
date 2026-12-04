@@ -55,3 +55,15 @@ describe('VERIFY_REASONS parity with Kotlin', () => {
     expect([...list].sort()).toEqual([...VERIFY_REASONS].sort());
   });
 });
+
+describe('LOCAL_LLM_API_KEY verification is not applicable', () => {
+  it('accepts a not_run verification for the name and the Kotlin core has no verify spec for it', () => {
+    const raw = JSON.stringify({ ...JSON.parse(result('applied', { status: 'not_run' })), }).replace(NAME, 'LOCAL_LLM_API_KEY');
+    const r = parseEnvSecretResult(raw, 'LOCAL_LLM_API_KEY');
+    expect(r && r.ok && (r.data.verification as any).status).toBe('not_run');
+    const kt = fs.readFileSync(path.join(__dirname, '..', 'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/StagedEnvSecretCore.kt'), 'utf8');
+    expect(kt).toContain('"LOCAL_LLM_API_KEY" to "local-llm-key.stage"');
+    const specs = /val VERIFY_SPECS[\s\S]*?\n    \)/.exec(kt)![0];
+    expect(specs).not.toContain('LOCAL_LLM_API_KEY');
+  });
+});

@@ -22,7 +22,7 @@
 export const ENV_SECRET_OP = 'apply_staged_env_secret';
 export const ENV_SECRET_TARGET_PREFIX = 'env-secret:';
 /** Keep in step with StagedEnvSecretCore.STAGE_FILES. */
-export const ENV_SECRET_NAMES = ['AIDB_API_KEY'] as const;
+export const ENV_SECRET_NAMES = ['AIDB_API_KEY', 'LOCAL_LLM_API_KEY'] as const;
 export type EnvSecretName = (typeof ENV_SECRET_NAMES)[number];
 /** StagedEnvSecretCore.MAX_STAGE_BYTES. */
 export const ENV_SECRET_MAX_STAGE_BYTES = 513;

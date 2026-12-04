@@ -52,6 +52,8 @@
 
 const fs = require('fs');
 const http = require('http');
+const dns = require('dns');
+const net = require('net');
 const https = require('https');
 const path = require('path');
 const crypto = require('crypto');
@@ -66,6 +68,20 @@ const AUTH_REFS = {
   gemini: { envVar: 'GEMINI_API_KEY', header: 'x-goog-api-key', scheme: '', host: 'generativelanguage.googleapis.com' },
   cerebras: { envVar: 'CEREBRAS_API_KEY', header: 'Authorization', scheme: 'Bearer ', host: 'api.cerebras.ai' },
   groq: { envVar: 'GROQ_API_KEY', header: 'Authorization', scheme: 'Bearer ', host: 'api.groq.com' },
+};
+
+// The configured remote local-LLM endpoint (executor v77). Declared
+// BESIDE AUTH_REFS, never inside it: AUTH_REFS refs each have one fixed host,
+// while this ref is bound to the origin of LOCAL_LLM_URL, read by the broker
+// itself from the same agents key file it reads the secret from (never from a
+// caller argument). Only a request to that exact origin may spend
+// LOCAL_LLM_API_KEY, and only that request treats the host as allowlisted.
+const LOCAL_LLM_AUTH_REF = {
+  ref: 'local-llm',
+  envVar: 'LOCAL_LLM_API_KEY',
+  header: 'Authorization',
+  scheme: 'Bearer ',
+  endpointEnvVar: 'LOCAL_LLM_URL',
 };
 
 const EGRESS_ALLOWLIST = [
@@ -134,6 +150,121 @@ function isAllowlistedHost(host) {
   return EGRESS_ALLOWLIST.indexOf(host) !== -1;
 }
 
+/** IPv6 text (no brackets, no zone) -> 8 16-bit words, else null. Pure. */
+function ipv6Words(text) {
+  if (!/^[0-9a-f:.]+$/.test(text) || text.indexOf(':') === -1) return null;
+  let head = text;
+  let tail = [];
+  const lastColon = text.lastIndexOf(':');
+  const v4 = text.slice(lastColon + 1);
+  if (v4.indexOf('.') !== -1) {
+    const o = ipv4Octets(v4);
+    if (!o) return null;
+    tail = [(o[0] << 8) | o[1], (o[2] << 8) | o[3]];
+    head = text.slice(0, lastColon + 1);
+    if (/[^:]:$/.test(head)) head = head.slice(0, -1);
+  }
+  const parts = head.split('::');
+  if (parts.length > 2) return null;
+  const parse = (s) => (s === '' ? [] : s.split(':').map((w) => (/^[0-9a-f]{1,4}$/.test(w) ? parseInt(w, 16) : NaN)));
+  const left = parse(parts[0]);
+  const right = parts.length === 2 ? parse(parts[1]).concat(tail) : [];
+  const leftAll = parts.length === 2 ? left : left.concat(tail);
+  if (leftAll.concat(right).some((w) => Number.isNaN(w))) return null;
+  const fill = 8 - leftAll.length - right.length;
+  if (parts.length === 2 ? fill < 1 : fill !== 0) return null;
+  return leftAll.concat(new Array(fill).fill(0), right);
+}
+
+function classifyIpv4(o) {
+  if (o[0] === 127) return 'loopback';
+  if (o[0] === 0) return 'unspecified';
+  if (o[0] === 10 || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 192 && o[1] === 168) || (o[0] === 100 && o[1] >= 64 && o[1] <= 127)) return 'private';
+  if ((o[0] === 169 && o[1] === 254) || o[0] >= 224) return 'special';
+  return 'public';
+}
+
+/**
+ * 'loopback' | 'unspecified' | 'private' | 'special' | 'public' for an IP
+ * literal (IPv4, or IPv6 in any spelling: compressed, expanded, IPv4-mapped /
+ * -compatible / NAT64 classify by their embedded IPv4), or null for a name.
+ * Pure.
+ */
+function ipClass(host) {
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  const o = ipv4Octets(h);
+  if (o) return classifyIpv4(o);
+  const w = ipv6Words(h);
+  if (!w) return null;
+  const zero = (from, to) => w.slice(from, to).every((x) => x === 0);
+  const embedded = () => classifyIpv4([w[6] >> 8, w[6] & 255, w[7] >> 8, w[7] & 255]);
+  if (zero(0, 8)) return 'unspecified';
+  if (zero(0, 7) && w[7] === 1) return 'loopback';
+  if (zero(0, 5) && (w[5] === 0xffff || w[5] === 0)) return embedded();
+  if (w[0] === 0x64 && w[1] === 0xff9b && zero(2, 6)) return embedded();
+  if ((w[0] & 0xfe00) === 0xfc00) return 'private';
+  if ((w[0] & 0xffc0) === 0xfe80 || (w[0] & 0xff00) === 0xff00) return 'special';
+  return 'public';
+}
+
+/**
+ * Hosts on a private network (RFC 1918, the CGNAT range a tailnet uses, IPv6
+ * ULA, a *.ts.net name, a single-label LAN/MagicDNS name). Only the configured
+ * local-LLM endpoint may use plain http, and only on such a host (a name is
+ * re-checked on its resolved addresses by the broker). Pure.
+ */
+function isPrivateNetworkHost(host) {
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return false;
+  const c = ipClass(h);
+  if (c) return c === 'private';
+  if (/^[\d.]+$/.test(h)) return false;
+  if (/\.ts\.net$/.test(h)) return /^[a-z0-9.-]+$/.test(h);
+  return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(h);
+}
+
+/**
+ * This device under any spelling (localhost, *.localhost, 127.0.0.0/8, ::1,
+ * the unspecified address, IPv4-mapped forms): never a remote local-LLM
+ * endpoint, so the key is never sent there. Pure.
+ */
+function isLoopbackAlias(host) {
+  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (h === 'localhost' || /\.localhost$/.test(h)) return true;
+  const c = ipClass(h);
+  return c === 'loopback' || c === 'unspecified';
+}
+
+/**
+ * The configured remote local-LLM endpoint as { origin, host, protocol }, or
+ * null when it is unset, unparseable, not http(s), carries credentials, or is
+ * loopback (the on-device server never uses the ref). Pure.
+ */
+function localLlmEndpoint(endpointText) {
+  const text = String(endpointText || '').trim();
+  if (!text) return null;
+  let u;
+  try {
+    u = new URL(text);
+  } catch (_) {
+    return null;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  if (u.username || u.password) return null;
+  const host = u.hostname.toLowerCase();
+  if (!host || isLoopbackHost(host) || isLoopbackAlias(host)) return null;
+  return { origin: u.origin, host: host, protocol: u.protocol };
+}
+
+/** Origin of a URL ('' if unparseable). */
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch (_) {
+    return '';
+  }
+}
+
 /**
  * The CAP-001 §4.3 structural rule. Returns { decision, reason, signals }.
  *   decision: 'allow' | 'approve' | 'deny'
@@ -145,7 +276,7 @@ function isAllowlistedHost(host) {
  * payload at a legitimate destination (e.g. a poisoned notification tricking
  * the agent into posting attacker text to our own Slack webhook).
  */
-function classifyEgress(url, authRef, tainted) {
+function classifyEgress(url, authRef, tainted, localLlmEndpointText) {
   const signals = [];
   const host = hostFromUrl(url);
   let scheme = null;
@@ -156,6 +287,9 @@ function classifyEgress(url, authRef, tainted) {
   }
   if (!host || scheme === null) {
     return { decision: 'deny', reason: 'unparseable URL', signals: ['insecure-scheme'] };
+  }
+  if (authRef === LOCAL_LLM_AUTH_REF.ref) {
+    return classifyLocalLlmEgress(url, host, scheme, tainted, localLlmEndpointText);
   }
   if (scheme !== 'https:' && !(scheme === 'http:' && isLoopbackHost(host))) {
     return { decision: 'deny', reason: 'insecure scheme ' + scheme + ' for host ' + host, signals: ['insecure-scheme'] };
@@ -183,6 +317,104 @@ function classifyEgress(url, authRef, tainted) {
   return { decision: 'allow', reason: 'host ' + host + ' is allowlisted', signals: signals };
 }
 
+/**
+ * classifyEgress for the `local-llm` ref: deny unless the request goes to the
+ * origin of the configured endpoint (scheme, host and port), with plain http
+ * only on a private-network host. A matching request is treated like an
+ * allowlisted, correctly-bound one, including the tainted-secret-spend rule.
+ */
+function classifyLocalLlmEgress(url, host, scheme, tainted, localLlmEndpointText) {
+  const ref = LOCAL_LLM_AUTH_REF.ref;
+  const signals = ['secret-spend'];
+  const endpoint = localLlmEndpoint(localLlmEndpointText);
+  if (!endpoint) {
+    signals.push('ref-host-mismatch');
+    return { decision: 'deny', reason: 'auth_ref "' + ref + '" has no configured remote endpoint (' + LOCAL_LLM_AUTH_REF.endpointEnvVar + ')', signals: signals };
+  }
+  if (originOf(url) !== endpoint.origin) {
+    signals.push('ref-host-mismatch');
+    return { decision: 'deny', reason: 'auth_ref "' + ref + '" is bound to ' + endpoint.origin + ', not ' + host, signals: signals };
+  }
+  if (scheme !== 'https:' && !(scheme === 'http:' && isPrivateNetworkHost(host))) {
+    return { decision: 'deny', reason: 'insecure scheme ' + scheme + ' for host ' + host, signals: ['insecure-scheme'] };
+  }
+  // Hard deny, not approve: --approved must never let a tainted run spend this
+  // key (the executor refuses it before the broker too).
+  if (tainted) {
+    signals.push('tainted');
+    signals.push('tainted-secret-spend');
+    return { decision: 'deny', reason: 'a tainted run may not spend "' + ref + '" (the remote local-LLM key)', signals: signals };
+  }
+  return { decision: 'allow', reason: 'host ' + host + ' is the configured local-LLM endpoint', signals: signals };
+}
+
+const LOCAL_LLM_DNS_TIMEOUT_MS = 10000;
+
+/** A resolved private-network address (never loopback). Pure. */
+function isPrivateAddress(address) {
+  return ipClass(address) === 'private';
+}
+
+/**
+ * An address the local-llm key may go to (DNS answers and IP literals alike):
+ * never loopback / unspecified / link-local / multicast (another app on the
+ * device could be listening on loopback); over plain http, also private. Pure.
+ */
+function isAcceptableLocalLlmAddress(address, plaintext) {
+  const c = ipClass(address);
+  if (c !== 'private' && c !== 'public') return false;
+  return plaintext ? c === 'private' : true;
+}
+
+/**
+ * local-llm requests to a NAME (not an IP literal): resolve it, require every
+ * address to be acceptable (isAcceptableLocalLlmAddress: never loopback; over
+ * plain http, private), then connect to the checked address only (no second
+ * lookup; TLS still verifies the name). cb(errReason, lookupFn|null). An IP
+ * literal was already checked by classifyEgress: cb(null, null).
+ */
+function pinLocalLlmHost(url, cb) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch (_) {
+    return cb('unparseable URL', null);
+  }
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  const plaintext = u.protocol === 'http:';
+  if (net.isIP(host)) {
+    return isAcceptableLocalLlmAddress(host, plaintext) ? cb(null, null) : cb(host + ' is not an address the remote local-LLM key may be sent to', null);
+  }
+  let settled = false;
+  const timer = setTimeout(() => {
+    if (settled) return;
+    settled = true;
+    cb('resolving ' + host + ' timed out', null);
+  }, LOCAL_LLM_DNS_TIMEOUT_MS);
+  dns.lookup(host, { all: true }, (err, addrs) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    if (err || !Array.isArray(addrs) || !addrs.length) return cb('cannot resolve ' + host, null);
+    for (const entry of addrs) {
+      if (!isAcceptableLocalLlmAddress(entry.address, plaintext)) {
+        return cb(
+          plaintext
+            ? host + ' resolves to a non-private or loopback address; plain http needs a private-network endpoint (use https)'
+            : host + ' resolves to a ' + (ipClass(entry.address) || 'non-IP') + ' address; the remote local-LLM key is only sent to a private or public address',
+          null,
+        );
+      }
+    }
+    const pinned = addrs[0];
+    cb(null, (_h, opts, done) => {
+      if (typeof opts === 'function') done = opts;
+      if (opts && opts.all) return done(null, [{ address: pinned.address, family: pinned.family }]);
+      return done(null, pinned.address, pinned.family);
+    });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Human-facing diagnostic messages (2026-07-17 follow-up,
 // docs/superpowers/DEFERRED.md "Capability broker Phase 0" — "policy deny /
@@ -205,6 +437,12 @@ function describeDenySignal(verdict, authRef) {
     return {
       category: 'insecure-scheme',
       explanation: 'the request URL is not https (or http to loopback) — only encrypted egress is permitted',
+    };
+  }
+  if (signals.indexOf('tainted-secret-spend') !== -1) {
+    return {
+      category: 'tainted-secret-spend',
+      explanation: 'auth_ref "' + (authRef || '') + '" may never be spent by a tainted (untrusted-input) run',
     };
   }
   if (signals.indexOf('ref-host-mismatch') !== -1) {
@@ -762,13 +1000,43 @@ function classifyCommandSafety(command) {
 // (never assigned to a local, never placed in `out`) and parsing stops as
 // soon as the wanted key is found.
 function parseEnvFile(filePath, wantedKey) {
-  const out = {};
   let text;
   try {
     text = fs.readFileSync(filePath, 'utf8');
   } catch (_) {
-    return out;
+    return {};
   }
+  return parseEnvText(text, wantedKey);
+}
+
+/**
+ * The local-llm ref reads LOCAL_LLM_URL and LOCAL_LLM_API_KEY only from
+ * CANONICAL lines: `KEY=value` at the very start of a line (no leading
+ * whitespace or BOM, no `export`, no space before `=`), the first such line
+ * wins. That is exactly the form Settings and apply_staged_env_secret write,
+ * and the only form Settings' locked rewrite has to recognise when it unbinds
+ * the key from a changed URL; any other spelling is simply not seen, so the
+ * run fails closed instead of using it. Quotes as in parseEnvText. Pure.
+ */
+function canonicalEnvValue(text, key) {
+  const prefix = key + '=';
+  for (const rawLine of String(text || '').split('\n')) {
+    const raw = rawLine.replace(/\r$/, '');
+    if (raw.slice(0, prefix.length) !== prefix) continue;
+    let val = raw.slice(prefix.length).trim();
+    if (val.length >= 2 && val[0] === "'" && val[val.length - 1] === "'") {
+      val = val.slice(1, -1).replace(/'\\''/g, "'");
+    } else if (val.length >= 2 && val[0] === '"' && val[val.length - 1] === '"') {
+      val = val.slice(1, -1).replace(/\\(["\\])/g, '$1');
+    }
+    return val;
+  }
+  return '';
+}
+
+/** parseEnvFile on text already read (one snapshot for several keys). */
+function parseEnvText(text, wantedKey) {
+  const out = {};
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line || line[0] === '#') continue;
@@ -856,6 +1124,32 @@ function checkSecretFilePermissions(filePath) {
   const verdict = evaluateSecretFileMode(stat.mode, process.platform);
   if (!verdict.ok) return { ok: false, reason: verdict.reason + ' (' + filePath + ')' };
   return { ok: true };
+}
+
+/**
+ * One open of the secrets file: { text, perm }, with the mode checked by fstat
+ * on that descriptor before reading. A missing file reads as '' (the caller
+ * then reports the missing secret); any other failure fails closed.
+ */
+function readSecretFileSnapshot(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+  } catch (e) {
+    if (e && e.code === 'ENOENT') return { text: '', perm: { ok: true } };
+    return { text: '', perm: { ok: false, reason: 'cannot open secrets file (' + filePath + ')' } };
+  }
+  try {
+    const verdict = evaluateSecretFileMode(fs.fstatSync(fd).mode, process.platform);
+    if (!verdict.ok) return { text: '', perm: { ok: false, reason: verdict.reason + ' (' + filePath + ')' } };
+    return { text: fs.readFileSync(fd, 'utf8'), perm: { ok: true } };
+  } catch (_) {
+    return { text: '', perm: { ok: false, reason: 'cannot read secrets file (' + filePath + ')' } };
+  } finally {
+    try {
+      fs.closeSync(fd);
+    } catch (_) {}
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1074,10 +1368,15 @@ function sendRequest(opts, cb) {
     {
       method: opts.method,
       protocol: url.protocol,
-      hostname: url.hostname,
+      hostname: url.hostname.replace(/^\[|\]$/g, ''),
       port: url.port || (isHttps ? 443 : 80),
       path: url.pathname + url.search,
       headers: headers,
+      lookup: opts.lookup || undefined,
+      // A fresh agent never takes proxy settings from the environment
+      // (NODE_USE_ENV_PROXY): the remote local-LLM key goes straight to the
+      // checked address, never to a proxy.
+      agent: opts.direct ? new client.Agent() : undefined,
     },
     (res) => {
       res.setEncoding('utf8');
@@ -2569,7 +2868,32 @@ function main() {
   };
 
   // 1. Structural classification.
-  const verdict = classifyEgress(url, authRef, tainted);
+  // The local-llm ref is bound to LOCAL_LLM_URL from the key file itself. The
+  // file is read ONCE: the origin and the key below come from the same
+  // snapshot, so a concurrent config update cannot pair a new key with an old
+  // origin.
+  // The mode is checked with fstat on the SAME open file the text comes from
+  // (a pathname check could see a different file).
+  let localLlmEnvText = null;
+  let localLlmEnvPerm = { ok: true };
+  if (authRef === LOCAL_LLM_AUTH_REF.ref && envFile) {
+    const snap = readSecretFileSnapshot(envFile);
+    localLlmEnvText = snap.text;
+    localLlmEnvPerm = snap.perm;
+    if (!localLlmEnvPerm.ok) {
+      fs.writeSync(errFd, 'capability broker: ' + redact(localLlmEnvPerm.reason) + '\n');
+      return finish(EXIT.NO_SECRET, { decision: 'deny', reason: localLlmEnvPerm.reason, signals: ['secret-spend'] }, { reason: localLlmEnvPerm.reason });
+    }
+  }
+  // A caller header (e.g. Host) could change which virtual host or TLS
+  // identity the bound origin's key is sent to: the local-llm ref takes none.
+  if (authRef === LOCAL_LLM_AUTH_REF.ref && headerFile) {
+    const reason = 'auth_ref "' + LOCAL_LLM_AUTH_REF.ref + '" does not accept caller headers';
+    fs.writeSync(errFd, 'capability broker DENIED [policy-denied]: ' + reason + '\n');
+    return finish(EXIT.DENY, { decision: 'deny', reason: reason, signals: ['secret-spend'] });
+  }
+  const localLlmEndpointText = localLlmEnvText !== null ? canonicalEnvValue(localLlmEnvText, LOCAL_LLM_AUTH_REF.endpointEnvVar) : '';
+  const verdict = classifyEgress(url, authRef, tainted, localLlmEndpointText);
   if (verdict.decision === 'deny') {
     const denyInfo = describeDenySignal(verdict, authRef);
     fs.writeSync(
@@ -2702,15 +3026,19 @@ function main() {
     }
   }
   if (authRef) {
-    const spec = AUTH_REFS[authRef]; // classifyEgress already validated existence + host binding
+    // classifyEgress already validated existence + host binding
+    const spec = authRef === LOCAL_LLM_AUTH_REF.ref ? LOCAL_LLM_AUTH_REF : AUTH_REFS[authRef];
     let env = {};
     if (envFile) {
-      const permVerdict = checkSecretFilePermissions(envFile);
+      const permVerdict = localLlmEnvText !== null ? localLlmEnvPerm : checkSecretFilePermissions(envFile);
       if (!permVerdict.ok) {
         fs.writeSync(errFd, 'capability broker: ' + redact(permVerdict.reason) + '\n');
         return finish(EXIT.NO_SECRET, verdict, { reason: permVerdict.reason });
       }
-      env = parseEnvFile(envFile, spec.envVar);
+      env =
+        localLlmEnvText !== null
+          ? { [spec.envVar]: canonicalEnvValue(localLlmEnvText, spec.envVar) }
+          : parseEnvFile(envFile, spec.envVar);
     }
     const value = env[spec.envVar];
     if (!value) {
@@ -2749,7 +3077,7 @@ function main() {
     }
   }
 
-  try {
+  const send = (lookup) => {
     sendRequest(
       {
         method: method,
@@ -2759,11 +3087,36 @@ function main() {
         timeoutSeconds: timeoutSeconds,
         outFd: outFd,
         errFd: errFd,
+        lookup: lookup,
+        direct: authRef === LOCAL_LLM_AUTH_REF.ref,
       },
       (code, status) => {
         finish(code, verdict, { status: status, ok: code === EXIT.OK });
       },
     );
+  };
+  try {
+    if (authRef === LOCAL_LLM_AUTH_REF.ref) {
+      pinLocalLlmHost(url, (pinError, lookup) => {
+        if (pinError) {
+          try {
+            fs.writeSync(errFd, 'capability broker DENIED [insecure-scheme]: ' + redact(pinError) + '\n');
+          } catch (_) {}
+          return finish(EXIT.DENY, { decision: 'deny', reason: pinError, signals: verdict.signals.concat(['insecure-scheme']) });
+        }
+        try {
+          send(lookup);
+        } catch (e) {
+          const reason = e && e.message ? e.message : String(e);
+          try {
+            fs.writeSync(errFd, 'capability broker: ' + redact(reason) + '\n');
+          } catch (_) {}
+          finish(EXIT.HTTP_TRANSIENT, verdict, { status: 0, ok: false, reason: reason });
+        }
+      });
+      return undefined;
+    }
+    send(null);
   } catch (e) {
     const reason = e && e.message ? e.message : String(e);
     try {
@@ -2787,6 +3140,14 @@ if (require.main === module) {
 
 module.exports = {
   classifyEgress,
+  isPrivateNetworkHost,
+  ipClass,
+  isPrivateAddress,
+  isAcceptableLocalLlmAddress,
+  isLoopbackAlias,
+  canonicalEnvValue,
+  localLlmEndpoint,
+  LOCAL_LLM_AUTH_REF,
   checkBudget,
   parseEnvFile,
   scrubEnvValue,

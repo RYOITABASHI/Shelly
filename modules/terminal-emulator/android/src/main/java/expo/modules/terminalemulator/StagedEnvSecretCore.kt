@@ -29,9 +29,10 @@ object StagedEnvSecretCore {
     /** Allow-listed names and the staged file each reads (in getExternalFilesDir(null)). */
     val STAGE_FILES: Map<String, String> = mapOf(
         "AIDB_API_KEY" to "aidb-key.stage",
+        "LOCAL_LLM_API_KEY" to "local-llm-key.stage",
     )
 
-    /** The Codex check each name gets right after it is placed (StagedEnvSecretVerifier). */
+    /** The Codex check each name gets right after it is placed (StagedEnvSecretVerifier). A name without an entry (LOCAL_LLM_API_KEY) is not checked: verification is `not_run`. */
     data class VerifySpec(val server: String, val tool: String, val query: String)
 
     val VERIFY_SPECS: Map<String, VerifySpec> = mapOf(
