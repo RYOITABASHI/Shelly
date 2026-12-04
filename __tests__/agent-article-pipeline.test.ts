@@ -236,12 +236,34 @@ describe('the config is validated strictly', () => {
     expect(over({ outputFolder })).toContain('outputFolder');
   });
 
-  it('holds every step to the 500-character limit, refusing rather than cutting', () => {
+  it('holds research, revise and topics to 500 code points', () => {
     expect(over({ instructions: { ...instructions, research: 'x'.repeat(500) } })).toBeNull();
     expect(over({ instructions: { ...instructions, research: 'x'.repeat(501) } })).toContain('500');
-    expect(over({ instructions: { ...instructions, write: 'x'.repeat(501) } })).toContain('500');
     expect(over({ instructions: { ...instructions, revise: 'x'.repeat(501) } })).toContain('500');
     expect(over({ queue: true, instructions: { ...instructions, topics: 'x'.repeat(501) } })).toContain('500');
+  });
+
+  it.each([
+    [501, false],
+    [900, true],
+  ])('preserves WRITE at %i Unicode code points with queue=%s', (length, queue) => {
+    const write = '📝'.repeat(length);
+    const cfg = config({
+      queue,
+      instructions: { ...instructions, write, ...(queue ? { topics: 'Find a topic' } : {}) },
+    }) as ArticlePipelineConfig;
+    expect(articlePipelineConfigError(cfg)).toBeNull();
+    const preset = buildArticlePipeline(cfg);
+    const draft = draftToConfirmedAgentDraft(parseAgentNL(REQUEST, [], preset));
+    const agent = agentFrom(preset);
+    agent.orchestration = { ...preset.orchestration, steps: draft.orchestrationSteps! };
+    const plan = buildAgentPlanSpec(agent);
+    expect(plan.steps!.list[queue ? 3 : 1].instruction).toBe(write);
+    expect(executor.longformPlanRefusal(plan)).toBe('');
+  });
+
+  it('refuses WRITE at 901 Unicode code points', () => {
+    expect(over({ instructions: { ...instructions, write: '📝'.repeat(901) } })).toContain('900');
   });
 
   it('counts the output contract into the review instruction', () => {
