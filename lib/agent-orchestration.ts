@@ -31,6 +31,7 @@ export const HARD_MAX_STEPS = 10;
 export const DEFAULT_TOTAL_TIMEOUT_MS = 30 * 60_000; // 30 min
 export const HARD_TOTAL_TIMEOUT_MS = 60 * 60_000; // 1 h ceiling
 export const MAX_STEP_INSTRUCTION_CHARS = 500;
+export const ARTICLE_WRITE_INSTRUCTION_MAX_CHARS = 900;
 // Exported (not just module-local) for the same reason as MAX_RESULT_CARRY_CHARS
 // below: bug #155(b) follow-up (docs/superpowers/DEFERRED.md, 2026-07-16) —
 // lib/agent-executor.ts's generated shell script now ports buildStepPrompt's
@@ -665,12 +666,13 @@ export function resolveApiCallTemplate(template: string | undefined, lastResult:
 /** Return the ordered, bounded, non-empty steps for an agent (normalized). */
 export function normalizeSteps(cfg: AgentOrchestrationConfig | undefined): NormalizedStep[] {
   if (!cfg?.steps) return [];
+  const { steps } = cfg;
   // Article pipeline: on a longform chain a local step that fails validation
   // stays local, so the executor refuses it. Dropping `local` would make it a
   // model step and send its display label to a cloud engine.
   const longform = cfg.longform === true;
   const invalidLocal = (s: NormalizedStep): NormalizedStep => ({ instruction: s.instruction, local: { kind: 'invalid' } });
-  const all = cfg.steps.map((raw) => {
+  const all = steps.map((raw) => {
     const s = normalizeStep(raw);
     return longform && typeof raw !== 'string' && raw.local !== undefined && !s.local ? invalidLocal(s) : s;
   });
@@ -689,7 +691,21 @@ export function normalizeSteps(cfg: AgentOrchestrationConfig | undefined): Norma
       void _dropLocal;
       return restLocal;
     }
-    if (!s.handoff) return s;
+    if (!s.handoff) {
+      // The first article review reads the immediately preceding research
+      // and WRITE steps. Queue steps can shift their indexes.
+      const review = kept[i + 1]?.handoff;
+      if (longform && !shifted && !s.apiCall && review?.kind === 'review'
+        && review.round === 1 && review.of.length === 2
+        && review.of[0] === i - 1 && review.of[1] === i) {
+        const raw = steps[i];
+        if (typeof raw !== 'string') {
+          const instruction = Array.from(raw.instruction.trim()).slice(0, ARTICLE_WRITE_INSTRUCTION_MAX_CHARS).join('');
+          return { ...s, instruction };
+        }
+      }
+      return s;
+    }
     if (!shifted && s.handoff.of.every((k) => k < i)) return s;
     const { handoff: _drop, ...rest } = s;
     void _drop;

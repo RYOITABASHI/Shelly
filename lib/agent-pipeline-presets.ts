@@ -26,6 +26,7 @@ import {
   MATERIALS_MAX_BYTES,
   MATERIALS_MAX_FILES,
   MAX_STEP_INSTRUCTION_CHARS,
+  ARTICLE_WRITE_INSTRUCTION_MAX_CHARS,
   REVIEW_OUTPUT_CONTRACT,
   materialsRootOk,
   normalizeStepLocal,
@@ -191,9 +192,9 @@ export interface ArticlePipelineConfig {
   footer: string;
   /** Start with `queue-pop`: the topic comes from `<outputFolder>/_queue.md`. */
   queue?: boolean;
-  /** Each at most MAX_STEP_INSTRUCTION_CHARS, like any step, and refused rather
-   *  than cut. `topics` adds `queue-refill` and needs `queue`; the review gets
-   *  REVIEW_OUTPUT_CONTRACT appended, and the limit counts that too. */
+  /** WRITE has its own 900-code-point limit. Other steps have a 500-code-point
+   *  limit, including the REVIEW_OUTPUT_CONTRACT appended to review.
+   *  `topics` adds `queue-refill` and needs `queue`. */
   instructions: { research: string; write: string; review: string; revise: string; topics?: string };
   /** No defaults: the user picks. `agent` is the agent-level tool (default:
    *  `research`; required when `research` is a CLI). `write` and `review` may
@@ -681,7 +682,8 @@ export function articlePipelineConfigError(raw: unknown, where = 'pipeline'): st
   const insKeyError = unknownKeyError(ins, ['research', 'write', 'review', 'revise', 'topics'], `${where}.instructions`);
   if (insKeyError) return insKeyError;
   for (const key of ['research', 'write', 'revise'] as const) {
-    const error = articleTextError(ins[key], MAX_STEP_INSTRUCTION_CHARS, `${where}.instructions.${key}`, true);
+    const max = key === 'write' ? ARTICLE_WRITE_INSTRUCTION_MAX_CHARS : MAX_STEP_INSTRUCTION_CHARS;
+    const error = articleTextError(ins[key], max, `${where}.instructions.${key}`, true);
     if (error) return error;
   }
   const reviewBudget = MAX_STEP_INSTRUCTION_CHARS - Array.from(REVIEW_OUTPUT_CONTRACT).length - 2;

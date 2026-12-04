@@ -390,7 +390,8 @@ internal object McpPipelineConfigPrepare {
         val ins = p.optJSONObject("instructions") ?: return false
         val reviewLimit = 500 - McpPipelineConfigPresets.REVIEW_OUTPUT_CONTRACT.length - 2
         if (!ins.only("research", "write", "review", "revise", "topics") ||
-            !listOf("research", "write", "revise").all { articleText(ins.opt(it), 500, true) } ||
+            !listOf("research", "revise").all { articleText(ins.opt(it), 500, true) } ||
+            !articleText(ins.opt("write"), 900, true) ||
             !articleText(ins.opt("review"), reviewLimit, true) ||
             !ins.optional("topics") { queued && articleText(it, 500, true) }) return false
         val e = p.optJSONObject("engines") ?: return false
