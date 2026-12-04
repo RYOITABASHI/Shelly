@@ -285,6 +285,7 @@ const postTrustRampOffer = (offer: TrustOffer): void => {
   });
 };
 
+// Defer startup disk work until this delay elapses or Shelly enters foreground.
 const BACKGROUND_AGENT_LOG_START_DELAY_MS = 45_000;
 const BACKGROUND_AGENT_REPAIR_DELAY_MS = 90_000;
 const AGENT_LOG_SYNC_INTERVAL_MS = 60_000;
@@ -842,9 +843,8 @@ export default function RootLayout() {
         .catch((e: any) => logError('RootLayout', 'managed CLI update failed', e));
     }, 60_000);
 
-    // Background agents can complete while the JS bridge is asleep. Refresh
-    // their on-disk logs when Shelly returns to foreground, and periodically
-    // while it is open, so the sidebar/history reflects scheduled runs.
+    // Refresh on-disk run logs immediately on foregrounding. If that satisfies
+    // the initial sync, the startup timer only starts the periodic refresh.
     let agentLogSyncInFlight = false;
     let agentLogSyncReady = false;
     let agentLogInterval: ReturnType<typeof setInterval> | null = null;
@@ -881,12 +881,17 @@ export default function RootLayout() {
     };
     const agentLogStartTimer = setTimeout(() => {
       if (disposed) return;
-      agentLogSyncReady = true;
-      void syncAgentLogs();
+      if (!agentLogSyncReady) {
+        agentLogSyncReady = true;
+        void syncAgentLogs();
+      }
       agentLogInterval = setInterval(syncAgentLogs, AGENT_LOG_SYNC_INTERVAL_MS);
     }, BACKGROUND_AGENT_LOG_START_DELAY_MS);
     const agentLogSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && agentLogSyncReady) void syncAgentLogs();
+      if (state === 'active') {
+        agentLogSyncReady = true;
+        void syncAgentLogs();
+      }
     });
 
 
