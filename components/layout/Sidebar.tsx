@@ -1458,8 +1458,9 @@ export function Sidebar() {
 
     startPolling(becameVisible || pendingAgentCount > 0);
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') startPolling(agentsSectionOpen);
-      else stopPolling();
+      // A foreground transition supersedes any pending mount delay.
+      stopPolling();
+      if (state === 'active') startPolling(true);
     });
     return () => {
       cancelled = true;
