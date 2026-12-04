@@ -843,8 +843,8 @@ export default function RootLayout() {
         .catch((e: any) => logError('RootLayout', 'managed CLI update failed', e));
     }, 60_000);
 
-    // Refresh on-disk run logs immediately on foregrounding. If that satisfies
-    // the initial sync, the startup timer only starts the periodic refresh.
+    // Refresh on-disk run logs immediately on active startup or foregrounding.
+    // After an immediate sync, the startup timer only starts the periodic refresh.
     let agentLogSyncInFlight = false;
     let agentLogSyncReady = false;
     let agentLogInterval: ReturnType<typeof setInterval> | null = null;
@@ -893,6 +893,10 @@ export default function RootLayout() {
         void syncAgentLogs();
       }
     });
+    if (AppState.currentState === 'active') {
+      agentLogSyncReady = true;
+      void syncAgentLogs();
+    }
 
 
 
