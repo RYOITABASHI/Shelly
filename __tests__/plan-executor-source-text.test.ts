@@ -220,7 +220,7 @@ describe('a longform run with fetchSources (fixture broker)', () => {
   const openAi = (text: string, citations?: string[]) => ({ body: { choices: [{ message: { content: text }, finish_reason: 'stop' }], ...(citations ? { citations } : {}) } });
   const answer = JSON.stringify(Object.fromEntries(executor.EDITOR_KEYS.map((k: string) => [k, { score: 4, reason: 'Fine.' }])));
 
-  type AidbReply = 'success' | 'error' | 'timeout' | 'malformed';
+  type AidbReply = 'success' | 'error' | 'timeout' | 'malformed' | 'sse' | 'wrapped' | 'prose' | 'mixed' | 'unusable';
   const aidbArticles = Array.from({ length: 6 }, (_, i) => ({
     title: `AIDB example article ${i + 1}`,
     excerpt: `AIDB example excerpt ${i + 1}.`,
@@ -231,7 +231,7 @@ describe('a longform run with fetchSources (fixture broker)', () => {
 
   function setup(opts: {
     fetchSources?: boolean; citations?: string[]; pages?: Record<string, string>; research?: string;
-    aidb?: { reply: AidbReply; keyPresent: boolean; pipelineId: string };
+    aidb?: { reply: AidbReply; keyPresent: boolean; pipelineId: string; topic?: string; theme?: string; instruction?: string };
   } = {}): Setup {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-source-text-'));
     fs.mkdirSync(path.join(home, '.shelly/agents/plans'), { recursive: true });
@@ -260,6 +260,8 @@ describe('a longform run with fetchSources (fixture broker)', () => {
       if (opts.aidb && index === 0) {
         return {
           ...rest,
+          ...(opts.aidb.topic ? { topic: opts.aidb.topic } : {}),
+          ...(opts.aidb.instruction ? { instruction: opts.aidb.instruction } : {}),
           tool: { type: 'perplexity', label: 'Perplexity API', authRef: 'perplexity', model: 'sonar-pro', searchMode: 'academic' },
           toolPinned: true,
         };
@@ -273,6 +275,7 @@ describe('a longform run with fetchSources (fixture broker)', () => {
       generatedAt: 1,
       agent: { id: AGENT_ID, name: 'Fallback title', autonomous: false, autonomyLevel: 'L2' },
       prompt: 'Base task',
+      ...(opts.aidb?.theme ? { theme: opts.aidb.theme } : {}),
       tool: LOCAL,
       action: { type: 'draft' },
       paths: { home },
@@ -304,6 +307,7 @@ const { EventEmitter } = require('events');
 const { Readable } = require('stream');
 const { appendFileSync } = require('fs');
 const reply = ${JSON.stringify(reply)};
+const articles = ${JSON.stringify(aidbArticles)};
 const calls = ${JSON.stringify(path.join(home, 'aidb-calls.jsonl'))};
 const timer = global.setTimeout;
 if (reply === 'timeout') {
@@ -327,6 +331,7 @@ require('https').request = (url, options, callback) => {
     process.nextTick(() => {
       let body = '';
       let status = 200;
+      let contentType = 'application/json';
       if (rpc.method === 'initialize') {
         body = JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } } });
       } else if (rpc.method === 'notifications/initialized') {
@@ -336,12 +341,31 @@ require('https').request = (url, options, callback) => {
       } else if (reply === 'malformed') {
         body = '{';
       } else {
-        const text = JSON.stringify({ articles: ${JSON.stringify(aidbArticles)} });
-        body = JSON.stringify({ jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text }] } });
+        let text = JSON.stringify({ articles });
+        if (reply === 'wrapped') {
+          text = 'Found research articles.\\n' + String.fromCharCode(96).repeat(3) + 'json\\n'
+            + JSON.stringify({ hits: [{ headline: 'Wrapped article', excerpt: 'Brief.', summary: 'A longer summary from the article.', body: 'The longest available article text is useful for the writer.', url: 'https://research.example/wrapped' }, { name: 'Described article', description: 'Description provides usable article text.' }] })
+            + '\\n' + String.fromCharCode(96).repeat(3) + '\\nEnd of results.';
+        } else if (reply === 'prose') {
+          text = 'Found research articles:\\n' + text + '\\nEnd of results.';
+        } else if (reply === 'mixed') {
+          text = JSON.stringify({ items: [null, {}, { title: 'Title without text' }, { excerpt: 'Text without title' }, { title: 'Rejected mock-only', excerpt: 'Rejected' }, ...articles] });
+        } else if (reply === 'unusable') {
+          text = JSON.stringify({ articles: [{ title: 'Sensitive title fixture', unexpected: 'Sensitive value fixture' }] });
+        }
+        const envelope = { jsonrpc: '2.0', id: rpc.id, result: { content: [{ type: 'text', text }] } };
+        body = JSON.stringify(envelope);
+        if (reply === 'sse') {
+          contentType = 'text/event-stream; charset=utf-8';
+          body = ': comment\\r\\nevent: message\\r\\ndata: ' + JSON.stringify({ ...envelope, id: 99 })
+            + '\\r\\n\\r\\nevent: message\\r\\ndata: {\\r\\ndata: ' + body.slice(1) + '\\r\\n\\r\\n';
+        }
       }
-      const response = Readable.from(body ? [Buffer.from(body)] : []);
+      const buffer = Buffer.from(body);
+      const split = Math.floor(buffer.length / 2);
+      const response = Readable.from(body ? [buffer.subarray(0, split), buffer.subarray(split)] : []);
       response.statusCode = status;
-      response.headers = { 'content-type': 'application/json', ...(rpc.method === 'initialize' ? { 'mcp-session-id': 'fixture-session' } : {}) };
+      response.headers = { 'content-type': contentType, ...(rpc.method === 'initialize' ? { 'mcp-session-id': 'fixture-session' } : {}) };
       callback(response);
     });
   };
@@ -389,8 +413,11 @@ require('https').request = (url, options, callback) => {
         ['POST', 'notifications/initialized', 'fixture-session'],
         ['POST', 'tools/call', 'fixture-session'],
       ]);
-      const [query] = prompts(s, PERPLEXITY);
-      expect(calls[2].rpc.params).toEqual({ name: 'search_articles', arguments: { query } });
+      const [researchPrompt] = prompts(s, PERPLEXITY);
+      expect(calls[2].rpc.params.name).toBe('search_articles');
+      const { query } = calls[2].rpc.params.arguments;
+      expect(query.length).toBeLessThan(researchPrompt.length);
+      expect(query).toBe('Search the web for the one topic and write notes.');
       const [writer] = prompts(s, LOCAL_URL);
       expect(writer).toContain('Washing study: fading after 50 washes [1]');
       expect(writer).toContain(`[5] AIDB example article 1 (AIDB) — ${SITE_A}`);
@@ -406,6 +433,66 @@ require('https').request = (url, options, callback) => {
         hits: 5, titles: aidbArticles.slice(0, 5).map(({ title }) => title),
       })]);
       expect(JSON.stringify(aidbAudit(s))).not.toContain('AIDB example excerpt');
+    } finally {
+      fs.rmSync(s.home, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it.each(['sse', 'wrapped', 'prose', 'mixed'] as const)('adds usable articles from the %s AIDB reply', async (reply) => {
+    const s = setup({ aidb: { reply, keyPresent: true, pipelineId: 'ai-steam' } });
+    try {
+      expect(await run(s, { SHELLY_TEST_FAKE_PAGES: s.pages })).toBe(0);
+      const [writer] = prompts(s, LOCAL_URL);
+      expect(writer).toContain('Washing study: fading after 50 washes [1]');
+      if (reply === 'wrapped') {
+        expect(writer).toContain('[5] Wrapped article (AIDB) — https://research.example/wrapped');
+        expect(writer).toContain('The longest available article text is useful for the writer.');
+        expect(writer).not.toContain('A longer summary from the article.');
+        expect(writer).toContain('[6] Described article (AIDB)');
+        expect(writer).toContain('Description provides usable article text.');
+      } else {
+        expect(writer).toContain('[5] AIDB example article 1 (AIDB)');
+        expect(writer).toContain('[9] AIDB example article 5 (AIDB)');
+        expect(writer).not.toMatch(/AIDB example article 6|Title without text|Rejected/);
+      }
+    } finally {
+      fs.rmSync(s.home, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it('audits only the payload shape when no AIDB article is usable', async () => {
+    const s = setup({ aidb: { reply: 'unusable', keyPresent: true, pipelineId: 'ai-steam' } });
+    try {
+      expect(await run(s, { SHELLY_TEST_FAKE_PAGES: s.pages })).toBe(0);
+      const audit = aidbAudit(s);
+      expect(audit).toEqual([expect.objectContaining({
+        source: 'aidb', hits: 0, titles: [], failure: 'invalid_response',
+        payloadShape: {
+          contentType: 'json', topLevelKeys: ['articles'],
+          firstItemKeys: expect.arrayContaining(['title', 'unexpected']),
+        },
+      })]);
+      expect(audit[0].payloadShape.firstItemKeys).toHaveLength(2);
+      expect(JSON.stringify(audit)).not.toMatch(/Sensitive (?:title|value) fixture|mock-only/);
+      const [writer] = prompts(s, LOCAL_URL);
+      expect(writer).toContain('Washing study: fading after 50 washes [1]');
+      expect(writer).not.toContain('AIDB');
+    } finally {
+      fs.rmSync(s.home, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  it.each([
+    [{ topic: 'Textile dye durability', theme: 'Broader theme' }, 'Textile dye durability'],
+    [{ theme: 'Indigo pigment durability' }, 'Indigo pigment durability'],
+    [{ instruction: `\n${'洗'.repeat(121)}\nPrivate second line.` }, '洗'.repeat(120)],
+  ])('sends only the short AIDB query for research input %j', async (input, expected) => {
+    const s = setup({ aidb: { reply: 'success', keyPresent: true, pipelineId: 'ai-steam', ...input } });
+    try {
+      expect(await run(s, { SHELLY_TEST_FAKE_PAGES: s.pages })).toBe(0);
+      expect(aidbCalls(s)[2].rpc.params.arguments).toEqual({ query: expected });
+      expect(aidbAudit(s)[0].querySummary).toEqual({ chars: expected.length });
+      expect(JSON.stringify(aidbAudit(s))).not.toContain(expected);
     } finally {
       fs.rmSync(s.home, { recursive: true, force: true });
     }

@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=75
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=76
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -324,7 +324,8 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // { reason: 'no-main-card' }; observability only, behaviour unchanged.
 // v74: notification web-search consent binds to the research fingerprint.
 // v75: add AIDB excerpts to the STEAM article research sources.
-const EXECUTOR_SCRIPT_VERSION = 75;
+// v76: parse AIDB SSE and text payloads, and search with a short topic query.
+const EXECUTOR_SCRIPT_VERSION = 76;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -10046,7 +10047,8 @@ function openAiCompatRequest(url, authRef, model, prompt) {
 
 // Fixed endpoint and error labels keep bearer credentials and remote error
 // bodies out of executor logs. The deadline covers the whole MCP exchange.
-function aidbMcpPost(message, headers, signal) {
+function aidbMcpPost(message, headers, signal, shape, apiKey) {
+  Object.assign(shape, { contentType: 'unknown', topLevelKeys: [], firstItemKeys: [] });
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error('timeout'));
     let request;
@@ -10062,38 +10064,65 @@ function aidbMcpPost(message, headers, signal) {
         },
       }, (response) => {
         response.on('error', () => reject(new Error('transport_error')));
+        const mediaType = String(response.headers?.['content-type'] || '').split(';', 1)[0].trim().toLowerCase();
+        const sse = mediaType === 'text/event-stream';
+        shape.contentType = sse ? 'sse' : mediaType === 'application/json' ? 'json' : mediaType ? 'other' : 'unknown';
         if (response.statusCode < 200 || response.statusCode >= 300) {
           reject(new Error('http_error'));
           request.destroy();
           return;
         }
-        const chunks = [];
+        const settleReply = (reply) => {
+          shape.topLevelKeys = aidbShapeKeys(reply, apiKey);
+          if (reply?.jsonrpc !== '2.0' || reply.id !== message.id) {
+            reject(new Error('invalid_response'));
+          } else if (reply.error) {
+            reject(new Error('rpc_error'));
+          } else if (!reply.result || typeof reply.result !== 'object') {
+            reject(new Error('invalid_response'));
+          } else {
+            resolve({ result: reply.result, sessionId: response.headers?.['mcp-session-id'] });
+          }
+        };
+        const readEvent = (event) => {
+          const data = event.split(/\r?\n/).filter((line) => line.startsWith('data:'))
+            .map((line) => line.slice(5).replace(/^ /, '')).join('\n');
+          const reply = parseJsonValue(data);
+          if (!reply || reply.id !== message.id) return false;
+          settleReply(reply);
+          return true;
+        };
+        let pending = '';
         let bytes = 0;
+        let settled = false;
+        response.setEncoding('utf8');
         response.on('data', (chunk) => {
+          if (settled) return;
           bytes += Buffer.byteLength(chunk);
           if (bytes > 1024 * 1024) {
+            settled = true;
             reject(new Error('invalid_response'));
             request.destroy();
             return;
           }
-          chunks.push(Buffer.from(chunk));
+          pending += chunk;
+          if (!sse) return;
+          let boundary;
+          while ((boundary = /\r?\n\r?\n/.exec(pending))) {
+            const event = pending.slice(0, boundary.index);
+            pending = pending.slice(boundary.index + boundary[0].length);
+            if (readEvent(event)) {
+              settled = true;
+              response.destroy();
+              return;
+            }
+          }
         });
         response.on('end', () => {
-          const text = Buffer.concat(chunks).toString('utf8');
-          if (message.id === undefined && !text.trim()) return resolve({});
-          try {
-            const reply = JSON.parse(text);
-            if (reply?.jsonrpc !== '2.0' || reply.id !== message.id) {
-              return reject(new Error('invalid_response'));
-            }
-            if (reply.error) return reject(new Error('rpc_error'));
-            if (!reply.result || typeof reply.result !== 'object') {
-              return reject(new Error('invalid_response'));
-            }
-            resolve({ result: reply.result, sessionId: response.headers?.['mcp-session-id'] });
-          } catch {
-            reject(new Error('invalid_response'));
-          }
+          if (settled) return;
+          if (message.id === undefined && !pending.trim()) return resolve({});
+          if (!sse) return settleReply(parseJsonValue(pending));
+          if (!readEvent(pending)) reject(new Error('invalid_response'));
         });
       });
       const onAbort = () => {
@@ -10111,32 +10140,93 @@ function aidbMcpPost(message, headers, signal) {
   });
 }
 
-function parseAidbArticles(result, apiKey) {
-  if (result.isError) throw new Error('tool_error');
-  let payload = result.structuredContent;
-  if (payload == null && Array.isArray(result.content)) {
-    const text = result.content.find((block) => block?.type === 'text')?.text;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      throw new Error('invalid_response');
-    }
-  }
-  const articles = Array.isArray(payload) ? payload
-    : [payload?.results, payload?.articles, payload?.items, payload?.data, payload?.hits].find(Array.isArray);
-  if (!articles) throw new Error('invalid_response');
-  return articles.slice(0, 5).map((item) => {
-    const title = typeof item?.title === 'string' && item.title.trim();
-    const excerpt = typeof item?.excerpt === 'string' && item.excerpt.trim();
-    const url = cleanUrl(item?.url);
-    if (!title || !excerpt || [title, excerpt, url].some((value) => value && value.includes(apiKey))) {
-      throw new Error('invalid_response');
-    }
-    return url ? { title, excerpt, url } : { title, excerpt };
-  });
+function aidbShapeKeys(value, apiKey) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+  return Object.keys(value).filter((key) => /^[^\x00-\x1f\x7f]{1,80}$/.test(key) && !key.includes(apiKey)).slice(0, 12);
 }
 
-async function searchAidbArticles(query, apiKey, timeoutMs = 30_000) {
+function aidbTextPayload(text, articleList) {
+  if (typeof text !== 'string') return undefined;
+  const parsed = parseJsonValue(text);
+  if (parsed && typeof parsed === 'object') return parsed;
+  // Find a balanced JSON object or array embedded in prose or a code fence.
+  const starts = /\{(?=\s*["}])|\[(?=\s*[[{"\]\dtnf-])/g;
+  let fallback;
+  // Bound rescans when malformed prose contains many plausible JSON openers.
+  let remainingScan = 4 * text.length;
+  let start;
+  while ((start = starts.exec(text))) {
+    let depth = 0;
+    let quoted = false;
+    for (let i = start.index; i < text.length; i++) {
+      if (--remainingScan < 0) return fallback;
+      const char = text[i];
+      if (quoted) {
+        if (char === '\\') i++;
+        else if (char === '"') quoted = false;
+      } else if (char === '"') quoted = true;
+      else if (char === '{' || char === '[') depth++;
+      else if ((char === '}' || char === ']') && --depth === 0) {
+        const payload = parseJsonValue(text.slice(start.index, i + 1));
+        if (articleList(payload)) return payload;
+        if (payload !== undefined) {
+          fallback ??= payload;
+          starts.lastIndex = i + 1;
+        }
+        break;
+      }
+    }
+  }
+  return fallback;
+}
+
+function parseAidbArticles(result, apiKey, shape) {
+  shape.topLevelKeys = aidbShapeKeys(result, apiKey);
+  if (result.isError) throw new Error('tool_error');
+  const articleList = (payload) => Array.isArray(payload) ? payload
+    : [payload?.results, payload?.articles, payload?.items, payload?.data, payload?.hits].find(Array.isArray);
+  let payload = result.structuredContent;
+  let articles = articleList(payload);
+  if (!articles && Array.isArray(result.content)) {
+    for (const block of result.content) {
+      if (block?.type !== 'text') continue;
+      const parsed = aidbTextPayload(block.text, articleList);
+      if (parsed === undefined) continue;
+      payload = parsed;
+      articles = articleList(payload);
+      if (articles) break;
+    }
+  }
+  if (payload != null) shape.topLevelKeys = aidbShapeKeys(payload, apiKey);
+  shape.firstItemKeys = aidbShapeKeys(articles?.[0], apiKey);
+  if (!articles) throw new Error('invalid_response');
+  const usable = [];
+  for (const item of articles) {
+    const field = (key) => typeof item?.[key] === 'string' ? item[key].trim() : '';
+    const title = ['title', 'name', 'headline'].map(field).find(Boolean);
+    const excerpt = ['excerpt', 'description', 'summary', 'content', 'body', 'text'].map(field)
+      .reduce((longest, value) => value.length > longest.length ? value : longest, '');
+    const url = cleanUrl(item?.url);
+    if (!title || !excerpt || [title, excerpt, url].some((value) => value && value.includes(apiKey))) continue;
+    const safeTitle = sanitizeUntrusted(redact(title), MAX_SOURCE_TITLE_CHARS);
+    const safeExcerpt = sanitizeUntrusted(redact(excerpt), 800);
+    if (!safeTitle || !safeExcerpt) continue;
+    usable.push({ title: safeTitle, excerpt: safeExcerpt, url: researchNoteUrl(url) || '' });
+    if (usable.length === 5) break;
+  }
+  if (!usable.length && articles.length) throw new Error('invalid_response');
+  return usable;
+}
+
+function aidbResearchQuery(plan, step) {
+  const topic = [step.topic, step.theme, plan.topic, plan.theme]
+    .find((value) => typeof value === 'string' && value.trim());
+  const prompt = typeof step.prompt === 'string' && step.prompt.trim() ? step.prompt : step.instruction;
+  const query = topic?.trim() || String(prompt ?? '').split(/\r\n|[\r\n]/).map((line) => line.trim()).find(Boolean) || '';
+  return Array.from(query).slice(0, 120).join('').trim();
+}
+
+async function searchAidbArticles(query, apiKey, timeoutMs, shape) {
   if (timeoutMs <= 0) throw new Error('timeout');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 30_000));
@@ -10150,20 +10240,20 @@ async function searchAidbArticles(query, apiKey, timeoutMs = 30_000) {
         capabilities: {},
         clientInfo: { name: 'shelly-plan-executor', version: String(EXECUTOR_SCRIPT_VERSION) },
       },
-    }, headers, controller.signal);
+    }, headers, controller.signal, shape, apiKey);
     if (typeof sessionId !== 'string' || !/^[\x21-\x7e]+$/.test(sessionId)
         || typeof init.protocolVersion !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) {
       throw new Error('invalid_response');
     }
     headers['Mcp-Session-Id'] = sessionId;
     headers['Mcp-Protocol-Version'] = init.protocolVersion;
-    await aidbMcpPost({ method: 'notifications/initialized' }, headers, controller.signal);
+    await aidbMcpPost({ method: 'notifications/initialized' }, headers, controller.signal, shape, apiKey);
     const { result } = await aidbMcpPost({
       id: 2,
       method: 'tools/call',
       params: { name: 'search_articles', arguments: { query } },
-    }, headers, controller.signal);
-    return parseAidbArticles(result, apiKey);
+    }, headers, controller.signal, shape, apiKey);
+    return parseAidbArticles(result, apiKey, shape);
   } finally {
     clearTimeout(timer);
   }
@@ -14620,16 +14710,11 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
     if (!query || !config.AIDB_API_KEY || aidbResearchTried || opts.tainted || ingressTainted()
       || isHalted(paths) || articleHeldPipelineId(paths.home, plan) !== 'ai-steam') return;
     aidbResearchTried = true;
-    const audit = { source: 'aidb', querySummary: { chars: query.length }, hits: 0, titles: [] };
+    const audit = { source: 'aidb', querySummary: { chars: Array.from(query).length }, hits: 0, titles: [] };
+    const payloadShape = { contentType: 'unknown', topLevelKeys: [], firstItemKeys: [] };
     const timeoutMs = longformDeadlineMs - Date.now() - cliRunLimits().minRunMs;
     try {
-      if (timeoutMs <= 0) throw new Error('timeout');
-      const articles = (await searchAidbArticles(query, config.AIDB_API_KEY, timeoutMs)).map((article) => {
-        const title = sanitizeUntrusted(redact(article.title), MAX_SOURCE_TITLE_CHARS);
-        const excerpt = sanitizeUntrusted(redact(article.excerpt), 800);
-        if (!title || !excerpt) throw new Error('invalid_response');
-        return { title, excerpt, url: researchNoteUrl(article.url) || '' };
-      });
+      const articles = await searchAidbArticles(query, config.AIDB_API_KEY, timeoutMs, payloadShape);
       if (!articles.length) {
         poolAudit(outcome.record.index, 'aidb_research', audit);
         return;
@@ -14654,6 +14739,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
     } catch (error) {
       const reasons = ['timeout', 'http_error', 'transport_error', 'invalid_response', 'rpc_error', 'tool_error', 'internal_error'];
       audit.failure = reasons.includes(error?.message) ? error.message : 'internal_error';
+      audit.payloadShape = payloadShape;
     }
     poolAudit(outcome.record.index, 'aidb_research', audit);
   }
@@ -16310,7 +16396,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
         // v69 fix round 3: these sources came from the text itself.
         if (cliStep) researchCapture.parsedFromText = true;
         if (longform && attempt.usedTool?.type === 'perplexity' && config.AIDB_API_KEY) {
-          researchCapture.aidbQuery = stepPrompt;
+          researchCapture.aidbQuery = aidbResearchQuery(plan, step);
         }
       }
       // 3rd-pass Codex review finding (see run()'s own comment above its
