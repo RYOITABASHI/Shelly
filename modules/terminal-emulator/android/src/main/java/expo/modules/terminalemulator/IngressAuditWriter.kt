@@ -326,7 +326,18 @@ object IngressAuditWriter {
      * refusal of unchecked arguments (`invalid_params`). Null when any field is
      * off. No path, command or output is ever written.
      */
-    fun buildServiceControlLine(ts: Long, principal: String?, action: String?, serviceId: String?, code: String): String? {
+    fun buildServiceControlLine(ts: Long, principal: String?, action: String?, serviceId: String?, code: String): String? =
+        buildServiceControlLine(ts, principal, action, serviceId, code, reason = null, exceptionClass = null)
+
+    private fun buildServiceControlLine(
+        ts: Long,
+        principal: String?,
+        action: String?,
+        serviceId: String?,
+        code: String,
+        reason: String?,
+        exceptionClass: String?,
+    ): String? {
         if (principal != null && !PRINCIPAL_RE.matches(principal)) return null
         if (action != null && action !in SERVICE_CONTROL_ACTIONS) return null
         if (serviceId != null && ManagedServices.spec(serviceId) == null) return null
@@ -338,6 +349,8 @@ object IngressAuditWriter {
             if (action != null) out.put("action", action)
             if (serviceId != null) out.put("serviceId", serviceId)
             out.put("code", code)
+            if (reason != null) out.put("reason", reason)
+            if (exceptionClass != null) out.put("exceptionClass", exceptionClass)
             out.toString()
         } catch (e: Exception) {
             null
@@ -347,6 +360,35 @@ object IngressAuditWriter {
     /** Appends a [buildServiceControlLine] line to `audits/mcp-ingress-audit.jsonl`. */
     fun appendServiceControlLine(context: Context, principal: String?, action: String, serviceId: String, code: String): Boolean {
         val line = buildServiceControlLine(System.currentTimeMillis(), principal, action, serviceId, code) ?: return false
+        return append(context, null, MCP_AGENTLESS_FILE, line)
+    }
+
+    internal enum class ServiceReconcileReason {
+        OWNED,
+        RECORD_MISSING,
+        INTENTIONALLY_STOPPED,
+        NONE,
+        RECONCILE_EXCEPTION,
+    }
+
+    /** Native reconcile observations use the service-control envelope and omit the principal. */
+    internal fun buildServiceReconcileLine(
+        ts: Long, serviceId: String, reason: ServiceReconcileReason, failure: Throwable? = null,
+    ): String? {
+        val failed = reason == ServiceReconcileReason.RECONCILE_EXCEPTION
+        if (failed != (failure != null)) return null
+        val code = if (failed) "reconcile_exception" else "reconcile_skipped"
+        return buildServiceControlLine(
+            ts, null, "start", serviceId, code,
+            reason = reason.name.lowercase(Locale.ROOT),
+            exceptionClass = failure?.javaClass?.name,
+        )
+    }
+
+    internal fun appendServiceReconcileLine(
+        context: Context, serviceId: String, reason: ServiceReconcileReason, failure: Throwable? = null,
+    ): Boolean {
+        val line = buildServiceReconcileLine(System.currentTimeMillis(), serviceId, reason, failure) ?: return false
         return append(context, null, MCP_AGENTLESS_FILE, line)
     }
 
