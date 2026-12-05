@@ -186,6 +186,7 @@ class TerminalSessionService : Service() {
         } catch (e: Exception) {
             Log.w(TAG, "user-present receiver failed to start", e)
         }
+        runCatching { ManagedServiceSupervisor.reconcileInBackground(applicationContext, "service-create") }
     }
 
     private fun registerUserPresentReceiver() {

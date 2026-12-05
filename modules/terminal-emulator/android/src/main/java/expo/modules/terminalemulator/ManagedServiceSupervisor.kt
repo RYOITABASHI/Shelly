@@ -7,6 +7,7 @@ import android.os.Process
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import expo.modules.terminalemulator.IngressAuditWriter.ServiceReconcileReason
 import java.io.File
 
 /**
@@ -616,25 +617,40 @@ object ManagedServiceSupervisor {
         for (base in ManagedServices.REGISTRY.values) {
             if (!base.autostart) continue
             runCatching { synchronized(controlLock) { reconcileOne(app, base, reason) } }
-                .onFailure { Log.e(TAG, "reconcile ($reason) ${base.id} failed: ${it.javaClass.simpleName}") }
+                .onSuccess { outcome ->
+                    if (outcome != null) auditReconcileOutcome(app, base.id, outcome)
+                }
+                .onFailure {
+                    Log.e(TAG, "reconcile ($reason) ${base.id} failed: ${it.javaClass.simpleName}")
+                    auditReconcileOutcome(app, base.id, ServiceReconcileReason.RECONCILE_EXCEPTION, it)
+                }
         }
+    }
+
+    private fun auditReconcileOutcome(
+        context: Context, serviceId: String, outcome: ServiceReconcileReason, failure: Throwable? = null,
+    ) {
+        val written = runCatching {
+            IngressAuditWriter.appendServiceReconcileLine(context, serviceId, outcome, failure)
+        }.getOrDefault(false)
+        if (!written) Log.w(TAG, "reconcile audit line not written ($serviceId $outcome)")
     }
 
     /** A restart is pending, or a registered process is still owned by its waiter. */
     internal fun ownsService(id: String): Boolean =
         synchronized(lock) { pending.containsKey(id) || running.containsKey(id) }
 
-    private fun reconcileOne(context: Context, spec: ManagedServices.Spec, reason: String) {
-        if (ownsService(spec.id)) return
+    private fun reconcileOne(context: Context, spec: ManagedServices.Spec, reason: String): ServiceReconcileReason? {
+        if (ownsService(spec.id)) return ServiceReconcileReason.OWNED
         // Never started here, or stopped on purpose: nothing to read further
         // before the status check.
-        val record = readRecord(context, spec.id) ?: return
-        if (record.stoppedAt != null && !record.haltStop) return
+        val record = readRecord(context, spec.id) ?: return ServiceReconcileReason.RECORD_MISSING
+        if (record.stoppedAt != null && !record.haltStop) return ServiceReconcileReason.INTENTIONALLY_STOPPED
         val s = status(context, spec)
         val action = ManagedServices.reconcileAction(spec, record, s, StopAllSwitches.halted(context))
         if (action != ManagedServices.ReconcileAction.NONE) Log.i(TAG, "reconcile ($reason) ${spec.id}: $action")
         when (action) {
-            ManagedServices.ReconcileAction.NONE -> Unit
+            ManagedServices.ReconcileAction.NONE -> return ServiceReconcileReason.NONE
             ManagedServices.ReconcileAction.HALTED -> audit(context, null, "start", spec, "reconcile_halted")
             ManagedServices.ReconcileAction.HALTED_STOP -> {
                 // A survivor STOP-ALL's watcher did not know of: stopped now.
@@ -650,7 +666,7 @@ object ManagedServiceSupervisor {
                 val stopped = stop(context, spec, null, "adopt", codePrefix = "adopt")["code"]
                 if (stopped != "stopped") {
                     audit(context, null, "start", spec, "adopt_failed")
-                    return
+                    return null
                 }
                 start(context, spec, null, Auto("adopt", record))
             }
@@ -663,11 +679,11 @@ object ManagedServiceSupervisor {
                     if (wait > 0) {
                         schedulePending(context, spec.id, record.pid, record.startTime, wait)
                         audit(context, null, "start", spec, "reconcile_restart_scheduled")
-                        return
+                        return null
                     }
-                    if (!consumeDue(context, spec, record, "reconcile")) return
+                    if (!consumeDue(context, spec, record, "reconcile")) return null
                     start(context, spec, null, Auto("reconcile", record))
-                    return
+                    return null
                 }
                 val ranMs = (record.exitedAt ?: record.stoppedAt ?: now) - record.startedAt
                 val plan = ManagedServices.nextRestart(record, ranMs, now)
@@ -676,19 +692,20 @@ object ManagedServiceSupervisor {
                         writeRecord(context, spec.id, plan.record)
                         audit(context, null, "start", spec, "reconcile_restart_limit")
                     }
-                    return
+                    return null
                 }
                 // Charged before the start, so a start that fails before it
                 // writes a new record (not installed, launch refused) still
                 // counts and reconcile passes cannot retry without bound.
                 if (!writeRecord(context, spec.id, plan.record)) {
                     audit(context, null, "start", spec, "reconcile_record_failed")
-                    return
+                    return null
                 }
                 // The bring-back itself is immediate; the backoff paces restarts after exits.
                 start(context, spec, null, Auto("reconcile", plan.record))
             }
         }
+        return null
     }
 
     private fun requestForegroundService(context: Context) {
