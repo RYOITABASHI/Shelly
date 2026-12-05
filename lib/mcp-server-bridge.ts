@@ -747,6 +747,8 @@ async function requestApprovalDetailed(
   if (callId && !lease) return { decision: 'deny', timedOut: false };
   return new Promise((resolve) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const approvalWaitMs = Math.max(0, Math.min(capMs, timeoutMs));
+    const expiresAt = Date.now() + approvalWaitMs;
     let settled = false;
     const settle = (decision: McpApprovalDecision, timedOut = false) => {
       if (settled) return;
@@ -762,11 +764,12 @@ async function requestApprovalDetailed(
     const timer = setTimeout(() => {
       settle('deny', true);
       useMcpApprovalStore.getState().respond(id, 'deny');
-    }, Math.max(0, Math.min(capMs, timeoutMs)));
+    }, approvalWaitMs);
     useMcpApprovalStore.getState().enqueue({
       ...request,
       origin: { principal: request.origin.principal, clientNameSelfReported: request.origin.clientNameSelfReported },
       id,
+      expiresAt,
       ingressOwner: lease ?? undefined,
       onDismiss: () => {
         clearTimeout(timer);

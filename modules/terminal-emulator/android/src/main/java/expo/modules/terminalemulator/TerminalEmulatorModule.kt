@@ -1579,6 +1579,36 @@ class TerminalEmulatorModule : Module() {
             McpNativeIngress.snapshotJson(context)
         }
 
+        AsyncFunction("bringMcpApprovalToForeground") Coroutine { waitUntilMs: Double ->
+            // The foreground helper waits for the overlay draw on the main thread.
+            withContext(Dispatchers.IO) {
+                val context = appContext.reactContext ?: return@withContext "failed"
+                if (!waitUntilMs.isFinite() || waitUntilMs >= Long.MAX_VALUE.toDouble()) {
+                    return@withContext "failed"
+                }
+                val deadline = waitUntilMs.toLong()
+                if (deadline <= System.currentTimeMillis()) return@withContext "failed"
+
+                when (McpApprovalForeground.blocker(context)) {
+                    McpInstallOpDecision.FG_LOCKED -> "locked"
+                    McpInstallOpDecision.FG_NO_OVERLAY -> "no_overlay"
+                    null -> {
+                        val handle = McpApprovalForeground.show(
+                            context,
+                            deadline,
+                            McpApprovalForeground.Destination.Shelly,
+                            canPresent = {
+                                System.currentTimeMillis() < deadline &&
+                                    McpApprovalForeground.blocker(context) == null
+                            },
+                        )
+                        if (handle != null) "started" else "failed"
+                    }
+                    else -> "failed"
+                }
+            }
+        }
+
         // Settings "Sign out of Codex": OFF + stop the tracked host + sweep
         // every same-uid `remote-control` process (the notification
         // Disconnect path), returning status + remainingRemoteControlProcesses.
