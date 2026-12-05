@@ -1,6 +1,12 @@
 let mockHome = '/home/shelly-test';
+let mockLocalLlmUrl = '';
 jest.mock('@/lib/home-path', () => ({
   getHomePath: () => mockHome,
+}));
+jest.mock('@/store/settings-store', () => ({
+  useSettingsStore: {
+    getState: () => ({ isLocalLlmSettingsReady: true, settings: { localLlmUrl: mockLocalLlmUrl } }),
+  },
 }));
 const mockRunLocalPlanAgent = jest.fn<Promise<void>, [string, string]>();
 jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
@@ -268,6 +274,7 @@ describe('shelly-plan-executor host smoke', () => {
     const previousAgents = useAgentStore.getState().agents;
     const previousHistory = useAgentStore.getState().runHistory;
     mockHome = home;
+    mockLocalLlmUrl = `http://127.0.0.1:${port}`;
     try {
       fs.writeFileSync(path.join(home, '.shelly/agents/.env'), [
         `LOCAL_LLM_URL='http://127.0.0.1:${port}'`,

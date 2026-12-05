@@ -611,6 +611,7 @@ const ja: Record<string, string> = {
   'agents.local_plan_cleanup_failed': 'Local LLM の登録と一時ファイルの削除に失敗しました。Shelly を開き直してから再試行してください。',
   'agents.local_plan_create_failed': 'Local LLM エージェントを保存できませんでした。',
   'agents.local_plan_not_ready': '保存済みの Local LLM プランとエージェントが一致しません。作り直してから実行してください。',
+  'agents.local_plan_settings_sync_failed': 'Local LLM の設定を反映できませんでした。エージェントをもう一度実行してください。',
   'agents.longform_plan_not_ready': 'この記事パイプラインは開始しませんでした。保存済みのプランが無いか、エージェントと一致しません。パイプラインを作り直してから実行してください。',
   'agents.article_pipeline_no_file': 'Shelly に組み込みの記事パイプラインはありません。{{path}} に自分の連載を書いてから、その id を付けて頼んでください。',
   'agents.article_pipeline_pick': 'どれにしますか。id を付けて頼んでください: {{ids}}',

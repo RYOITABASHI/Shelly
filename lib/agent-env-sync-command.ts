@@ -17,6 +17,24 @@ const path = require('node:path');
 
 const dir = path.join(process.env.HOME, '.shelly', 'agents');
 
+// Match executor assignment recognition when removing stale or shadowing lines.
+function assignmentKey(line) {
+  const equals = line.indexOf('=');
+  return equals < 0 ? '' : line.slice(0, equals).trim().replace(/^export\s+/, '');
+}
+
+// Match the broker's decoding of canonical KEY=value lines.
+function assignmentValue(line) {
+  const value = line.slice(line.indexOf('=') + 1).trim();
+  if (value.length >= 2 && value[0] === "'" && value.at(-1) === "'") {
+    return value.slice(1, -1).replace(/'\\''/g, "'");
+  }
+  if (value.length >= 2 && value[0] === '"' && value.at(-1) === '"') {
+    return value.slice(1, -1).replace(/\\(["\\])/g, '$1');
+  }
+  return value;
+}
+
 function update(changes) {
   const file = path.join(dir, '.env');
   let content = '';
@@ -30,13 +48,16 @@ function update(changes) {
   const prefixes = changes.add.map(line => line.slice(0, line.indexOf('=') + 1));
   prefixes.push(...changes.remove.map(key => key + '='));
   const drop = changes.dropWhenChanged;
-  const assignments = key => new RegExp('^[ \\t\\r\\f\\v]*(export[ \\t\\r\\f\\v]+)?' + key + '[ \\t\\r\\f\\v]*=');
-  const url = drop && assignments(drop.key);
-  const dropKey = drop && lines.filter(line => url.test(line)).join('\n') !==
-    changes.add.find(line => line.startsWith(drop.key + '='));
-  const key = dropKey && assignments(drop.drop);
+  const isUrl = line => drop && assignmentKey(line) === drop.key;
+  const oldUrls = lines.filter(isUrl);
+  const newUrl = drop && changes.add.find(line => line.startsWith(drop.key + '='));
+  const dropKey = drop && (
+    oldUrls.length !== 1 ||
+    !oldUrls[0].startsWith(drop.key + '=') ||
+    assignmentValue(oldUrls[0]) !== assignmentValue(newUrl)
+  );
   const kept = lines.filter(line => !prefixes.some(prefix => line.startsWith(prefix)) &&
-    !(url && url.test(line)) && !(key && key.test(line)));
+    !isUrl(line) && !(dropKey && assignmentKey(line) === drop.drop));
   const next = kept.concat(changes.add);
   const tmp = path.join(dir, '.env.' + crypto.randomUUID() + '.tmp');
   try {

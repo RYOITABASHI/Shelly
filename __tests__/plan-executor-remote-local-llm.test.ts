@@ -11,9 +11,29 @@
  * process), so the real executor -> broker -> HTTP path runs. All keys are
  * dummies.
  */
+let mockHome = '/home/shelly-test';
 jest.mock('@/lib/home-path', () => ({
-  getHomePath: () => '/home/shelly-test',
+  getHomePath: () => mockHome,
 }));
+const mockRunLocalPlanAgent = jest.fn<Promise<void>, [string, string]>();
+jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
+  __esModule: true,
+  default: { runLocalPlanAgent: mockRunLocalPlanAgent },
+}));
+jest.mock('expo-notifications', () => ({}));
+jest.mock('expo-file-system/legacy', () => ({}));
+jest.mock('react-native', () => ({
+  Alert: { alert: jest.fn() },
+  Platform: { OS: 'android', select: (options: Record<string, unknown>) => options.android ?? options.default },
+  AccessibilityInfo: {
+    isReduceMotionEnabled: () => Promise.resolve(false),
+    addEventListener: () => ({ remove: jest.fn() }),
+  },
+}));
+jest.mock('expo-secure-store', () => ({}));
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 
 import { createHash } from 'crypto';
 import * as fs from 'fs';
@@ -21,7 +41,10 @@ import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
 import { spawn, spawnSync } from 'child_process';
+import { registerLocalPlanAgent, runAgentNow } from '@/lib/agent-manager';
 import { PLAN_SPEC_KIND, PLAN_SPEC_SCHEMA_VERSION } from '@/lib/agent-plan-spec';
+import { useAgentStore } from '@/store/agent-store';
+import { useSettingsStore } from '@/store/settings-store';
 import {
   AUTH_REFS,
   EGRESS_ALLOWLIST,
@@ -148,12 +171,17 @@ function writePlan(home: string, extra: Record<string, unknown> = {}, agentId = 
 }
 
 function runExecutor(home: string, brokerPath: string, extraEnv: Record<string, string> = {}, planExtra: Record<string, unknown> = {}, agentId = AGENT_ID) {
+  const planFile = writePlan(home, planExtra, agentId);
+  const localPlanSha256 = (planExtra.tool as { execution?: string } | undefined)?.execution === 'plan-executor'
+    ? createHash('sha256').update(fs.readFileSync(planFile)).digest('hex')
+    : undefined;
+  return spawnExecutor(home, brokerPath, planFile, agentId, extraEnv, localPlanSha256);
+}
+
+function spawnExecutor(home: string, brokerPath: string, planFile: string, agentId: string, extraEnv: Record<string, string> = {}, localPlanSha256?: string) {
   return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
-    const planFile = writePlan(home, planExtra, agentId);
     const args = [scriptCopy, '--plan-file', planFile, '--home', home, '--agent-id', agentId, '--broker', brokerPath];
-    if ((planExtra.tool as { execution?: string } | undefined)?.execution === 'plan-executor') {
-      args.push('--local-plan-sha256', createHash('sha256').update(fs.readFileSync(planFile)).digest('hex'));
-    }
+    if (localPlanSha256 !== undefined) args.push('--local-plan-sha256', localPlanSha256);
     const env: Record<string, string | undefined> = {
       ...envWithoutProxy(),
       HOME: home,
@@ -181,15 +209,15 @@ function readRunLog(home: string): any {
   return JSON.parse(fs.readFileSync(path.join(dir, files[files.length - 1]), 'utf8'));
 }
 
-async function readAuditViaMcp(home: string, source: 'broker' | 'plan') {
+async function readAuditViaMcp(home: string, source: 'broker' | 'plan', agentId = AGENT_ID) {
   const mcp = require('../scripts/shelly-mcp-server.js');
   const queueDir = path.join(home, '.shelly-mcp-queue');
   fs.mkdirSync(queueDir, { recursive: true });
   const token = 'audit-test';
-  const body = JSON.stringify({ v: 1, agents: [{ id: AGENT_ID }], repoPaths: [] });
+  const body = JSON.stringify({ v: 1, agents: [{ id: agentId }], repoPaths: [] });
   fs.writeFileSync(path.join(queueDir, 'snapshot.json'), JSON.stringify({ body, mac: mcp.snapshotMac(token, body) }));
   const read = mcp.createDirectReadCallTool({ queueDir, token, fallback: jest.fn() });
-  return read('read_agent_audit', { agentId: AGENT_ID, source });
+  return read('read_agent_audit', { agentId, source });
 }
 
 function brokerArgvs(record: string): string[][] {
@@ -415,6 +443,87 @@ describe('remote local-LLM endpoint — executor -> broker -> mock server', () =
   afterEach((done) => {
     server.close(() => done());
   });
+
+  it.each(['remote', 'loopback'] as const)(
+    'uses the current Settings endpoint for a Sidebar-registered agent (%s)',
+    async (target) => {
+      const remote = target === 'remote';
+      const loopbackUrl = `http://127.0.0.1:${port}`;
+      const remoteUrl = `http://${FAKE_HOST}:${port}`;
+      const staleUrl = remote ? loopbackUrl : remoteUrl;
+      const currentUrl = remote ? remoteUrl : loopbackUrl;
+      const home = makeHome([`LOCAL_LLM_URL='${staleUrl}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+      const { wrapper } = makeBrokerWrapper();
+      const { settings: previousSettings, isLocalLlmSettingsReady } = useSettingsStore.getState();
+      const { agents, runHistory } = useAgentStore.getState();
+      mockHome = home;
+      try {
+        const runCommand = async (command: string) => {
+          const run = spawnSync('bash', [], {
+            input: command,
+            encoding: 'utf8',
+            env: { ...process.env, HOME: home },
+          });
+          if (run.status !== 0) throw new Error(run.stderr);
+          return run.stdout;
+        };
+        useSettingsStore.setState({ isLocalLlmSettingsReady: true, settings: { ...previousSettings, localLlmEnabled: true, localLlmUrl: staleUrl } });
+        const agent = await registerLocalPlanAgent('Local check', 'Write a short draft', runCommand);
+        const planFile = path.join(home, '.shelly/agents/plans', `plan-agent-${agent.id}.json`);
+        const originalPlan = fs.readFileSync(planFile, 'utf8');
+        // Simulate Settings restored ahead of the asynchronous .env mirror.
+        // Set it only after registration to distinguish runtime resolution.
+        useSettingsStore.setState({ settings: { ...previousSettings, localLlmEnabled: true, localLlmUrl: currentUrl, localLlmModel: 'settings-model' } });
+        mockRunLocalPlanAgent.mockImplementation(async (agentId, checkedPlan) => {
+          const digest = createHash('sha256').update(checkedPlan).digest('hex');
+          await spawnExecutor(home, wrapper, planFile, agentId, {}, digest);
+        });
+        const run = () => runAgentNow(agent.id, runCommand, { waitTimeoutMs: 2000, pollMs: 1 });
+        await run();
+        if (remote) {
+          expect(seen).toHaveLength(0);
+          expect(useAgentStore.getState().runHistory[agent.id]?.at(-1)?.errorMessage)
+            .toContain('LOCAL_LLM_API_KEY is missing');
+          // A URL change invalidates the previous key. Simulate successful
+          // application of a staged key for the newly written origin.
+          const envFile = path.join(home, '.shelly/agents/.env');
+          const env = fs.readFileSync(envFile, 'utf8');
+          expect(env).toContain(`LOCAL_LLM_URL='${remoteUrl}'`);
+          expect(env).not.toContain('LOCAL_LLM_API_KEY');
+          fs.appendFileSync(envFile, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'\n`);
+          await run();
+        }
+        expect(useAgentStore.getState().runHistory[agent.id]?.at(-1)?.status).toBe('success');
+        expect(fs.readFileSync(planFile, 'utf8')).toBe(originalPlan);
+        expect(seen).toHaveLength(1);
+        expect(seen[0]).toMatchObject({
+          url: '/v1/chat/completions',
+          body: { model: 'settings-model' },
+        });
+        expect(seen[0].authorization).toBe(remote ? `Bearer ${DUMMY_KEY}` : undefined);
+        const planView = await readAuditViaMcp(home, 'plan', agent.id);
+        expect(planView.ok).toBe(true);
+        const events = planView.data.text.split('\n').map((line: string) => JSON.parse(line));
+        expect(events).toContainEqual(expect.objectContaining({
+          event: 'local_generation_completed', agentId: agent.id, target,
+        }));
+        const receipt = await readAuditViaMcp(home, 'broker', agent.id);
+        expect(receipt).toMatchObject({ ok: true, data: { agentId: agent.id, lines: remote ? 1 : 0 } });
+        if (remote) {
+          expect(JSON.parse(receipt.data.text)).toMatchObject({
+            kind: 'http.request', authRef: 'local-llm', status: 200, ok: true,
+          });
+        }
+      } finally {
+        mockRunLocalPlanAgent.mockReset();
+        mockHome = '/home/shelly-test';
+        useSettingsStore.setState({ settings: previousSettings, isLocalLlmSettingsReady });
+        useAgentStore.getState().setAgents(agents);
+        useAgentStore.getState().setRunHistory(runHistory);
+      }
+    },
+    30_000,
+  );
 
   const onLinux = process.platform === 'linux' || process.platform === 'android' ? it : it.skip;
   onLinux('refuses a broker orphaned before its main function starts', async () => {

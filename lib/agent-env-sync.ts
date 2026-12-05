@@ -1,25 +1,30 @@
 import { Alert, ToastAndroid } from 'react-native';
 import { execCommand } from '@/hooks/use-native-exec';
 import { logError, logInfo, logWarn } from '@/lib/debug-logger';
+import { t } from '@/lib/i18n';
 import { rematerializeAutonomousAgents } from '@/lib/agent-manager';
 import { useAgentStore } from '@/store/agent-store';
 import { useSettingsStore } from '@/store/settings-store';
 
-export async function flushPendingAgentEnvSync(label: string): Promise<boolean> {
+export async function flushPendingAgentEnvSync(label: string, kind: 'key' | 'setting' = 'key'): Promise<boolean> {
   const cmd = useAgentStore.getState().consumePendingEnvSync();
   if (!cmd) return true;
+  const reportFailure = (detail: string) => {
+    if (kind === 'setting') Alert.alert(t('settings.save_failed'), detail);
+    else Alert.alert(`${label} saved`, `Saved in secure storage, but background agent env sync failed:\n\n${detail}`);
+  };
   try {
     const result = await execCommand(cmd, 30_000);
     if (result.exitCode !== 0) {
       const detail = (result.stderr || result.stdout || `exit code ${result.exitCode}`).trim();
-      Alert.alert(`${label} saved`, `Saved in secure storage, but background agent env sync failed:\n\n${detail}`);
+      reportFailure(detail);
       logError('AgentEnvSync', `${label} env sync failed`, detail);
       return false;
     }
-    ToastAndroid.show(`${label} key synced for agents`, ToastAndroid.SHORT);
+    ToastAndroid.show(kind === 'setting' ? t('settings.saved') : `${label} key synced for agents`, ToastAndroid.SHORT);
     return true;
   } catch (e: any) {
-    Alert.alert(`${label} saved`, `Saved in secure storage, but background agent env sync failed:\n\n${String(e?.message || e)}`);
+    reportFailure(String(e?.message || e));
     logError('AgentEnvSync', `${label} env sync threw`, e);
     return false;
   }

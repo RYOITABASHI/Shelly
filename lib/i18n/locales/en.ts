@@ -618,6 +618,7 @@ const en: Record<string, string> = {
   'agents.local_plan_cleanup_failed': 'Could not finish or clean up the Local LLM registration. Reopen Shelly before retrying.',
   'agents.local_plan_create_failed': 'Could not save the Local LLM agent.',
   'agents.local_plan_not_ready': 'The saved Local LLM plan does not match this agent. Create the agent again before running it.',
+  'agents.local_plan_settings_sync_failed': 'Could not apply the Local LLM settings. Try running the agent again.',
   'agents.longform_plan_not_ready': 'This article pipeline wasn\'t started: its saved plan is missing or doesn\'t match the agent. Create the pipeline again, then run it.',
   'agents.article_pipeline_no_file': 'Shelly has no built-in article pipeline. Add your own series to {{path}}, then ask again with its id.',
   'agents.article_pipeline_pick': 'Which one? Add its id to your request: {{ids}}',
