@@ -359,7 +359,7 @@ export interface JustRegisteredAgentRef {
  * mirroring the native record's own 2-minute expiry — the user retypes, and
  * nothing half-registered survives.
  */
-export type PendingExternalPromptSource = 'widget-ask' | 'terminal-request';
+export type PendingExternalPromptSource = 'widget-ask' | 'terminal-request' | 'terminal-input';
 
 export interface PendingExternalPrompt {
   text: string;

@@ -3183,7 +3183,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
             // which any process in the terminal, including an agent run, can
             // write) never carries it.
             if (dispatchOpts?.source === 'terminal-request') {
-              draft = { ...draft, runWithoutApproval: undefined, runWithoutApprovalLevel: undefined };
+              draft = { ...draft, terminalOrigin: true, runWithoutApproval: undefined, runWithoutApprovalLevel: undefined };
             }
             // Automatic ClosePaw routing (lib/agent-closepaw-routing.ts): only
             // a detected UI-operation step becomes the ClosePaw hand-off, only
@@ -4798,21 +4798,22 @@ export function useAIPaneDispatch(paneIdRaw: string) {
         // invariant). Logged and shown in this draft's own chat line only.
         const mcpMark = await markMcpAgentBeforePersist({
           origin: mcpOriginForDraft(originalDraftSnapshot as ParsedAgentDraft | undefined),
+          terminalDraft: originalDraftSnapshot as ParsedAgentDraft | undefined,
           editingAgentId,
           existingAgentIds: useAgentStore.getState().agents.map((a) => a.id),
         });
         if ('reason' in mcpMark) {
-          logWarn('AgentIngressTaint', `MCP-originated registration refused for ${mcpMark.agentId}: ${mcpMark.reason}`);
+          logWarn('AgentIngressTaint', `External agent registration refused for ${mcpMark.agentId}: ${mcpMark.reason}`);
           const refuseLocale = detectMessageLocale(originalDraftSnapshot?.rawText ?? confirmed.prompt);
           updateOrFallback({
             agentCardState: 'cancelled',
             content: refuseLocale === 'ja'
-              ? 'このエージェントは外部（MCP）からの依頼で作られたため印を付ける必要がありますが、印を保存できなかったので登録しませんでした。'
-              : 'This agent came from an external (MCP) request and must be marked as such, but the mark could not be saved, so it was not registered.',
+              ? 'このエージェントは外部からの依頼で作られたため印を付ける必要がありますが、印を保存できなかったので登録しませんでした。'
+              : 'This agent came from an external request and must be marked as such, but the mark could not be saved, so it was not registered.',
           });
           return;
         }
-        if (mcpMark.marked) logInfo('AgentIngressTaint', `marked ${mcpMark.agentId} as MCP-originated before registration`);
+        if (mcpMark.marked) logInfo('AgentIngressTaint', `marked ${mcpMark.agentId} as external before registration`);
         // Same-millisecond duplicate id: another confirm can take the
         // pre-chosen id between the mark and here (newAgentIdFor is
         // time-based), and createAgent throws rather than create an
@@ -4840,13 +4841,13 @@ export function useAIPaneDispatch(paneIdRaw: string) {
           });
         } catch (e) {
           if (mcpMark.marked && e instanceof Error && e.message.includes('pre-chosen agent id')) {
-            logWarn('AgentIngressTaint', `MCP-originated registration refused for ${mcpMark.agentId}: id taken by another registration`);
+            logWarn('AgentIngressTaint', `External agent registration refused for ${mcpMark.agentId}: id taken by another registration`);
             const refuseLocale = detectMessageLocale(originalDraftSnapshot?.rawText ?? confirmed.prompt);
             updateOrFallback({
               agentCardState: 'cancelled',
               content: refuseLocale === 'ja'
-                ? 'このエージェントは外部（MCP）からの依頼で作られたため印を付けましたが、同じ ID が他の登録に使われたので登録しませんでした。もう一度確認してください。'
-                : 'This agent came from an external (MCP) request and was marked, but its id was taken by another registration, so it was not registered. Please confirm again.',
+                ? 'このエージェントは外部からの依頼で作られたため印を付けましたが、同じ ID が他の登録に使われたので登録しませんでした。もう一度確認してください。'
+                : 'This agent came from an external request and was marked, but its id was taken by another registration, so it was not registered. Please confirm again.',
             });
             return;
           }

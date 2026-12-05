@@ -24,9 +24,7 @@
  * It hands the raw `@agent ...` text off to a mounted AI Pane via the SAME
  * mechanism the widget ASK handoff uses — lib/pane-focus.ts's
  * focusPaneByTab('ai') to make an AI pane visible, then
- * useAIPaneStore.getState().setPendingExternalPrompt(rawCommand) (with NO
- * 'source' tag, so the widget's OFF-by-default no-confirm opt-in can never
- * apply) so the AIPane component's claim effect runs the text through its
+ * useAIPaneStore.getState().setPendingExternalPrompt(rawCommand, 'terminal-input') so the AIPane component's claim effect runs the text through its
  * normal dispatch() → parseAgentCommand → parseAgentNL → confirm-card/chat-
  * confirm → confirmAgentDraft → installAgent chain, identical to typing the
  * same text directly into the AI pane. 'run'/'stop' subcommands are
@@ -292,13 +290,7 @@ describe('resolveTerminalAgentMention — terminal @agent registration confirmat
     const result = await resolveTerminalAgentMention(rawUtterance, rawCommand);
 
     expect(mockFocusPaneByTab).toHaveBeenCalledWith('ai');
-    expect(mockSetPendingExternalPrompt).toHaveBeenCalledWith(rawCommand);
-    // Confirmation policy guard: passing 'widget-ask' as the second arg
-    // would let the OFF-by-default widget no-confirm opt-in apply here.
-    // A terminal-typed @agent must always confirm — verify no such tag
-    // is ever passed.
-    const call = mockSetPendingExternalPrompt.mock.calls[0];
-    expect(call).toHaveLength(1);
+    expect(mockSetPendingExternalPrompt).toHaveBeenCalledWith(rawCommand, 'terminal-input');
     expect(result).toMatch(/confirm/i);
     expect(result).not.toMatch(/installed/i);
   });
@@ -323,7 +315,7 @@ describe('resolveTerminalAgentMention — terminal @agent registration confirmat
 
     const result = await resolveTerminalAgentMention('run my-agent', '@agent run my-agent');
 
-    expect(mockRunAgentNow).toHaveBeenCalledWith('agent-abc', expect.any(Function));
+    expect(mockRunAgentNow).toHaveBeenCalledWith('agent-abc', expect.any(Function), { terminalRequest: true });
     expect(mockFocusPaneByTab).not.toHaveBeenCalled();
     expect(mockSetPendingExternalPrompt).not.toHaveBeenCalled();
     expect(result).toBe('Running my-agent...');

@@ -20,6 +20,7 @@ import { useSidebarStore, resolveEffectiveSidebarMode } from '@/store/sidebar-st
 import { useDeviceLayout } from '@/hooks/use-device-layout';
 import { useTerminalStore } from '@/store/terminal-store';
 import { useSettingsStore } from '@/store/settings-store';
+import { execCommand } from '@/hooks/use-native-exec';
 import { normalizePath } from '@/lib/normalize-path';
 import { readDirEntries } from '@/lib/fs-native';
 import { validateRepoPath } from '@/lib/repo-path-validation';
@@ -28,8 +29,9 @@ import { isUnattendedLocalOnlyActionType } from '@/lib/agent-action-types';
 import { nextTriggerMs, isScheduleMissed, MISSED_RUN_GRACE_MS } from '@/lib/agent-scheduler';
 import { useAgentStore } from '@/store/agent-store';
 import type { Agent, ToolChoice } from '@/store/types';
-import { deleteAgent, installAgent, runAgentNow, stopAgent, syncAgentRunLogsFromDisk, setAgentEnabled, haltAllAgents, resumeAllAgents } from '@/lib/agent-manager';
+import { deleteAgent, installAgent, registerLocalPlanAgent, runAgentNow, stopAgent, syncAgentRunLogsFromDisk, setAgentEnabled, haltAllAgents, resumeAllAgents } from '@/lib/agent-manager';
 import { toolChoiceToLabel } from '@/lib/agent-tool-router';
+import { isLocalPlanAgent } from '@/lib/agent-attended-route';
 import { normalizeSteps, planParallelGroups } from '@/lib/agent-orchestration';
 import { readMemoryNotes, type MemoryNote } from '@/lib/agent-memory';
 import { MEMORY_ENABLED } from '@/lib/memory/wiring';
@@ -234,16 +236,19 @@ export interface AgentOverflowMenuActionSpec {
 export function buildAgentOverflowMenuActions(params: {
   hasHistory: boolean;
   autonomous: boolean;
+  allowAutonomous?: boolean;
 }): AgentOverflowMenuActionSpec[] {
   const actions: AgentOverflowMenuActionSpec[] = [];
   if (params.hasHistory) {
     actions.push({ key: 'history', textKey: 'sidebar.agent_view_runs' });
   }
   actions.push({ key: 'memory', textKey: 'sidebar.agent_memory_view' });
-  actions.push({
-    key: 'autonomous',
-    textKey: params.autonomous ? 'sidebar.autonomous_toggle_menu_off' : 'sidebar.autonomous_toggle_menu_on',
-  });
+  if (params.allowAutonomous !== false) {
+    actions.push({
+      key: 'autonomous',
+      textKey: params.autonomous ? 'sidebar.autonomous_toggle_menu_off' : 'sidebar.autonomous_toggle_menu_on',
+    });
+  }
   return actions;
 }
 
@@ -334,6 +339,11 @@ export function Sidebar() {
   // NOTIFY-001 Increment 3: exact-match sender allowlist editor (see
   // store/types.ts's notificationTrigger doc comment).
   const [notifSendersDraft, setNotifSendersDraft] = useState('');
+  const [localPlanOpen, setLocalPlanOpen] = useState(false);
+  const [localPlanName, setLocalPlanName] = useState('');
+  const [localPlanTask, setLocalPlanTask] = useState('');
+  const [localPlanSaving, setLocalPlanSaving] = useState(false);
+  const localPlanSubmitting = React.useRef(false);
   const [agentCapabilitiesVisible, setAgentCapabilitiesVisible] = useState(false);
   // Agent contract view (Fable5 + Codex, 2026-08-29): replaces the old
   // showAgentDetail Alert.alert with a scrollable modal — see
@@ -476,10 +486,33 @@ export function Sidebar() {
   }, []);
 
   const runCommandForAgentSync = React.useCallback(async (cmd: string) => {
-    const result = await TerminalEmulator.execCommand(cmd, 30_000);
+    const result = await execCommand(cmd, 30_000);
     if (result.exitCode !== 0) throw new Error(result.stderr || `exit ${result.exitCode}`);
     return result.stdout;
   }, []);
+
+  const closeLocalPlan = () => {
+    if (localPlanSubmitting.current) return;
+    setLocalPlanOpen(false);
+    setLocalPlanName('');
+    setLocalPlanTask('');
+  };
+  const saveLocalPlan = async () => {
+    if (localPlanSubmitting.current || !localPlanName.trim() || !localPlanTask.trim()) return;
+    localPlanSubmitting.current = true;
+    setLocalPlanSaving(true);
+    try {
+      await registerLocalPlanAgent(localPlanName, localPlanTask, runCommandForAgentSync);
+      setLocalPlanOpen(false);
+      setLocalPlanName('');
+      setLocalPlanTask('');
+    } catch (error) {
+      Alert.alert(t('common.error'), error instanceof Error ? error.message : t('agents.local_plan_create_failed'));
+    } finally {
+      localPlanSubmitting.current = false;
+      setLocalPlanSaving(false);
+    }
+  };
 
   // Phase 2a skill registry: list of saved skills (loaded from disk).
   const [skills, setSkills] = React.useState<SkillRecipe[]>([]);
@@ -1411,6 +1444,7 @@ export function Sidebar() {
     const buttons = buildAgentOverflowMenuActions({
       hasHistory: (agentRunHistory[agent.id]?.length ?? 0) > 0,
       autonomous: !!agent.autonomous,
+      allowAutonomous: !isLocalPlanAgent(agent),
     }).map((spec) => ({ text: t(spec.textKey), onPress: actionHandlers[spec.key] }));
     Alert.alert(
       agent.name,
@@ -1619,6 +1653,15 @@ export function Sidebar() {
             <Text style={styles.tasksSubheader}>{t('sidebar.agents')}</Text>
             <View style={styles.agentsSubheaderActions}>
               <Pressable
+                onPress={() => setLocalPlanOpen(true)}
+                hitSlop={6}
+                style={styles.agentHelpBtn}
+                accessibilityRole="button"
+                accessibilityLabel={t('agents.local_plan_create')}
+              >
+                <MaterialIcons name="add" size={16} color={C.text1} />
+              </Pressable>
+              <Pressable
                 onPress={() => setAgentCapabilitiesVisible(true)}
                 hitSlop={8}
                 style={styles.agentHelpBtn}
@@ -1722,7 +1765,7 @@ export function Sidebar() {
                   <Pressable
                     style={styles.taskInfo}
                     onPress={() => void showAgentDetail(agent)}
-                    onLongPress={() => {
+                    onLongPress={isLocalPlanAgent(agent) ? undefined : () => {
                       setNotifTriggerAgent(agent);
                       setNotifTriggerDraft(agent.notificationTrigger?.packageNames.join('\n') ?? '');
                       setNotifSendersDraft(agent.notificationTrigger?.authorizedSenders?.join('\n') ?? '');
@@ -2217,6 +2260,36 @@ export function Sidebar() {
                 onPress={() => void tryAddRepo(repoInput)}
               >
                 <Text style={styles.modalAddText}>{t('common.add')}</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </ShellyModal>
+
+      <ShellyModal visible={localPlanOpen} transparent animationType="fade" onRequestClose={closeLocalPlan}>
+        <Pressable style={styles.modalBackdrop} onPress={closeLocalPlan}>
+          <Pressable style={styles.modalContent} onPress={(event) => event.stopPropagation()}>
+            <Text style={styles.modalTitle}>{t('agents.local_plan_create')}</Text>
+            <Text style={styles.modalHint}>{t('agents.local_plan_destination')}</Text>
+            <TextInput
+              style={styles.modalInput} value={localPlanName} onChangeText={setLocalPlanName}
+              accessibilityLabel={t('agents.local_plan_name')} placeholder={t('agents.local_plan_name')}
+              placeholderTextColor={C.text2} editable={!localPlanSaving} maxLength={80}
+            />
+            <TextInput
+              style={[styles.modalInput, styles.localPlanTask]} value={localPlanTask} onChangeText={setLocalPlanTask}
+              accessibilityLabel={t('agents.local_plan_task')} placeholder={t('agents.local_plan_task')}
+              placeholderTextColor={C.text2} editable={!localPlanSaving} multiline maxLength={8000}
+            />
+            <View style={styles.modalBtns}>
+              <Pressable style={styles.modalCancelBtn} accessibilityRole="button" onPress={closeLocalPlan} disabled={localPlanSaving}>
+                <Text style={styles.modalCancelText}>{t('common.cancel')}</Text>
+              </Pressable>
+              <Pressable
+                style={styles.modalAddBtn} accessibilityRole="button" onPress={() => void saveLocalPlan()}
+                disabled={localPlanSaving || !localPlanName.trim() || !localPlanTask.trim()}
+              >
+                <Text style={styles.modalAddText}>{t('common.create')}</Text>
               </Pressable>
             </View>
           </Pressable>
@@ -2843,6 +2916,7 @@ const styles = createThemedStyles(() => ({
     color: C.text1,
     marginBottom: 12,
   },
+  localPlanTask: { height: 80, textAlignVertical: 'top' },
   modalHint: {
     color: C.text2,
     fontSize: F.badge.size,

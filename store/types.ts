@@ -806,7 +806,7 @@ export type ToolChoice =
   | { type: 'cerebras'; model?: string }
   | { type: 'groq'; model?: string }
   | { type: 'openrouter'; model?: string }
-  | { type: 'local'; model?: string }
+  | { type: 'local'; model?: string; execution?: 'plan-executor' }
   /** searchMode (executor v50): only an article pipeline's research engine
    *  sets it; the executor sends Perplexity's academic search for it. */
   | { type: 'perplexity'; model?: string; searchMode?: 'academic' }

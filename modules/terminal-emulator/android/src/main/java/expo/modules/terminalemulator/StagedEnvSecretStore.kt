@@ -91,42 +91,63 @@ object StagedEnvSecretStore {
         deadlineMs: Long,
         beforeWrite: () -> McpTypedOpDecision.Refusal? = { null },
     ): ApplyResult {
+        fun refuse(r: McpTypedOpDecision.Refusal): ApplyResult {
+            audit(app, principal, r.code, args.name)
+            return ApplyResult.Refused(r)
+        }
+        gate(app, deadlineMs)?.let { return refuse(it) }
+        val agentsDir = File(HomeInitializer.getHomeDir(app), ".shelly/agents")
+        if (!isRealDir(agentsDir.parentFile!!) || !isRealDir(agentsDir)) {
+            return refuse(StagedEnvSecretCore.ENV_UNREADABLE)
+        }
+        // Both key types rewrite the whole file. Serialize with Settings and
+        // startup migration from the origin snapshot through the final rename.
+        val lock = AgentEnvWriteLock.tryAcquire(agentsDir) ?: return refuse(StagedEnvSecretCore.ENV_CHANGED)
+        return lock.use {
+            applyInDir(app, args, principal, deadlineMs, beforeWrite, agentsDir)
+        }
+    }
+
+    private fun applyInDir(
+        app: Context,
+        args: StagedEnvSecretCore.Args,
+        principal: String?,
+        deadlineMs: Long,
+        beforeWrite: () -> McpTypedOpDecision.Refusal?,
+        agentsDir: File,
+    ): ApplyResult {
         val name = args.name
         fun refuse(r: McpTypedOpDecision.Refusal): ApplyResult {
             audit(app, principal, r.code, name)
             return ApplyResult.Refused(r)
         }
-        gate(app, deadlineMs)?.let { return refuse(it) }
-
         // 1. The staged file: a regular, single-link, non-symlink file of the declared size and digest.
         val stageFile = stageFile(app, name) ?: return refuse(StagedEnvSecretCore.STAGE_MISSING)
         // Staged file gone (ENOENT only): maybe the owner wants just the Codex check re-run.
         if (try { lstatOrNull(stageFile) == null } catch (e: Exception) { false }) {
             return verifyOnly(app, args, principal, deadlineMs, beforeWrite)
         }
-        val stage = readRegularFile(stageFile, StagedEnvSecretCore.MAX_STAGE_BYTES, requireSingleLink = true)
-            ?: return refuse(StagedEnvSecretCore.STAGE_MISSING)
-        val value = when (val checked = StagedEnvSecretCore.checkStage(stage, args)) {
-            is ByteArray -> checked
-            is McpTypedOpDecision.Refusal -> { stage.fill(0); return refuse(checked) }
-            else -> { stage.fill(0); return refuse(StagedEnvSecretCore.INVALID_VALUE) }
+        val envFile = File(agentsDir, ".env")
+        val envStat = lstatOrNull(envFile)
+        val env: ByteArray = when {
+            envStat == null -> ByteArray(0)
+            !OsConstants.S_ISREG(envStat.st_mode) -> return refuse(StagedEnvSecretCore.ENV_UNREADABLE)
+            else -> readRegularFile(envFile, StagedEnvSecretCore.MAX_ENV_BYTES, requireSingleLink = false)
+                ?: return refuse(StagedEnvSecretCore.ENV_UNREADABLE)
         }
-        stage.fill(0)
+        val stage = readRegularFile(stageFile, StagedEnvSecretCore.MAX_STAGE_BYTES, requireSingleLink = true)
+        val checked = if (stage == null) StagedEnvSecretCore.STAGE_MISSING else try {
+            StagedEnvSecretCore.checkStage(stage, args, env)
+        } finally {
+            stage.fill(0)
+        }
+        if (checked !is ByteArray) {
+            env.fill(0)
+            return refuse(checked as? McpTypedOpDecision.Refusal ?: StagedEnvSecretCore.INVALID_VALUE)
+        }
+        val value = checked
         var handedOver = false
         try {
-            // 2. ~/.shelly/agents (real directories) and .env (regular, non-symlink, or absent).
-            val home = HomeInitializer.getHomeDir(app)
-            val shellyDir = File(home, ".shelly")
-            val agentsDir = File(shellyDir, "agents")
-            if (!isRealDir(shellyDir) || !isRealDir(agentsDir)) return refuse(StagedEnvSecretCore.ENV_UNREADABLE)
-            val envFile = File(agentsDir, ".env")
-            val envStat = lstatOrNull(envFile)
-            val env: ByteArray = when {
-                envStat == null -> ByteArray(0)
-                !OsConstants.S_ISREG(envStat.st_mode) -> return refuse(StagedEnvSecretCore.ENV_UNREADABLE)
-                else -> readRegularFile(envFile, StagedEnvSecretCore.MAX_ENV_BYTES, requireSingleLink = false)
-                    ?: return refuse(StagedEnvSecretCore.ENV_UNREADABLE)
-            }
             val before = env.size
             val envStatAtRead = envStat
 
@@ -165,6 +186,7 @@ object StagedEnvSecretStore {
             handedOver = true
             return ApplyResult.Done("applied", before, after, deleted, value)
         } finally {
+            env.fill(0)
             if (!handedOver) value.fill(0)
         }
     }
@@ -203,7 +225,7 @@ object StagedEnvSecretStore {
         var handedOver = false
         try {
             value = StagedEnvSecretCore.presentValue(env, name)
-            if (value == null || !StagedEnvSecretCore.matchesRequest(value, args)) return missing()
+            if (value == null || !StagedEnvSecretCore.matchesRequest(value, args, env)) return missing()
             beforeWrite()?.let { return refuse(it) }
             gate(app, deadlineMs)?.let { return refuse(it) }
             val now = System.currentTimeMillis()

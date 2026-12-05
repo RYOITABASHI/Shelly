@@ -155,6 +155,34 @@ function serverRead(tool: string, args: Record<string, unknown>) {
     expect(res).toEqual(await serverRead('read_agent_audit', { agentId: 'a1', limit: 3 }).run());
   });
 
+  it('reads remote local broker status and numeric cache metrics with direct/fallback parity', async () => {
+    const localCall = {
+      kind: 'http.request',
+      authRef: 'local-llm',
+      status: 200,
+      ok: true,
+      local_llm_cache: { cached_tokens: 0, cache_n: 100, prompt_n: 50, prompt_ms: 12.5 },
+    };
+    fs.writeFileSync(AUDIT, `${line(1)}\n`);
+    fs.writeFileSync(path.join(path.dirname(AUDIT), 'agent-driver-audit.jsonl'), [
+      { ...localCall, authRef: 'other' },
+      { ...localCall, path: 'untrusted', local_llm_cache: { ...localCall.local_llm_cache, secret: 'untrusted' } },
+      { kind: localCall.kind, authRef: localCall.authRef, status: 403, local_llm_cache: { cache_n: 'untrusted' } },
+    ].map((row) => JSON.stringify(row)).join('\n'));
+    const args = { agentId: 'a1', source: 'broker' };
+    const res = await call('read_agent_audit', args);
+    expect(res.ok).toBe(true);
+    expect(res.data.text.split('\n').map((row: string) => JSON.parse(row))).toEqual([
+      localCall,
+      { kind: 'http.request', authRef: 'local-llm', status: 403 },
+    ]);
+    expect(res).toEqual(await serverRead('read_agent_audit', args).run());
+    expect((await call('read_agent_audit', { agentId: 'a1' })).data.text).toBe(line(1));
+    const invalid = { agentId: 'a1', source: '../.env' };
+    expect(await call('read_agent_audit', invalid)).toEqual({ ok: false, error: 'source must be plan or broker' });
+    expect(await serverRead('read_agent_audit', invalid).run()).toEqual({ ok: false, error: 'source must be plan or broker' });
+  });
+
   it('a large file: only the tail window, cut first line dropped, same as the server', async () => {
     const tail = `QQQQ${'\n'.repeat(AUDIT_TAIL_READ_BYTES - 4 - line(1).length - 1)}${line(1)}\n`;
     fs.writeFileSync(AUDIT, `${'P'.repeat(1000)}\nQQ${tail}`);

@@ -1,6 +1,6 @@
 /**
  * lib/mcp-agent-ingress.ts — marks agents created or changed by an
- * MCP-originated request (DEFERRED.md「MCP の入口（ingress）に外部入力の印（taint）を付ける」 Inc 4).
+ * terminal or MCP-originated request (DEFERRED.md「MCP の入口（ingress）に外部入力の印（taint）を付ける」 Inc 4).
  *
  * An MCP `run_command` can only reach agent registration through
  * `shelly agent add` (the shim → lib/agent-add-queue.ts → the normal in-app
@@ -16,7 +16,9 @@
  * Refusals are logged (and shown in the chat line of the draft), never a
  * new prompt or a blocking notification.
  */
-import { markAgentIngress, type AgentIngressWriteResult } from '@/lib/agent-ingress-taint';
+import { newAgentIdFor } from './id';
+export { newAgentIdFor } from './id';
+import { markAgentIngress, type AgentIngressSource, type AgentIngressWriteResult } from '@/lib/agent-ingress-taint';
 import { mcpOriginForRequest } from '@/lib/mcp-ingress-origin';
 import { isAgentAddRequestId } from '@/lib/agent-add-queue';
 
@@ -55,42 +57,35 @@ export function mcpOriginForDraft(
   return null;
 }
 
-/** A fresh id in createAgent's own format, not used by any existing agent. */
-export function newAgentIdFor(existing: Iterable<string>, now: number = Date.now()): string {
-  const taken = new Set(existing);
-  let t = now;
-  let id = `agent-${t.toString(36)}`;
-  while (taken.has(id)) id = `agent-${(++t).toString(36)}`;
-  return id;
-}
-
 export type McpAgentMarkResult =
   | { ok: true; marked: false }
   | { ok: true; marked: true; agentId: string; presetId?: string }
   | { ok: false; agentId: string; reason: string };
 
 /**
- * Called by the confirm path right before the agent is persisted. No MCP
- * origin → nothing to do. Otherwise marks the edit target, or a pre-chosen
+ * Called by the confirm path before registration. App-authored drafts need no
+ * mark. Terminal drafts retain their source even without an MCP principal. Otherwise marks the edit target, or a pre-chosen
  * id for the new agent (returned as presetId; createAgent must use it).
  */
 export async function markMcpAgentBeforePersist(params: {
   origin: McpAgentOrigin | null;
+  terminalDraft?: { terminalOrigin?: boolean; terminalRequestId?: string };
   editingAgentId?: string;
   existingAgentIds: Iterable<string>;
   now?: number;
-  mark?: (agentId: string, source: 'mcp', principal: string) => Promise<AgentIngressWriteResult>;
+  mark?: (agentId: string, source: AgentIngressSource, principal: string) => Promise<AgentIngressWriteResult>;
 }): Promise<McpAgentMarkResult> {
-  if (!params.origin) return { ok: true, marked: false };
+  const terminal = params.terminalDraft?.terminalOrigin === true || isAgentAddRequestId(params.terminalDraft?.terminalRequestId);
+  if (!params.origin && !terminal) return { ok: true, marked: false };
   const mark = params.mark ?? markAgentIngress;
   const presetId = params.editingAgentId ? undefined : newAgentIdFor(params.existingAgentIds, params.now);
   const agentId = params.editingAgentId ?? (presetId as string);
   // The principal is the MCP token hash; 'unknown' when the request did not
   // say (a window-only match always has one).
-  const principal = ORIGIN_VALUE_RE.test(params.origin.principal) ? params.origin.principal : '';
+  const principal = params.origin && ORIGIN_VALUE_RE.test(params.origin.principal) ? params.origin.principal : '';
   let res: AgentIngressWriteResult;
   try {
-    res = await mark(agentId, 'mcp', principal);
+    res = await mark(agentId, params.origin ? 'mcp' : 'terminal', principal);
   } catch (e) {
     return { ok: false, agentId, reason: e instanceof Error ? e.name : 'error' };
   }

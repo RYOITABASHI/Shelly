@@ -44,6 +44,8 @@ export interface ParsedAgentDraft {
    *  The approval binding and the shell-readable summary exist only for a
    *  draft carrying it. Absent = an ordinary user draft. */
   terminalRequestId?: string;
+  /** Includes direct Terminal pane input, which has no file-queue request id. */
+  terminalOrigin?: boolean;
   /** The `shelly agent add` request came in through MCP (marker or MCP
    *  command window, lib/mcp-ingress-origin.ts): the agent is marked on
    *  confirm (lib/mcp-agent-ingress.ts). Set only by the dispatch. */

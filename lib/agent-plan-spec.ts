@@ -99,6 +99,7 @@ export interface AgentPlanSpecV1 {
   tool: {
     type: PlanToolType;
     label: string;
+    execution?: 'plan-executor';
     model?: string;
     authRef?: 'gemini' | 'perplexity' | 'cerebras' | 'groq';
     unsupportedReason?: string;
@@ -173,7 +174,7 @@ export interface AgentPlanSpecV1 {
    *  as a single call. AgentRuntime.kt's shouldRunPlanExecutor() detects this
    *  key's presence on disk to route a scheduled/unattended fire to the plan
    *  executor instead of the legacy single-shot `.sh` script (North Star
-   *  P0(c) fix) — see planSpecHasOrchestrationSteps() there. Additive only:
+   *  P0(c) fix) — see planSpecRequiresExecutor() there. Additive only:
    *  the key's absence still reduces to today's exact single-step behavior,
    *  which is why PLAN_SPEC_SCHEMA_VERSION was never bumped for this field
    *  (see the comment above PLAN_SPEC_SCHEMA_VERSION for why). */
@@ -576,7 +577,10 @@ export function toPlanTool(tool: ToolChoice, unsupportedReason?: string): AgentP
   }
   switch (tool.type) {
     case 'local':
-      return { type: 'local', label: toolChoiceToLabel(tool), model: tool.model || 'Qwen3.5-0.8B-Q4_K_M' };
+      return {
+        type: 'local', label: toolChoiceToLabel(tool), model: tool.model || 'Qwen3.5-0.8B-Q4_K_M',
+        ...(tool.execution === 'plan-executor' ? { execution: tool.execution } : {}),
+      };
     case 'gemini-api':
       return { type: 'gemini-api', label: toolChoiceToLabel(tool), model: tool.model || 'gemini-2.5-flash', authRef: 'gemini' };
     case 'perplexity':

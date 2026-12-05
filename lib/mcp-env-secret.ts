@@ -4,7 +4,8 @@
  * option E). An MCP client asks Shelly to append ONE allow-listed key to
  * ~/.shelly/agents/.env from a staged file the owner put in the app's
  * external files dir; the request carries only the name, the staged file's
- * sha256 and its size. The value never enters JS: native (StagedEnvSecretCore
+ * digest and its size. For LOCAL_LLM_API_KEY the stager hashes the intended
+ * origin with the bytes using scripts/local-llm-stage-proof.py. The value never enters JS: native (StagedEnvSecretCore
  * / StagedEnvSecretStore) reads the staged file, places the line, deletes the
  * staged file and runs the Codex check (StagedEnvSecretVerifier).
  *

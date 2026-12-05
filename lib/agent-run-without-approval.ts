@@ -255,7 +255,7 @@ export function __setIngressTaintCheckForTests(fn: IngressTaintCheck | null | un
 }
 
 /** Why an agent counts as ingress-tainted, for log / audit wording only (never for the decision). */
-export type IngressTaintReason = 'mcp' | 'store-unreadable' | 'store-overflow';
+export type IngressTaintReason = 'mcp' | 'terminal' | 'store-unreadable' | 'store-overflow';
 
 /**
  * 'mcp' = this agent came in through MCP; 'store-unreadable' / 'store-overflow'
@@ -270,7 +270,7 @@ export async function ingressTaintReasonForApproval(agentId: string | null | und
     const s = await mod.agentIngressStatus();
     if (s.status === 'overflow') return 'store-overflow';
     if (s.status === 'unreadable') return 'store-unreadable';
-    if (s.status === 'ok' && !s.entries.some((e) => e.agentId === agentId)) return 'store-unreadable';
+    if (s.status === 'ok') return s.entries.find((e) => e.agentId === agentId)?.source ?? 'store-unreadable';
     return 'mcp';
   } catch {
     return 'store-unreadable';

@@ -6433,20 +6433,12 @@ patchCodex(libDir);
     }
 
     private fun migrateContentAgentEnv(envFile: File) {
-        val lockDir = File(envFile.parentFile, "locks/env.lock")
-        var lockAcquired = false
+        val agentsDir = envFile.parentFile ?: return
+        val lock = AgentEnvWriteLock.tryAcquire(agentsDir) ?: run {
+            android.util.Log.w("HomeInitializer", "agent env busy; migration deferred")
+            return
+        }
         try {
-            lockDir.parentFile?.mkdirs()
-            repeat(20) { attempt ->
-                if (!lockAcquired && lockDir.mkdirs()) {
-                    lockAcquired = true
-                } else if (!lockAcquired && attempt < 19) {
-                    Thread.sleep(50)
-                }
-            }
-            if (!lockAcquired) {
-                android.util.Log.w("HomeInitializer", "agent env lock timed out; migration continuing")
-            }
             val current = if (envFile.exists()) envFile.readText() else ""
             val lines = current.lines().filter { it.isNotEmpty() }.toMutableList()
             var hasUrl = false
@@ -6502,13 +6494,18 @@ patchCodex(libDir);
             if (!hasUrl) migrated.add("LOCAL_LLM_URL=http://127.0.0.1:8080")
             if (!hasModel) migrated.add("LOCAL_LLM_MODEL=Qwen3.5-2B-Q4_K_M")
             if (!hasInstallLlamaServer) migrated.add("LOCAL_LLM_INSTALL_LLAMA_SERVER=1")
-            envFile.writeText(migrated.joinToString("\n") + "\n")
+            val tmp = File.createTempFile(".env.", ".tmp", agentsDir)
+            try {
+                android.system.Os.chmod(tmp.absolutePath, 384) // 0600
+                tmp.writeText(migrated.joinToString("\n") + "\n")
+                android.system.Os.rename(tmp.absolutePath, envFile.absolutePath)
+            } finally {
+                tmp.delete()
+            }
         } catch (e: Exception) {
             android.util.Log.w("HomeInitializer", "agent env migration skipped: ${e.message}")
         } finally {
-            if (lockAcquired && !lockDir.delete()) {
-                android.util.Log.w("HomeInitializer", "agent env lock release failed: ${lockDir.absolutePath}")
-            }
+            try { lock.close() } catch (_: Exception) {}
         }
     }
 
@@ -6516,10 +6513,6 @@ patchCodex(libDir);
         val envFile = File(home, ".shelly/agents/.env")
         if (envFile.exists()) {
             migrateContentAgentEnv(envFile)
-            envFile.setReadable(false, false)
-            envFile.setWritable(false, false)
-            envFile.setReadable(true, true)
-            envFile.setWritable(true, true)
         }
     }
 }

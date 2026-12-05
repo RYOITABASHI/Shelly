@@ -151,6 +151,10 @@ function resolveEscalationLadderBase(
     return { tools: [primary], noEscalation: true, guard: decision.guard, why: decision.why };
   }
 
+  if (decision.guard === 'configured-tool' && primary.type === 'local' && primary.execution === 'plan-executor') {
+    return { tools: [primary], noEscalation: true, guard: decision.guard, why: decision.why };
+  }
+
   // 2026-10-31 on-device bug (agent-mvvx3o28): an attended step pinned to
   // Codex CLI showed "Codex CLI" for ~2 s, then ran as "Local LLM" — the
   // attended ladder below was [codex, local, …], so a failed Codex attempt

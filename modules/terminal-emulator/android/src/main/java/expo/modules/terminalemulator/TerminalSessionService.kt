@@ -89,6 +89,7 @@ class TerminalSessionService : Service() {
         const val EXTRA_NOTIFICATION_TRIGGER = "notification_trigger"
         // POLICY-001: positive "a human pressed Run now in the app" marker, set
         // ONLY by TerminalEmulatorModule.runAgent(). Absent ⇒ never "user".
+        const val EXTRA_LOCAL_PLAN_SHA256 = "local_plan_sha256"
         const val EXTRA_RUN_ORIGIN = "run_origin"
         // MCP typed ops (McpRunTickets.kt): set ONLY by
         // TerminalEmulatorModule.runAgentForMcp(), together with NO
@@ -582,7 +583,8 @@ class TerminalSessionService : Service() {
                 // Every service gate above has passed; the worker thread marks
                 // the occurrence STARTED immediately before AgentRuntime.runAgent.
                 if (!isRefire) {
-                    runAgentInBackground(agentId, tainted, unattended, manual, widgetAgent?.name, notificationText, notificationPackage, intervalMs, cron, origin, mcpRunHandle, mcpPrincipal, occurrenceToStart)
+                    runAgentInBackground(agentId, tainted, unattended, manual, widgetAgent?.name, notificationText, notificationPackage, intervalMs, cron, origin, mcpRunHandle, mcpPrincipal, occurrenceToStart,
+                        localPlanSha256 = intent.getStringExtra(EXTRA_LOCAL_PLAN_SHA256))
                 } else {
                     // S5 recovery re-fire: no occurrence of its own (never claimed / STARTED).
                     runAgentInBackground(
@@ -773,7 +775,8 @@ class TerminalSessionService : Service() {
         /** S5 recovery re-fire: the slot it recovers (RunRecovery). */
         recoveryScheduledAt: Long? = null,
         refireOf: String? = null,
-        recoveryLaunchId: String? = null
+        recoveryLaunchId: String? = null,
+        localPlanSha256: String? = null
     ) {
         activeAgentRuns.incrementAndGet()
         // Fable5 review (2026-08-29): recorded before the run starts so
@@ -823,6 +826,7 @@ class TerminalSessionService : Service() {
                         unattended = unattended || mcpActionsPreapproved,
                         mcpActionsPreapproved = mcpActionsPreapproved,
                         mcpHaltGeneration = mcpHaltGeneration,
+                        localPlanSha256 = localPlanSha256,
                         notificationText = notificationText,
                         notificationPackage = notificationPackage,
                         origin = origin,

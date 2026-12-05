@@ -1,6 +1,10 @@
 package expo.modules.terminalemulator
 
+import java.net.IDN
+import java.net.InetAddress
+import java.net.URI
 import java.security.MessageDigest
+import java.text.Normalizer
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -81,6 +85,9 @@ object StagedEnvSecretCore {
     val STAGE_MISSING = McpTypedOpDecision.Refusal("stage_missing", "the staged file is missing, or is not a regular single-link file")
     val SIZE_MISMATCH = McpTypedOpDecision.Refusal("size_mismatch", "the staged file is not expectedBytes long")
     val DIGEST_MISMATCH = McpTypedOpDecision.Refusal("digest_mismatch", "the sha256 of the staged file is not expectedSha256")
+    val ORIGIN_DIGEST_MISMATCH = McpTypedOpDecision.Refusal(
+        "origin_digest_mismatch", "the staged file and configured LOCAL_LLM_URL origin do not match the staging declaration",
+    )
     val INVALID_VALUE = McpTypedOpDecision.Refusal(
         "invalid_value",
         "the staged file is not one line of [A-Za-z0-9._+/=:@%,-] ($MIN_VALUE_CHARS or more characters, optional final newline)",
@@ -126,10 +133,84 @@ object StagedEnvSecretCore {
      * (one line, the allowed characters, an optional final "\n"). Returns the
      * value bytes or a Refusal.
      */
-    fun checkStage(stage: ByteArray, args: Args): Any {
+    fun checkStage(stage: ByteArray, args: Args, env: ByteArray = byteArrayOf()): Any {
         if (stage.size != args.expectedBytes) return SIZE_MISMATCH
-        if (sha256Hex(stage) != args.expectedSha256) return DIGEST_MISMATCH
+        if (!digestMatches(stage, args, env)) {
+            return if (args.name == "LOCAL_LLM_API_KEY") ORIGIN_DIGEST_MISMATCH else DIGEST_MISMATCH
+        }
         return valueOf(stage) ?: INVALID_VALUE
+    }
+
+    // The external stager hashes this prefix and the exact bytes before the drop.
+    // The phone derives it independently from the .env snapshot it commits.
+    private fun digestMatches(stage: ByteArray, args: Args, env: ByteArray): Boolean {
+        if (args.name != "LOCAL_LLM_API_KEY") return sha256Hex(stage) == args.expectedSha256
+        val origin = configuredOrigin(env) ?: return false
+        val hash = MessageDigest.getInstance("SHA-256")
+        hash.update("shelly-local-llm-stage-v1\u0000$origin\u0000".toByteArray(Charsets.US_ASCII))
+        return hash.digest(stage).joinToString("") { "%02x".format(it) } == args.expectedSha256
+    }
+
+    private fun configuredOrigin(env: ByteArray): String? {
+        // Match the broker's exact KEY= grammar. Refuse ambiguous duplicate
+        // canonical lines, which Settings also treats as a changed endpoint.
+        val line = String(env, Charsets.UTF_8).split('\n').singleOrNull { it.startsWith("LOCAL_LLM_URL=") }
+            ?: return null
+        val raw = line.substringAfter('=').trim()
+        val url = when {
+            raw.startsWith("'") -> raw.removeSurrounding("'").replace("'\\''", "'")
+            raw.startsWith("\"") -> raw.removeSurrounding("\"").replace(Regex("""\\(["\\])"""), "$1")
+            else -> raw
+        }
+        return try {
+            val endpoint = URI(url)
+            val authority = endpoint.rawAuthority ?: return null
+            if ('@' in authority || '%' in authority) return null
+            // URI.host only accepts ASCII. To avoid a transitional IDNA
+            // mapping silently selecting another server, accept Unicode
+            // labels only when their A-label decodes to the same label.
+            val uri = if (authority.any { it.code > 127 }) {
+                val rawHost = authority.substringBefore(':')
+                val asciiHost = rawHost.split('.').joinToString(".") { label ->
+                    val normalized = Normalizer.normalize(label.lowercase(), Normalizer.Form.NFC)
+                    val ascii = IDN.toASCII(normalized, IDN.USE_STD3_ASCII_RULES)
+                    require(normalized.all { it.code < 128 } || IDN.toUnicode(ascii) == normalized)
+                    ascii
+                }
+                URI("${endpoint.scheme}://$asciiHost${authority.removePrefix(rawHost)}")
+            } else endpoint
+            val scheme = uri.scheme?.lowercase() ?: return null
+            val host = uri.host?.lowercase() ?: return null
+            if (scheme !in setOf("http", "https") || uri.rawUserInfo != null || uri.port > 65535) return null
+            val normalizedHost = if (host.startsWith("[")) {
+                val literal = host.removeSurrounding("[", "]")
+                if ('%' in literal || ':' !in literal) return null
+                // IPv6 literals only; no DNS. Java returns IPv4 bytes for a
+                // mapped literal. Keep its origin distinct from native IPv4.
+                val bytes = InetAddress.getByName(literal).address
+                val v6 = if (bytes.size == 4) ByteArray(10) + byteArrayOf(-1, -1) + bytes else bytes
+                "[" + v6.joinToString("") { "%02x".format(it) }.chunked(4).joinToString(":") + "]"
+            } else {
+                // WHATWG interprets an ending number as IPv4 (including
+                // shortened, octal and hexadecimal forms). Accept only the
+                // four decimal octets the broker would put in its origin.
+                val last = host.removeSuffix(".").substringAfterLast('.')
+                if (Regex("[0-9]+|0x[0-9a-f]*").matches(last)) {
+                    val octets = host.split('.')
+                    if (octets.size != 4) return null
+                    for (octet in octets) {
+                        val number = octet.toIntOrNull() ?: return null
+                        if (number !in 0..255 || number.toString() != octet) return null
+                    }
+                }
+                host
+            }
+            val defaultPort = if (scheme == "https") 443 else 80
+            val port = if (uri.port == -1 || uri.port == defaultPort) "" else ":${uri.port}"
+            "$scheme://$normalizedHost$port"
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** The value inside a staged file, or null when it is not exactly one allowed line. */
@@ -172,10 +253,11 @@ object StagedEnvSecretCore {
     }
 
     /** True when [value] is what the request declared (size and sha256, with or without the final newline). */
-    fun matchesRequest(value: ByteArray, args: Args): Boolean {
-        if (value.size == args.expectedBytes && sha256Hex(value) == args.expectedSha256) return true
+    fun matchesRequest(value: ByteArray, args: Args, env: ByteArray = byteArrayOf()): Boolean {
+        if (value.size == args.expectedBytes) return digestMatches(value, args, env)
+        if (value.size + 1 != args.expectedBytes) return false
         val nl = value + byteArrayOf('\n'.code.toByte())
-        return nl.size == args.expectedBytes && sha256Hex(nl).also { nl.fill(0) } == args.expectedSha256
+        return try { digestMatches(nl, args, env) } finally { nl.fill(0) }
     }
 
     /** What .env already says about [name]. */

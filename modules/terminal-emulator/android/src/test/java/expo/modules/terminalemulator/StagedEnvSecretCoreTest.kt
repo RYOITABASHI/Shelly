@@ -71,6 +71,76 @@ class StagedEnvSecretCoreTest {
 
     // ── checkStage / valueOf ──────────────────────────────────────────────
 
+    // Cross-language vectors from scripts/local-llm-stage-proof.py at drop time.
+    @Test
+    fun localStageChecksTheIntendedOriginAndExactRawFile() {
+        val st = bytes("$value\n")
+        val a = StagedEnvSecretCore.Args("LOCAL_LLM_API_KEY", "c40eda7438b35965e6d174ac9900e02ac0e5ca86928e6c3995be52f355b85e80", st.size)
+        val correct = bytes("LOCAL_LLM_URL='http://192.168.1.10:8080/v1'\n")
+        assertArrayEquals(bytes(value), StagedEnvSecretCore.checkStage(st, a, correct) as ByteArray)
+        assertTrue(StagedEnvSecretCore.matchesRequest(bytes(value), a, correct))
+        for (url in listOf("http://192.168.1.11:8080", "https://192.168.1.10:8080", "http://192.168.1.10:8081")) {
+            val env = bytes("LOCAL_LLM_URL=$url\n")
+            assertEquals("origin_digest_mismatch", code(StagedEnvSecretCore.checkStage(st, a, env)))
+            assertFalse(StagedEnvSecretCore.matchesRequest(bytes(value), a, env))
+        }
+        val unbound = StagedEnvSecretCore.Args(a.name, StagedEnvSecretCore.sha256Hex(st), st.size)
+        assertEquals("origin_digest_mismatch", code(StagedEnvSecretCore.checkStage(st, unbound, correct)))
+        assertFalse(StagedEnvSecretCore.matchesRequest(bytes(value), unbound, correct))
+        assertEquals("origin_digest_mismatch", code(StagedEnvSecretCore.checkStage(bytes("other-value-012345678\n"), a, correct)))
+    }
+
+    @Test
+    fun localStageNormalizesDnsDefaultPortsPathsAndIpv6Literals() {
+        val plain = bytes(value)
+        val a = StagedEnvSecretCore.Args("LOCAL_LLM_API_KEY", "827f26f41c52fb42feedd154f96ec99e9911f085f38b3fb3d2f04dee8079db00", plain.size)
+        val dns = bytes("LOCAL_LLM_URL=\"HTTPS://Inference.Example.Test:443/another/path?q=1\"\r\n")
+        assertArrayEquals(plain, StagedEnvSecretCore.checkStage(plain, a, dns) as ByteArray)
+        assertTrue(StagedEnvSecretCore.matchesRequest(plain, a, dns))
+        val nl = bytes("$value\n")
+        val v6 = StagedEnvSecretCore.Args(a.name, "50f29fd8fc688cc519efa5cb05f5a8ef4be82360445f4662476a5b5719643990", nl.size)
+        for (host in listOf("[fd00::a]", "[fd00:0000:0:0:0:0:0:000A]")) {
+            assertArrayEquals(plain, StagedEnvSecretCore.checkStage(nl, v6, bytes("LOCAL_LLM_URL=https://$host\n")) as ByteArray)
+        }
+    }
+
+    @Test
+    fun localStageRefusesNoncanonicalNumericIpv4Declarations() {
+        val plain = bytes(value)
+        for (host in listOf("0300.0250.01.012", "192.168.266", "0xc0a8010a", "3232235786", "192.168.1.10.")) {
+            val origin = "http://$host:8080"
+            val digest = StagedEnvSecretCore.sha256Hex(bytes("shelly-local-llm-stage-v1\u0000$origin\u0000$value"))
+            val args = StagedEnvSecretCore.Args("LOCAL_LLM_API_KEY", digest, plain.size)
+            assertEquals("origin_digest_mismatch", code(StagedEnvSecretCore.checkStage(plain, args, bytes("LOCAL_LLM_URL=$origin"))))
+        }
+    }
+
+    @Test
+    fun localStageBindsUnicodeDnsAndItsAsciiFormToTheSameOrigin() {
+        val plain = bytes(value)
+        val a = StagedEnvSecretCore.Args("LOCAL_LLM_API_KEY", "ede9a719530e6036a0fd6ed350044de3c0d91f6feb662109add730a7088f334e", plain.size)
+        for (host in listOf("bücher.example.test", "BU\u0308CHER.example.test", "xn--bcher-kva.example.test")) {
+            assertArrayEquals(plain, StagedEnvSecretCore.checkStage(plain, a, bytes("LOCAL_LLM_URL=https://$host/v1")) as ByteArray)
+        }
+        // Transitional IDNA maps ß to ss. They are distinct origins to the
+        // broker's WHATWG parser; require the ASCII spelling for this label.
+        val ss = StagedEnvSecretCore.sha256Hex(bytes("shelly-local-llm-stage-v1\u0000https://fass.example.test\u0000$value"))
+        val wrong = StagedEnvSecretCore.Args(a.name, ss, plain.size)
+        assertEquals("origin_digest_mismatch", code(StagedEnvSecretCore.checkStage(plain, wrong, bytes("LOCAL_LLM_URL=https://faß.example.test"))))
+    }
+
+    @Test
+    fun localStageFailsClosedOnMissingMalformedOrAmbiguousConfiguration() {
+        val plain = bytes(value)
+        val a = StagedEnvSecretCore.Args("LOCAL_LLM_API_KEY", "827f26f41c52fb42feedd154f96ec99e9911f085f38b3fb3d2f04dee8079db00", plain.size)
+        val url = "https://inference.example.test"
+        for (config in listOf("", " export LOCAL_LLM_URL=$url", "OTHER=x\rLOCAL_LLM_URL=$url",
+            "LOCAL_LLM_URL=$url\nLOCAL_LLM_URL=$url", "LOCAL_LLM_URL=https://operator@inference.example.test",
+            "LOCAL_LLM_URL=https://", "LOCAL_LLM_URL=ftp://inference.example.test")) {
+            assertEquals("origin_digest_mismatch", code(StagedEnvSecretCore.checkStage(plain, a, bytes(config))))
+        }
+    }
+
     @Test
     fun checkStageSizeThenDigest() {
         val st = bytes(value)

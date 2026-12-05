@@ -58,7 +58,7 @@ describe('AgentRuntime.kt::runPlanAgent — chain-lock check', () => {
     const haltIdx = agentRuntime.indexOf('.shelly/agents/.halted');
     const trustedLaunchIdx = agentRuntime.indexOf('val trustedLaunch = trustedPlanLaunch(homeDir, agentId)');
     const chainLockIdx = agentRuntime.indexOf('val chainLockDir = File(homeDir,');
-    const localLlmPreflightIdx = agentRuntime.indexOf('readPlanSpecToolType(plan) == "local"');
+    const localLlmPreflightIdx = agentRuntime.indexOf('if (planTool?.optString("type") == "local")');
     expect(haltIdx).toBeGreaterThan(-1);
     expect(trustedLaunchIdx).toBeGreaterThan(-1);
     expect(chainLockIdx).toBeGreaterThan(-1);

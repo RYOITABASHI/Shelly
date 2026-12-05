@@ -474,6 +474,30 @@ export function projectAuditLine(line: string): Record<string, unknown> {
   return out;
 }
 
+// The broker view only exposes the fixed local LLM ref and numeric observations.
+function projectLocalLlmAuditLine(line: string): Record<string, unknown> | null {
+  let row: unknown;
+  try {
+    row = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!isPlainJsonObject(row) || row.kind !== 'http.request' || row.authRef !== 'local-llm') return null;
+  const out: Record<string, unknown> = { kind: row.kind, authRef: row.authRef };
+  if (typeof row.ts === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(row.ts)) out.ts = row.ts;
+  if (typeof row.status === 'number' && Number.isInteger(row.status) && row.status >= 100 && row.status <= 599) out.status = row.status;
+  if (typeof row.ok === 'boolean') out.ok = row.ok;
+  const cache: Record<string, number> = {};
+  if (isPlainJsonObject(row.local_llm_cache)) {
+    for (const key of ['cached_tokens', 'cache_n', 'prompt_n', 'prompt_ms']) {
+      const value = row.local_llm_cache[key];
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0) cache[key] = value;
+    }
+  }
+  if (Object.keys(cache).length) out.local_llm_cache = cache;
+  return out;
+}
+
 /**
  * scheme://host[:port]/path of an http(s) URL — no userinfo (everything up to
  * the last `@` of the authority is dropped), query or fragment — redacted, or
@@ -569,10 +593,15 @@ async function readAgentAuditTool(args: Record<string, unknown>): Promise<ToolRe
   const agentId = typeof args.agentId === 'string' ? args.agentId : '';
   if (!AUDIT_AGENT_ID_RE.test(agentId)) return { ok: false, error: 'agentId must be an agent id from list_agents' };
   if (!agentSummaries().some((a) => a.id === agentId)) return { ok: false, error: 'agentId is not a registered agent (see list_agents)' };
+  if (args.source !== undefined && args.source !== 'plan' && args.source !== 'broker') {
+    return { ok: false, error: 'source must be plan or broker' };
+  }
+  const broker = args.source === 'broker';
+  const project = broker ? projectLocalLlmAuditLine : projectAuditLine;
   const limit = clampInt(args.limit, AUDIT_DEFAULT_LIMIT, 1, AUDIT_MAX_LIMIT);
   const maxBytes = clampInt(args.maxBytes, AUDIT_DEFAULT_BYTES, AUDIT_MIN_BYTES, AUDIT_MAX_BYTES);
-  const read = await readAgentLogFile([...AGENT_LOGS_PARTS, agentId], 'plan-executor-audit.jsonl', AUDIT_TAIL_READ_BYTES);
-  if ('missing' in read) return { ok: false, error: `no audit log for agent ${agentId} yet (it has not run through the plan executor)` };
+  const read = await readAgentLogFile([...AGENT_LOGS_PARTS, agentId], broker ? 'agent-driver-audit.jsonl' : 'plan-executor-audit.jsonl', AUDIT_TAIL_READ_BYTES);
+  if ('missing' in read) return { ok: false, error: broker ? `no broker audit log for agent ${agentId} yet` : `no audit log for agent ${agentId} yet (it has not run through the plan executor)` };
   if ('error' in read) return { ok: false, error: read.error };
   const partial = read.size > AUDIT_TAIL_READ_BYTES;
   let text = read.body;
@@ -580,7 +609,7 @@ async function readAgentAuditTool(args: Record<string, unknown>): Promise<ToolRe
     const nl = text.indexOf('\n');
     text = nl < 0 ? '' : text.slice(nl + 1);
   }
-  const lines = text.split('\n').filter((l) => l.trim() !== '').map((l) => JSON.stringify(projectAuditLine(l)));
+  const lines = text.split('\n').filter((l) => l.trim() !== '').map(project).filter((row) => row !== null).map((row) => JSON.stringify(row));
   const capped = capLogLines(lines, limit, maxBytes);
   return { ok: true, data: { agentId, lines: capped.returned, truncated: capped.truncated || partial, text: capped.text, untrusted: true } };
 }
@@ -718,8 +747,6 @@ async function requestApprovalDetailed(
   if (callId && !lease) return { decision: 'deny', timedOut: false };
   return new Promise((resolve) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const approvalWaitMs = Math.max(0, Math.min(capMs, timeoutMs));
-    const expiresAt = Date.now() + approvalWaitMs;
     let settled = false;
     const settle = (decision: McpApprovalDecision, timedOut = false) => {
       if (settled) return;
@@ -735,12 +762,11 @@ async function requestApprovalDetailed(
     const timer = setTimeout(() => {
       settle('deny', true);
       useMcpApprovalStore.getState().respond(id, 'deny');
-    }, approvalWaitMs);
+    }, Math.max(0, Math.min(capMs, timeoutMs)));
     useMcpApprovalStore.getState().enqueue({
       ...request,
       origin: { principal: request.origin.principal, clientNameSelfReported: request.origin.clientNameSelfReported },
       id,
-      expiresAt,
       ingressOwner: lease ?? undefined,
       onDismiss: () => {
         clearTimeout(timer);
@@ -2025,7 +2051,8 @@ async function envSecretTool(
     const { decision } = await requestApprovalDetailed({
       kind: 'apply_staged_env_secret',
       summary: t('mcp.approval_env_secret', { name }),
-      detail: t('mcp.approval_env_secret_detail', { name, bytes: String(expectedBytes), sha: expectedSha256.slice(0, 12) }),
+      detail: t(name === 'LOCAL_LLM_API_KEY' ? 'mcp.approval_local_env_secret_detail' : 'mcp.approval_env_secret_detail',
+        { name, bytes: String(expectedBytes), sha: expectedSha256.slice(0, 12) }),
       origin: ingress,
       alwaysAllowable: { op, targetLabel: label },
     }, dialogBudgetMs, approvalTimeoutMs, callId);

@@ -6,6 +6,8 @@ import { useAgentStore } from '@/store/agent-store';
 import { Agent, AgentRunLog, ToolChoice } from '@/store/types';
 import { pickFinalStepOutput, type AgentRunOutputFields } from '@/lib/agent-run-output';
 import { suggestTool, toolChoiceToLabel } from './agent-tool-router';
+import { newAgentIdFor } from './id';
+import { scanForSecrets } from './secret-guard';
 import { sanitizeAgentName } from './sanitize-agent-name';
 import { toolForRouteDecision } from './agent-cli-workers';
 import { validateWorkspaceRoot } from './agent-boundary-policy';
@@ -29,7 +31,7 @@ import { INJECTED_CONTEXT_SEPARATOR } from './agent-output-language';
 import { markUserRunFinished, markUserRunStarted } from './agent-run-origin-registry';
 import { ensureAgentKeepAlive, keepAliveDelay } from './agent-keepalive';
 import { generateRunScript, generateStopCommand, generateInstallCommands, getScriptPath, getChainLockDir } from './agent-executor';
-import { isIngressTaintedForApproval } from './agent-run-without-approval';
+import { isIngressTaintedForApproval, ingressTaintReasonForApproval } from './agent-run-without-approval';
 import { buildAgentPlanSpec, getPlanSpecPath } from './agent-plan-spec';
 import { installSchedule, uninstallSchedule, nextTriggerMs, isScheduleMissed, MISSED_RUN_GRACE_MS, lastTriggerMs, cronToIntervalMs } from './agent-scheduler';
 import { CHAIN_LOCK_STALE_MS, decideReconcile, isChainLockLive, parseChainLockAcquiredAt } from './agent-schedule-reconcile';
@@ -79,7 +81,7 @@ import {
   postAgentHandoffDigest,
   postAgentHandoffLine,
 } from './agent-companion-notice';
-import { decideAttendedRoute, decideExecutorOnlyRoute, effectiveGroupCount, isExecutorOnlyChain } from './agent-attended-route';
+import { decideAttendedRoute, decideExecutorOnlyRoute, effectiveGroupCount, isExecutorOnlyChain, isLocalPlanAgent } from './agent-attended-route';
 import { AttendedProgressWriter } from './agent-progress-writer';
 import { cliBranchOverlap, parseProgressLine, parseProgressRuns } from './agent-progress';
 import { HandoffNarrator } from './agent-handoff';
@@ -499,7 +501,7 @@ async function judgeCandidateFilesFor(
 /**
  * Create a new agent from parsed creation data.
  */
-export function createAgent(params: {
+type CreateAgentParams = {
   name: string;
   description: string;
   prompt: string;
@@ -539,7 +541,15 @@ export function createAgent(params: {
    *  under it before the agent exists). Must be createAgent's own format and
    *  unused; otherwise this throws rather than create an unmarked agent. */
   id?: string;
-}): Agent {
+};
+
+export function createAgent(params: CreateAgentParams): Agent {
+  const agent = buildAgent(params);
+  useAgentStore.getState().addAgent(agent);
+  return agent;
+}
+
+function buildAgent(params: CreateAgentParams): Agent {
   if (params.id !== undefined) {
     if (!/^agent-[0-9a-z]{1,20}$/.test(params.id) || useAgentStore.getState().agents.some((a) => a.id === params.id)) {
       throw new Error('createAgent: the pre-chosen agent id is invalid or already used');
@@ -586,8 +596,54 @@ export function createAgent(params: {
     version: 1,
   };
 
-  useAgentStore.getState().addAgent(agent);
   return agent;
+}
+
+// A roster refresh can replace the in-memory list and sweep files without
+// metadata. Serialize those operations with first publication of a local plan.
+let agentRosterQueue = Promise.resolve();
+function withAgentRoster<T>(operation: () => Promise<T>): Promise<T> {
+  const next = agentRosterQueue.then(operation);
+  agentRosterQueue = next.then(() => undefined, () => undefined);
+  return next;
+}
+
+// Called only by the blank in-app form. Ingress registrations keep their own
+// mark-before-persist path and cannot supply an existing agent or request here.
+export async function registerLocalPlanAgent(
+  name: string,
+  prompt: string,
+  runCommand: (cmd: string) => Promise<string>,
+): Promise<Agent> {
+  name = name.trim();
+  prompt = prompt.trim();
+  if (!name || !prompt) throw new Error(t('agents.local_plan_fields_required'));
+  if (scanForSecrets(`${name}\n${prompt}`).hasSecret) throw new Error(t('agents.local_plan_sensitive'));
+  return withAgentRoster(async () => {
+    const id = newAgentIdFor(useAgentStore.getState().agents.map((agent) => agent.id), Date.now(), 'agent-lp');
+    const agent = buildAgent({
+      id, name, description: '', prompt,
+      tool: { type: 'local', execution: 'plan-executor' },
+      action: { type: 'draft' }, runOn: 'auto', schedule: null,
+      outputPath: `$HOME/.shelly/agents/${id}`,
+    });
+    try {
+      await installAgent(agent, runCommand);
+    } catch {
+      // A failed metadata rename can leave earlier files and the atomic
+      // writer's temporary file behind. This id belongs to this install.
+      const files = [getScriptPath(id), getPlanSpecPath(id), `${agentsDir()}/${id}.json`];
+      const artifacts = files.flatMap((file) => [shellQuote(file), `${shellQuote(file)}.SHELLY_AGENT_*.tmp`]);
+      try {
+        await runCommand(`rm -f ${artifacts.join(' ')}`);
+      } catch {
+        throw new Error(t('agents.local_plan_cleanup_failed'));
+      }
+      throw new Error(t('agents.local_plan_create_failed'));
+    }
+    useAgentStore.getState().addAgent(agent);
+    return agent;
+  });
 }
 
 /**
@@ -1064,7 +1120,7 @@ async function materializeAgentBody(
   // Phase 1 memory: persist the "remember that …" fact (idempotent) BEFORE recall
   // so it is immediately recallable, then bake recalled notes + a reused skill
   // recipe (Phase 2a) into the run prompt.
-  if (persistFacts) {
+  if (persistFacts && !isLocalPlanAgent(agent)) {
     await persistRememberFact(agent, runCommand);
   }
   const agentForRun = await applyMemoryAndSkills(agent, {
@@ -1101,7 +1157,8 @@ async function materializeAgentBody(
   // tainted). Clearing a mark takes effect in the script at the next
   // materialize (attended run or startup repair); native stops exporting at once.
   const ingressTainted = await isIngressTaintedForApproval(agent.id);
-  if (ingressTainted) logInfo('AgentManager', `materializeAgentBody: ${agent.id} carries the MCP ingress mark; its runs refuse writes and external sends`);
+  const terminalIngress = ingressTainted && (await ingressTaintReasonForApproval(agent.id)) === 'terminal';
+  if (ingressTainted) logInfo('AgentManager', `materializeAgentBody: ${agent.id} carries an external ingress mark; its runs refuse writes and external sends`);
   const metadataPath = `${agentsDir()}/${agent.id}.json`;
   const planSpec = buildAgentPlanSpec(agentForRun, effectiveRunOpts);
   // P0-1 reliability: only touch nextExpectedAt when we are ACTUALLY (re-)arming
@@ -1114,6 +1171,10 @@ async function materializeAgentBody(
     installAlarm && agent.schedule
       ? { ...agent, nextExpectedAt: nextTriggerMs(agent.schedule, agent.startNotBefore) }
       : agent;
+  // The metadata file is the registration record loaded on startup.
+  // Publish it only after all executable files and permissions are ready.
+  const metadataWrite = effectiveRunOpts.skipMetadataWrite ? [] : [writeFileCommand(metadataPath, JSON.stringify(metadataAgent, null, 2))];
+  const publishMetadataLast = isLocalPlanAgent(agent);
   const commands = [
     // Deletion markers are authoritative. A run can retain an Agent snapshot
     // after deleteAgent, then reach a completion/ladder restore materialize.
@@ -1135,15 +1196,14 @@ async function materializeAgentBody(
     // skipMetadataWrite (see MaterializeRunOpts's doc comment): a per-attempt
     // ladder materialize omits this write entirely rather than overwrite the
     // persistent `<id>.json` with a transient, single-attempt-shaped `agent`.
-    ...(effectiveRunOpts.skipMetadataWrite
-      ? []
-      : [writeFileCommand(metadataPath, JSON.stringify(metadataAgent, null, 2))]),
+    ...(!publishMetadataLast ? metadataWrite : []),
     // effectiveRunOpts carries optimisticWorkspaceWrites straight through to
     // generateRunScript's own re-check; the metadata write above deliberately
     // does NOT, so the persisted agent record is never mutated by it.
-    writeFileCommand(scriptPath, generateRunScript(agentForRun, { ...effectiveRunOpts, ingressTainted })),
+    writeFileCommand(scriptPath, generateRunScript(agentForRun, { ...effectiveRunOpts, ingressTainted, terminalIngress })),
     writeFileCommand(planSpecPath, JSON.stringify(planSpec, null, 2)),
     ...generateInstallCommands(agent),
+    ...(publishMetadataLast ? metadataWrite : []),
     // DEFERRED.md エージェント二重実行レース (chain-lock follow-up): "arm" the
     // chain lock's live token in the SAME batch that bakes it into the
     // script above, so the two writes can never observably land out of
@@ -1273,6 +1333,9 @@ async function applyMemoryAndSkills(
   agent: Agent,
   opts: { rehydrateSkillPlan?: boolean } = {}
 ): Promise<Agent> {
+  // This form sends the task the user entered to the configured Local LLM,
+  // which can be remote. Keep prior skills and memory out of the request.
+  if (isLocalPlanAgent(agent)) return agent;
   let prompt = agent.prompt;
   // Phase 2a skill reuse: a skill was attached at creation via the gated
   // "use skill X?" confirm. Prepend its recipe.
@@ -1564,6 +1627,7 @@ export async function runAgentNow(
     waitTimeoutMs?: number;
     pollMs?: number;
     runStartedAtMs?: number;
+    terminalRequest?: boolean;
     /** Exit-code-returning command runner (hooks/use-native-exec's execCommand).
      *  REQUIRED to unlock optimistic (rollback-type) execution: without it there
      *  is no way to drive git, so no savepoint, so no undo, so the normal
@@ -1625,6 +1689,7 @@ async function runAgentNowInner(
     waitTimeoutMs?: number;
     pollMs?: number;
     runStartedAtMs?: number;
+    terminalRequest?: boolean;
     savepointRunner?: RollbackRunCommand;
   } = {}
 ): Promise<void> {
@@ -1695,8 +1760,11 @@ async function runAgentNowInner(
     // runOrchestrationChain is the only runner. Run now launches that SAME
     // executor on the SAME on-disk plan a schedule fire uses (native
     // runPlanAgent, origin "user", unattended=false) — never the serial chain.
-    if (isExecutorOnlyChain(orchestrationAgent)) {
-      await runExecutorOnlyChainNow(orchestrationAgent, runCommand, options);
+    if (options.terminalRequest && isLocalPlanAgent(orchestrationAgent)) {
+      throw new Error(t('agents.local_plan_attended'));
+    }
+    if (isExecutorOnlyChain(orchestrationAgent) || isLocalPlanAgent(orchestrationAgent)) {
+      await runExecutorOnlyPlanNow(orchestrationAgent, runCommand, options);
       return;
     }
   }
@@ -2763,7 +2831,7 @@ async function waitForAttendedExecutorRun(
  * to be this chain (decideExecutorOnlyRoute); a missing or foreign plan is
  * refused before launch.
  */
-async function runExecutorOnlyChainNow(
+async function runExecutorOnlyPlanNow(
   agent: Agent,
   runCommand: (cmd: string) => Promise<string>,
   options: { waitTimeoutMs?: number; pollMs?: number } = {},
@@ -2778,16 +2846,18 @@ async function runExecutorOnlyChainNow(
   const route = decideExecutorOnlyRoute({ agent, planText });
   if (route.ok === false) {
     logInfo('AgentManager', `agent ${agentId}: attended route=refused (executor-only chain) — ${route.reason}`);
-    throw new Error(t('agents.longform_plan_not_ready'));
+    throw new Error(t(isLocalPlanAgent(agent) ? 'agents.local_plan_not_ready' : 'agents.longform_plan_not_ready'));
   }
   logInfo('AgentManager', `agent ${agentId}: attended route=plan-executor (executor-only chain) cli=${route.cliSteps}`);
-  await runAgentViaPlanExecutor(agent, runCommand, { ...options, cliSteps: route.cliSteps });
+  await runAgentViaPlanExecutor(agent, runCommand, {
+    ...options, cliSteps: route.cliSteps, localPlanText: isLocalPlanAgent(agent) ? planText : undefined,
+  });
 }
 
 async function runAgentViaPlanExecutor(
   agent: Agent,
   runCommand: (cmd: string) => Promise<string>,
-  options: { waitTimeoutMs?: number; pollMs?: number; cliSteps?: number } = {},
+  options: { waitTimeoutMs?: number; pollMs?: number; cliSteps?: number; localPlanText?: string } = {},
 ): Promise<void> {
   const agentId = agent.id;
   await assertNoLiveChainLock(agentId, runCommand);
@@ -2810,7 +2880,8 @@ async function runAgentViaPlanExecutor(
   markUserRunStarted(agentId);
   ensureAgentKeepAlive();
   try {
-    await TerminalEmulator.runAgent(agentId);
+    if (options.localPlanText !== undefined) await TerminalEmulator.runLocalPlanAgent(agentId, options.localPlanText);
+    else await TerminalEmulator.runAgent(agentId);
     const waited = await waitForAttendedExecutorRun(runCommand, agentId, {
       priorRunId,
       beforeIdentities,
@@ -4058,11 +4129,15 @@ export async function cleanupOrphanAgentFiles(
   const dir = agentsDir();
   const cmd =
     `cd ${shellQuote(dir)} 2>/dev/null || exit 0\n` +
+    // Interrupted first publication can strand a partial atomic write.
+    `for tmp in agent-lp*.json.SHELLY_AGENT_*.tmp run-agent-lp*.sh.SHELLY_AGENT_*.tmp plans/plan-agent-lp*.json.SHELLY_AGENT_*.tmp; do\n` +
+    `  [ -f "$tmp" ] || continue; base="\${tmp##*/}"; base="\${base#run-}"; base="\${base#plan-agent-}"; id="\${base%%.*}"; [ -f "$id.json" ] || rm -f "$tmp";\n` +
+    `done\n` +
     `for s in run-agent-*.sh; do [ -e "\$s" ] || continue; id="\${s#run-agent-}"; id="\${id%.sh}"; [ -f "\$id.json" ] || rm -f "\$s"; done\n` +
     `for p in plans/plan-agent-*.json; do [ -e "\$p" ] || continue; id="\${p#plans/plan-agent-}"; id="\${id%.json}"; [ -f "\$id.json" ] || rm -f "\$p"; done\n` +
     `for d in logs/*/; do [ -e "\$d" ] || continue; id="\$(basename "\$d")"; [ -f "\$id.json" ] || rm -rf "\$d"; done`;
   try {
-    await runCommand(cmd);
+    await withAgentRoster(() => runCommand(cmd));
   } catch {
     // best-effort cleanup; never block startup
   }
@@ -4299,14 +4374,23 @@ async function notifyMissedSchedule(agent: Agent, expectedAtMs: number, repaired
  * Load agents from filesystem on app startup.
  * Called from app initialization.
  */
+type AgentRosterLoadOptions = {
+  syncLogs?: boolean;
+  repairSchedules?: boolean;
+  repairDelayMs?: number;
+  shouldRepair?: () => boolean;
+};
+
 export async function loadAgentsFromDisk(
   runCommand: (cmd: string) => Promise<string>,
-  options: {
-    syncLogs?: boolean;
-    repairSchedules?: boolean;
-    repairDelayMs?: number;
-    shouldRepair?: () => boolean;
-  } = {}
+  options: AgentRosterLoadOptions = {},
+): Promise<void> {
+  return withAgentRoster(() => loadAgentRoster(runCommand, options));
+}
+
+async function loadAgentRoster(
+  runCommand: (cmd: string) => Promise<string>,
+  options: AgentRosterLoadOptions,
 ): Promise<void> {
   const {
     syncLogs = true,
@@ -4959,7 +5043,7 @@ function writeFileCommand(path: string, content: string): string {
   const marker = `SHELLY_AGENT_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
   const target = shellQuote(path);
   const tmp = shellQuote(`${path}.${marker}.tmp`);
-  return `mkdir -p "$(dirname ${target})" && cat > ${tmp} <<'${marker}' && { [ ! -x ${target} ] || chmod +x ${tmp}; } && mv -f ${tmp} ${target}
+  return `mkdir -p "$(dirname ${target})" && cat > ${tmp} <<'${marker}' && { [ ! -x ${target} ] || chmod +x ${tmp}; } && mv -f ${tmp} ${target} || exit $?
 ${content}
 ${marker}`;
 }

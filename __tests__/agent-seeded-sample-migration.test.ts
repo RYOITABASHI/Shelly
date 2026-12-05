@@ -97,7 +97,7 @@ class Disk {
     }
     const cat = command.match(/^cat '([^']+)' 2>\/dev\/null \|\| true$/);
     if (cat) return this.files.get(cat[1]) ?? '';
-    const write = command.match(/^set -e\n[\s\S]*?<<'(\w+)'[\s\S]*?mv -f '[^']+' '([^']+)'\n([\s\S]*)\n\1$/);
+    const write = command.match(/^set -e\n[\s\S]*?<<'(\w+)'[\s\S]*?mv -f '[^']+' '([^']+)' \|\| exit \$\?\n([\s\S]*)\n\1$/);
     if (write) {
       if (write[2] === this.failWritesTo) throw new Error('disk full');
       this.files.set(write[2], write[3]);

@@ -225,6 +225,18 @@ describe('shelly-plan-executor.js MCP ingress taint (v59)', () => {
     expect(readAudit(home).find((e) => e.kind === 'ingress_tainted_refused')).toMatchObject({ reason: 'store-unreadable' });
   }, 30000);
 
+  it('a terminal mark retains its origin in the run and action audit', async () => {
+    const home = makeHome();
+    const { driver, recordDir } = makeDriver();
+    await runExecutor(writePlan(home, port, null), home, driver, recordDir, {
+      SHELLY_INGRESS_TAINTED: '1', SHELLY_INGRESS_TAINTED_REASON: 'terminal',
+    });
+    const log = readRunLog(home);
+    expect(log.status).toBe('skipped');
+    expect(String(log.preview || log.errorMessage || '')).toContain('terminal request');
+    expect(readAudit(home).find((e) => e.kind === 'ingress_tainted_refused')).toMatchObject({ reason: 'terminal' });
+  }, 30000);
+
   it('an intermediate (__suppressed__) step of an MCP-marked agent writes no draft output, only its private run files', async () => {
     const home = makeHome();
     const { driver, recordDir } = makeDriver();
@@ -290,7 +302,7 @@ describe('native + .sh wiring (source pins)', () => {
     expect(kt).not.toContain('callerTainted || ');
     expect(kt.match(/append\(ingressTaintExports\(ingressReason\)\)/g)).toHaveLength(2);
     expect(kt).toContain('" && readonly SHELLY_INGRESS_TAINTED SHELLY_INGRESS_TAINTED_REASON"');
-    expect(kt).toContain('runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration)');
+    expect(kt).toContain('runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration, localPlanSha256)');
   });
 
   it('runTaintReason fails closed, never throws, and reads the native mcp-ever marker seal() writes', () => {

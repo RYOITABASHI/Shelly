@@ -132,7 +132,7 @@ describe('AgentRuntime.runAgent enabled re-check (TOCTOU Finding 6)', () => {
 
   it('covers both the legacy .sh runner and the PlanSpec executor from the single runAgent() entry point', () => {
     const enabledCheckIdx = agentRuntime.indexOf('if (unattended && !isAgentEnabled(homeDir, agentId))');
-    const shouldRunPlanExecutorCall = agentRuntime.indexOf('if (shouldRunPlanExecutor(homeDir, agentId))');
+    const shouldRunPlanExecutorCall = agentRuntime.indexOf('if (localPlanSha256 != null || shouldRunPlanExecutor(homeDir, agentId))');
     const legacyMissingScriptCheck = agentRuntime.indexOf('val message = "missing script: $scriptPath"');
 
     expect(enabledCheckIdx).toBeGreaterThan(-1);
