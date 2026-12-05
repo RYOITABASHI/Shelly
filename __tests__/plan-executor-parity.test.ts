@@ -3,9 +3,11 @@ jest.mock('@/lib/home-path', () => ({
 }));
 
 import * as fs from 'fs';
+import { tmpdir } from 'os';
+import { createHash } from 'crypto';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { buildAgentPlanSpec, PLAN_SPEC_SCHEMA_VERSION } from '@/lib/agent-plan-spec';
+import { buildAgentPlanSpec, PLAN_SPEC_KIND, PLAN_SPEC_SCHEMA_VERSION } from '@/lib/agent-plan-spec';
 import {
   DEFAULT_MAX_STEPS as TS_DEFAULT_MAX_STEPS,
   HARD_MAX_STEPS as TS_HARD_MAX_STEPS,
@@ -50,7 +52,7 @@ describe('shelly-plan-executor.js parity', () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const executor = require(scriptCopy);
     const version = executor.EXECUTOR_SCRIPT_VERSION;
-    expect(version).toBe(77);
+    expect(version).toBe(78);
     expect(fs.readFileSync(scriptCopy, 'utf8')).toContain(`SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=${version}`);
     expect(agentRuntime).toContain(`private const val CURRENT_EXECUTOR_VERSION = ${version}`);
     expect(agentRuntime).toContain('executorVersion != CURRENT_EXECUTOR_VERSION');
@@ -103,11 +105,15 @@ describe('shelly-plan-executor.js parity', () => {
     expect(agentRuntime).toContain('flags["SHELLY_PLAN_EXECUTOR_AGENT_ID"] == agentId');
     // 2026-07-16: the canary flag pair is still an OR-branch shortcut, but a
     // scheduled agent with real orchestration.steps configured no longer
-    // needs it — planSpecHasOrchestrationSteps() reads the on-disk PlanSpec's
+    // needs it — planSpecRequiresExecutor() reads the on-disk PlanSpec's
     // `steps.list` directly, which is additive-only (absent for every
     // non-orchestrated agent, so their gate behavior is unchanged).
-    expect(agentRuntime).toContain('planSpecHasOrchestrationSteps(homeDir, agentId)');
+    expect(agentRuntime).toContain('planSpecRequiresExecutor(homeDir, agentId)');
+    const missingHash = agentRuntime.indexOf('if (localPlanSha256 == null && hasLocalPlanRegistration(homeDir, agentId))');
+    expect(missingHash).toBeGreaterThan(-1);
+    expect(missingHash).toBeLessThan(agentRuntime.indexOf('if (localPlanSha256 != null || shouldRunPlanExecutor(homeDir, agentId))'));
     expect(agentRuntime).toContain('optJSONObject("steps")?.optJSONArray("list")');
+    expect(agentRuntime).toContain('tool?.optString("type") == "local" && tool.optString("execution") == "plan-executor"');
     // Adversarial review finding (2026-07-16, Codex): an orchestrated agent
     // whose resolved tool the PlanSpec executor can't run (e.g. autonomous
     // "auto" resolving to Codex CLI — buildAgentPlanSpec marks tool.type
@@ -116,12 +122,56 @@ describe('shelly-plan-executor.js parity', () => {
     // unsupported tools before running any step, which would make such an
     // agent unrunnable instead of falling back to the legacy .sh script
     // (which supports every tool type). Assert the tool-type guard exists.
-    expect(agentRuntime).toContain('optJSONObject("tool")?.optString("type") != "unsupported"');
+    expect(agentRuntime).toContain('tool?.optString("type") != "unsupported"');
+  });
+
+  it('checks the validated Local LLM snapshot before parsing a replacement or calling a broker', () => {
+    const dir = fs.mkdtempSync(path.join(tmpdir(), 'local-plan-identity-'));
+    try {
+      const file = path.join(dir, 'plan.json');
+      const checked = JSON.stringify({
+        kind: PLAN_SPEC_KIND, schemaVersion: PLAN_SPEC_SCHEMA_VERSION,
+        agent: { id: 'local-fixture', autonomous: false }, routeDecision: { guard: 'configured-tool' }, toolLadder: [], tool: { type: 'local', execution: 'plan-executor' }, prompt: '点検\uFFFD', action: { type: 'draft' },
+      }) + '\n';
+      const digest = createHash('sha256').update(checked).digest('hex');
+      fs.writeFileSync(file, 'unparseable replacement');
+      const args = [scriptCopy, '--plan-file', file, '--local-plan-sha256', digest, '--home', dir, '--agent-id', 'wrong-id'];
+      const execOptions = { env: { ...process.env, SHELLY_RUN_ORIGIN: 'user' }, encoding: 'utf8' as const };
+      const changed = spawnSync(process.execPath, args, execOptions);
+      expect(changed.status).toBe(47);
+      expect(changed.stderr).toContain('the checked Local LLM plan changed');
+      // Invalid UTF-8 and a literal replacement character decode to the
+      // same string on the bridge. Only the validated UTF-8 bytes may run.
+      const [prefix, suffix] = checked.split('\uFFFD');
+      fs.writeFileSync(file, Buffer.concat([Buffer.from(prefix), Buffer.from([0xff]), Buffer.from(suffix)]));
+      expect(spawnSync(process.execPath, args, execOptions).stderr).toContain('the checked Local LLM plan changed');
+      fs.writeFileSync(file, checked);
+      const original = spawnSync(process.execPath, args, execOptions);
+      expect(original.stderr).toContain('plan agent id mismatch');
+      const generic = [scriptCopy, '--plan-file', file, '--home', dir, '--agent-id', 'local-fixture'];
+      for (const invocation of [generic, [...generic, '--local-plan-sha256', digest, '--unattended', '1']]) {
+        const refused = spawnSync(process.execPath, invocation, execOptions);
+        expect(refused.status).toBe(47);
+        expect(refused.stderr).toContain('requires its checked attended launch');
+      }
+      for (const patch of [{ steps: {} }, { actions: [] }, { agent: { id: 'local-fixture', autonomous: true } },
+        { action: { type: 'notify' } }, { routeDecision: { guard: 'secret' } }, { toolLadder: [{ type: 'groq' }] }]) {
+        const outside = JSON.stringify({ ...JSON.parse(checked), ...patch });
+        fs.writeFileSync(file, outside);
+        const hash = createHash('sha256').update(outside).digest('hex');
+        const refused = spawnSync(process.execPath, [...generic, '--local-plan-sha256', hash], execOptions);
+        expect(refused.status).toBe(47);
+        expect(refused.stderr).toContain('expected a configured single-step');
+      }
+      expect(fs.existsSync(path.join(dir, '.shelly'))).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('passes native trust state separately from the untrusted plan file', () => {
     const executorSrc = fs.readFileSync(scriptCopy, 'utf8');
-    expect(agentRuntime).toContain('readPlanSpecAgentId(plan)');
+    expect(agentRuntime).toContain('definition?.optJSONObject("agent")?.optString("id")');
     expect(agentRuntime).toContain('PlanSpec agent id mismatch');
     expect(agentRuntime).toContain('--agent-id');
     expect(agentRuntime).toContain('--unattended 1');
@@ -149,7 +199,7 @@ describe('shelly-plan-executor.js parity', () => {
     // params (null for widget/alarm runs) — extended in lockstep. MCP typed
     // ops added the run ticket handle/principal (null unless runAgentForMcp).
     expect(terminalSessionService).toContain(
-      'runAgentInBackground(agentId, tainted, unattended, manual, widgetAgent?.name, notificationText, notificationPackage, intervalMs, cron, origin, mcpRunHandle, mcpPrincipal, occurrenceToStart)',
+      'runAgentInBackground(agentId, tainted, unattended, manual, widgetAgent?.name, notificationText, notificationPackage, intervalMs, cron, origin, mcpRunHandle, mcpPrincipal, occurrenceToStart,',
     );
     expect(terminalSessionService).toContain('tainted = tainted');
     expect(terminalSessionService).toContain('unattended = unattended');
@@ -208,7 +258,7 @@ describe('shelly-plan-executor.js parity', () => {
     const executorSrc = fs.readFileSync(scriptCopy, 'utf8');
     // NOTIFY-001 Increment 3 extended the call with notificationText/Package
     // (still tainted-first) — extended in lockstep.
-    expect(agentRuntime).toContain('return runPlanAgent(appContext, homeDir, libDir, bashPath, agentId, tainted, unattended, notificationText, notificationPackage, runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration)');
+    expect(agentRuntime).toContain('return runPlanAgent(appContext, homeDir, libDir, bashPath, agentId, tainted, unattended, notificationText, notificationPackage, runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration, localPlanSha256)');
     expect(agentRuntime).toMatch(/private fun runPlanAgent\(\s*context: Context,\s*homeDir: File,\s*libDir: File,\s*bashPath: String,\s*agentId: String,\s*tainted: Boolean,\s*unattended: Boolean/);
     // The env-var builder exports SHELLY_CAP_TAINTED=1 right after the other
     // CAP-001 flags (SHELLY_CAP_BROKER/FS/EXEC), guarded by the same `tainted`

@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=77
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=78
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -327,7 +327,8 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // v76: parse AIDB SSE and text payloads, and search with a short topic query.
 // v77: a remote LOCAL_LLM_URL (owner's llama.cpp server) is reached through the
 // broker's `local-llm` auth ref with LOCAL_LLM_API_KEY; loopback is unchanged.
-const EXECUTOR_SCRIPT_VERSION = 77;
+// v78: stable remote local-LLM slots, queued dispatch and cache observations.
+const EXECUTOR_SCRIPT_VERSION = 78;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -499,7 +500,7 @@ class IngressTaintRefused extends ActionSkipped {
 }
 
 // Native exports SHELLY_INGRESS_TAINTED=1 (readonly) and, with it,
-// SHELLY_INGRESS_TAINTED_REASON: 'mcp' (this agent came in through MCP) or
+// SHELLY_INGRESS_TAINTED_REASON: 'mcp', 'terminal' (a file-queue agent) or
 // 'store-unreadable' / 'store-overflow' (the taint store cannot be trusted, so
 // every agent is treated as external). Anything else reads as 'mcp'.
 function ingressTainted() {
@@ -508,10 +509,13 @@ function ingressTainted() {
 
 function ingressTaintReason() {
   const r = String(process.env.SHELLY_INGRESS_TAINTED_REASON || '');
-  return r === 'store-unreadable' || r === 'store-overflow' ? r : 'mcp';
+  return r === 'store-unreadable' || r === 'store-overflow' || r === 'terminal' ? r : 'mcp';
 }
 
 function ingressTaintMessage(reason) {
+  if (reason === 'terminal') {
+    return 'Not dispatched: this agent came from a terminal request, so its writes and external sends are refused. The result stays in the run log.';
+  }
   if (reason === 'store-unreadable' || reason === 'store-overflow') {
     return `Not dispatched: the MCP taint record cannot be verified (${reason === 'store-overflow' ? 'too many marks' : 'unreadable'}), so every agent is treated as external input and its writes and external sends are refused. The result stays in the run log.`;
   }
@@ -906,16 +910,21 @@ function loadPlan(planFile) {
 // hash (planDefinitionSha256 of the file as parsed, before validatePlan can
 // touch the object, with the plan's article-pipelines.json entry when `home`
 // is given), plus the web-search fingerprint.
-function loadPlanWithIdentity(planFile, home) {
+function loadPlanWithIdentity(planFile, home, localPlanSha256) {
   if (!planFile) throw new PlanFailure('--plan-file is required');
   let text;
   let parsed;
   let raw;
   try {
-    text = fs.readFileSync(planFile, 'utf8');
+    const bytes = fs.readFileSync(planFile);
+    if (localPlanSha256 !== undefined && crypto.createHash('sha256').update(bytes).digest('hex') !== localPlanSha256) {
+      throw new PlanFailure('the checked Local LLM plan changed before launch', { exitCode: EXIT.PLAN_DENY });
+    }
+    text = bytes.toString('utf8');
     parsed = JSON.parse(text);
     raw = JSON.parse(text);
   } catch (e) {
+    if (e instanceof PlanFailure) throw e;
     throw new PlanFailure(`cannot read plan: ${e && e.message ? e.message : e}`);
   }
   const plan = validatePlan(parsed);
@@ -10141,7 +10150,11 @@ function baseModelRequest(plan, config, opts) {
         // falls back to another backend in its place.
         const problem = remoteLocalLlmProblem(url);
         if (problem) throw new PlanFailure(`local PlanSpec endpoint refused: ${problem}`, { exitCode: EXIT.TOOL_DENY });
-        if (opts && opts.tainted) {
+        const route = plan.routeDecision;
+        if (route && (route.guard === 'secret' || (route.guard === 'manual-pin' && route.route === 'on-device'))) {
+          throw new PlanFailure('local PlanSpec endpoint refused: this run requires on-device execution', { exitCode: EXIT.TOOL_DENY });
+        }
+        if ((opts && opts.tainted) || ingressTainted()) {
           throw new PlanFailure(
             'local PlanSpec endpoint refused: a remote LOCAL_LLM_URL is not used on a tainted (untrusted-input) run; only the on-device loopback server is',
             { exitCode: EXIT.TOOL_DENY },
@@ -10418,7 +10431,37 @@ function brokerStepSuffix(opts) {
   return stepIndex === 0 ? '' : `-${stepIndex}`;
 }
 
+// The two llama.cpp slots have independent FIFO queues in this executor. A
+// branch keeps its agent's slot across retries and provider overrides.
+const remoteLocalSlotQueues = [[], []];
+
 async function brokerHttp(paths, opts, plan, request) {
+  if (request.authRef !== LOCAL_LLM_AUTH_REF) return sendModelRequest(paths, opts, plan, request);
+  const slot = crypto.createHash('sha256').update(plan.agent.id).digest()[0] % remoteLocalSlotQueues.length;
+  const queue = remoteLocalSlotQueues[slot];
+  const ticket = Symbol();
+  queue.push(ticket);
+  const deadline = Math.min(opts.brokerKillAtMs ?? Infinity, opts.longformDeadlineMs ?? Infinity);
+  try {
+    for (;;) {
+      if (isHalted(paths)) throw new RunHalted(haltMessage(paths));
+      if (opts.branchCtl && opts.branchCtl.restartTool) throw new BranchRestart(opts.branchCtl.restartTool);
+      const left = deadline - Date.now();
+      if (left <= 0) throw new PlanFailure(LONGFORM_OUT_OF_TIME_MESSAGE, { handled: true });
+      if (queue[0] === ticket) break;
+      await new Promise(resolve => setTimeout(resolve, Math.min(100, left)));
+    }
+    const body = { ...request.body, id_slot: slot, cache_prompt: true };
+    // A different executor may still hold the broker's kernel permit.
+    // Count that wait against the same wall-clock deadline as this queue.
+    const sendOpts = Number.isFinite(deadline) ? { ...opts, brokerKillAtMs: deadline } : opts;
+    return await sendModelRequest(paths, sendOpts, plan, { ...request, body });
+  } finally {
+    queue.splice(queue.indexOf(ticket), 1);
+  }
+}
+
+async function sendModelRequest(paths, opts, plan, request) {
   const stepSuffix = brokerStepSuffix(opts);
   const bodyFile = path.join(paths.tmpDir, `plan-request-${plan.agent.id}-${process.pid}${stepSuffix}.json`);
   writeJsonRequest(bodyFile, request.body);
@@ -10822,6 +10865,10 @@ async function brokerHttpBodyFile(paths, opts, plan, request) {
   // resolution — see the broker's --header-file handling for the guarantees.
   if (request.headerFile) args.push('--header-file', request.headerFile);
   if (request.authRef) args.push('--auth-ref', request.authRef);
+  if (request.authRef === LOCAL_LLM_AUTH_REF) {
+    args.push('--executor-pid', String(process.pid));
+    if (Number.isFinite(opts.brokerKillAtMs)) args.push('--dispatch-deadline-ms', String(opts.brokerKillAtMs));
+  }
   if (request.approved) args.push('--approved', '1');
   if (opts.tainted) args.push('--tainted', '1');
   const rc = await runBroker(paths, opts, args);
@@ -10837,7 +10884,10 @@ async function brokerHttpBodyFile(paths, opts, plan, request) {
       });
     }
     const status = rc === 23 ? 'unavailable' : 'error';
-    throw new PlanFailure(`HTTP broker failed rc=${rc}: ${redact(errorText || response).slice(0, 300)}`, {
+    // A model server can echo request data (including its Authorization
+    // header) in an HTTP error body. Keep only the broker's own diagnostic.
+    const detail = errorText || (request.authRef === LOCAL_LLM_AUTH_REF ? 'remote local-LLM request failed' : response);
+    throw new PlanFailure(`HTTP broker failed rc=${rc}: ${redact(detail).slice(0, 300)}`, {
       status,
       exitCode: EXIT.OK,
       handled: true,
@@ -17551,8 +17601,18 @@ async function run(args) {
   // v68: the definition hash binds the plan with its article-pipelines.json
   // entry, read from the run's own home (a relative one reads none here and is
   // refused just below).
-  const loaded = loadPlanWithIdentity(args['plan-file'], argHome && path.isAbsolute(argHome) ? argHome : '');
+  const loaded = loadPlanWithIdentity(args['plan-file'], argHome && path.isAbsolute(argHome) ? argHome : '', args['local-plan-sha256']);
   let plan = loaded.plan;
+  if (plan.tool.type === 'local' && plan.tool.execution === 'plan-executor') {
+    if (!args['local-plan-sha256'] || argTruthy(args.unattended) || process.env.SHELLY_RUN_ORIGIN !== 'user') {
+      throw new PlanFailure('a Local LLM agent requires its checked attended launch', { exitCode: EXIT.PLAN_DENY });
+    }
+    if (plan.agent.autonomous !== false || plan.routeDecision?.guard !== 'configured-tool' ||
+        plan.action.type !== 'draft' || plan.actions !== undefined || plan.steps !== undefined ||
+        !Array.isArray(plan.toolLadder) || plan.toolLadder.length !== 0) {
+      throw new PlanFailure('expected a configured single-step Local LLM draft', { exitCode: EXIT.PLAN_DENY });
+    }
+  }
   activePlanIdentity = loaded.identity;
   const expectedAgentId = String(args['agent-id'] || '').trim();
   if (expectedAgentId && expectedAgentId !== plan.agent.id) {

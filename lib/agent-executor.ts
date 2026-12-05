@@ -1193,13 +1193,17 @@ function bashArrayLiteral(values: string[]): string {
  * rewrite this file; the agent script must be re-materialized (any attended
  * run or the startup repair does it) before the bake goes away.
  */
-const INGRESS_TAINT_SCRIPT_HEADER = [
-  '# MCP ingress taint: this agent came in through MCP; writes and external sends are refused.',
-  '[ "${SHELLY_INGRESS_TAINTED:-}" = 1 ] || export SHELLY_INGRESS_TAINTED=1',
-  '[ -n "${SHELLY_INGRESS_TAINTED_REASON:-}" ] || export SHELLY_INGRESS_TAINTED_REASON=mcp',
-  'readonly SHELLY_INGRESS_TAINTED SHELLY_INGRESS_TAINTED_REASON',
-  '',
-].join('\n');
+function ingressTaintScriptHeader(terminal = false): string {
+  const source = terminal ? 'terminal' : 'mcp';
+  const origin = terminal ? 'a terminal request' : 'MCP';
+  return [
+    `# MCP ingress taint: this agent came in through ${origin}; writes and external sends are refused.`,
+    '[ "${SHELLY_INGRESS_TAINTED:-}" = 1 ] || export SHELLY_INGRESS_TAINTED=1',
+    '[ -n "${SHELLY_INGRESS_TAINTED_REASON:-}" ] || export SHELLY_INGRESS_TAINTED_REASON=' + source,
+    'readonly SHELLY_INGRESS_TAINTED SHELLY_INGRESS_TAINTED_REASON',
+    '',
+  ].join('\n');
+}
 
 export function generateRunScript(agent: Agent, opts: { suppressAction?: boolean; suppressErrorNotification?: boolean; autonomousCloudConsent?: boolean; autonomousCloudStop?: boolean; suppressWebCodexBake?: boolean; attended?: boolean; chainLockNonce?: string;
   /** MCP ingress taint Inc 5: the agent carries the MCP ingress mark
@@ -1210,6 +1214,8 @@ export function generateRunScript(agent: Agent, opts: { suppressAction?: boolean
    *  it from the same store at run start; either alone is enough. Absent ⇒ the
    *  script is unchanged. */
   ingressTainted?: boolean;
+  /** A terminal-originated definition has the same restrictions and a distinct audit reason. */
+  terminalIngress?: boolean;
   /** Rollback-type execution: bake ACTION_APPROVAL_MODE_OVERRIDE='auto' for a
    *  run whose every action is a reversible workspace file write AND whose
    *  workspace was just snapshotted. Only lib/agent-manager.ts's attended-run
@@ -1866,7 +1872,7 @@ fi`;
 # Do not edit manually.
 SHELLY_AGENT_SCRIPT_VERSION=${AGENT_SCRIPT_VERSION}
 set -euo pipefail
-${opts.ingressTainted ? INGRESS_TAINT_SCRIPT_HEADER : ''}
+${opts.ingressTainted ? ingressTaintScriptHeader(opts.terminalIngress) : ''}
 AGENT_ID=${shellQuote(agentId)}
 AGENT_NAME=${shellQuote(agent.name)}
 # DEFERRED.md #2 残り (workspaceRoot → driver --cwd): empty when unset, so the
@@ -3976,7 +3982,7 @@ dispatch_agent_action() {
       store-unreadable|store-overflow)
         ACTION_DISPATCH_MESSAGE="Not dispatched: the MCP taint record cannot be verified (\${SHELLY_INGRESS_TAINTED_REASON}), so every agent is treated as external input and its writes and external sends are refused. The result stays in the run log." ;;
       *)
-        ACTION_DISPATCH_MESSAGE="Not dispatched: this agent was created or changed through MCP, so its writes and external sends are refused. The result stays in the run log." ;;
+        ACTION_DISPATCH_MESSAGE="Not dispatched: this agent was created or changed ${opts.terminalIngress ? 'through a terminal request' : 'through MCP'}, so its writes and external sends are refused. The result stays in the run log." ;;
     esac
     return 1
   fi

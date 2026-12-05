@@ -88,7 +88,7 @@ object AgentIngressTaint {
 
     const val MAX_ENTRIES = 500
     private const val MAX_STATE_CHARS = 200_000
-    val SOURCES: Set<String> = setOf("mcp")
+    val SOURCES: Set<String> = setOf("mcp", "terminal")
     private val AGENT_ID_RE = Regex("^[A-Za-z0-9_-]{1,128}$")
     /** The MCP principal is a truncated token hash; nothing else (no names, no tokens) fits. */
     private val PRINCIPAL_RE = Regex("^[A-Za-z0-9_.:-]{0,64}$")
@@ -178,7 +178,11 @@ object AgentIngressTaint {
         val list = ArrayList(current.entries)
         val i = list.indexOfFirst { it.agentId == entry.agentId }
         if (i >= 0) {
-            list[i] = list[i].copy(principal = entry.principal, source = entry.source)
+            // Preserve authenticated attribution when a subsequent terminal request
+            // touches an agent that already carries an MCP principal.
+            if (list[i].source != "mcp" || entry.source != "terminal") {
+                list[i] = list[i].copy(principal = entry.principal, source = entry.source)
+            }
             return Pair(list, current.overflow)
         }
         if (list.size >= MAX_ENTRIES) return Pair(list, true)
@@ -225,7 +229,7 @@ object AgentIngressTaint {
         val hasAlias = ks.containsAlias(KEY_ALIAS)
         val key = if (hasAlias) ks.getKey(KEY_ALIAS, null) as? SecretKey else null
         val expected = if (key != null && state != null) mac(key, state) else null
-        classify(hasAlias, state, stored, expected, mcpEverEnabled).also {
+        classify(hasAlias, state, stored, expected, mcpEverEnabled || mcpEverEnabledNative(context)).also {
             if (it.status == Status.UNREADABLE) Log.w(TAG, "ingress taint state unreadable - every agent is treated as tainted")
         }
     } catch (e: Exception) {
@@ -260,6 +264,8 @@ object AgentIngressTaint {
         require(isValidAgentId(agentId)) { "invalid agent id" }
         require(isValidSource(source)) { "invalid source" }
         require(isValidPrincipal(principal)) { "invalid principal" }
+        // Terminal registration can precede the first MCP server start.
+        if (source == "terminal" && snapshot(context).status == Status.EMPTY) seal(context)
         val current = snapshot(context, mcpEverEnabled = true)
         val next = afterMark(current, Entry(agentId, source, principal, now))
         if (next != null) {
@@ -294,6 +300,7 @@ object AgentIngressTaint {
 
     /** Why a run is tainted, or null. Wire values match SHELLY_INGRESS_TAINTED_REASON. */
     const val RUN_REASON_MCP = "mcp"
+    const val RUN_REASON_TERMINAL = "terminal"
     const val RUN_REASON_UNREADABLE = "store-unreadable"
     const val RUN_REASON_OVERFLOW = "store-overflow"
 
@@ -316,7 +323,7 @@ object AgentIngressTaint {
             val snap = snapshot(context, mcpEverEnabledNative(context))
             when (snap.status) {
                 Status.EMPTY -> null
-                Status.OK -> if (snap.entries.any { it.agentId == agentId }) RUN_REASON_MCP else null
+                Status.OK -> snap.entries.firstOrNull { it.agentId == agentId }?.source
                 Status.UNREADABLE -> RUN_REASON_UNREADABLE
                 Status.OVERFLOW -> RUN_REASON_OVERFLOW
             }
@@ -387,13 +394,14 @@ object AgentIngressTaint {
      */
     @Synchronized
     fun seal(context: Context): Status {
-        // Inc 5: plain marker the native run-start check reads (runTaintReason).
+        val fresh = snapshot(context).status == Status.EMPTY
+        // The store was initialized, either by MCP or a terminal registration.
         try {
             context.getSharedPreferences(EVER_PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_EVER, true).commit()
         } catch (e: Exception) {
             Log.w(TAG, "mcp-ever marker not stored type=${e.javaClass.simpleName}")
         }
-        if (snapshot(context, mcpEverEnabled = false).status == Status.EMPTY) {
+        if (fresh) {
             try {
                 write(context, emptyList(), false)
                 audit(context, "seal", null, "", "")

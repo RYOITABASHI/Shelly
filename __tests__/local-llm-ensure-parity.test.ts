@@ -97,7 +97,7 @@ describe('shelly-local-llm-ensure.sh parity', () => {
   });
 
   it('AgentRuntime.kt sources it before the PlanSpec executor launch for tool.type=="local", falling through unconditionally to the unchanged node launch', () => {
-    expect(agentRuntime).toContain('readPlanSpecToolType(plan) == "local"');
+    expect(agentRuntime).toContain('planTool?.optString("type") == "local"');
     expect(agentRuntime).toContain('ensureLocalLlmServerBeforePlanExecutor(');
     expect(agentRuntime).toContain('.shelly-local-llm-ensure.sh');
     expect(agentRuntime).toContain('ensure_local_llm_server \\"\\$LOCAL_URL\\"');

@@ -215,12 +215,8 @@ export function resolveNativeBlockExitCode(
  * confirm-card/chat-confirm → confirmAgentDraft → installAgent chain —
  * identical to typing the same text directly into the AI pane.
  *
- * `source` is deliberately left undefined (never 'widget-ask') when queuing
- * the prompt: passing 'widget-ask' would let the OFF-by-default
- * AppSettings.widgetAgentRegistrationNoConfirm opt-in skip the confirm step
- * for this surface (see lib/widget-agent-registration.ts) — terminal-typed
- * `@agent` must always confirm, with no opt-out, exactly like AI-Pane-typed
- * input.
+ * The terminal-request source follows this draft through confirmation so
+ * its native ingress mark remains on later attended and scheduled runs.
  *
  * `run` and `stop` are unaffected by this fix and keep executing inline —
  * they act on an ALREADY-registered agent and require no confirmation in
@@ -240,7 +236,7 @@ export async function resolveTerminalAgentMention(prompt: string, rawCommand: st
     const agentResult = parseAgentCommand(prompt);
     if (agentResult.type === 'create') {
       const opened = focusPaneByTab('ai');
-      useAIPaneStore.getState().setPendingExternalPrompt(rawCommand);
+      useAIPaneStore.getState().setPendingExternalPrompt(rawCommand, 'terminal-input');
       return opened
         ? '➜ Agent registration needs your confirmation — handed off to the AI pane. Review the draft there and tap Confirm to install it.'
         : '[@agent] Could not open the AI pane to confirm registration (layout full). Open an AI pane manually, then re-run this @agent command there.';
@@ -249,7 +245,7 @@ export async function resolveTerminalAgentMention(prompt: string, rawCommand: st
         const result = await execCommand(cmd, 120_000);
         if (result.exitCode !== 0) throw new Error(result.stderr || `exit ${result.exitCode}`);
         return result.stdout;
-      });
+      }, { terminalRequest: true });
       return agentResult.message;
     } else if (agentResult.type === 'stop') {
       await stopAgent(agentResult.data.agentId, async (cmd) => {

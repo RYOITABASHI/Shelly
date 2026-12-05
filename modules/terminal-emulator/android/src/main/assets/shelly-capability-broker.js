@@ -1286,6 +1286,7 @@ function buildAudit(nowIso, method, url, authRef, tainted, verdict, extra) {
     if (typeof extra.status === 'number') entry.status = extra.status;
     if (typeof extra.ok === 'boolean') entry.ok = extra.ok;
     if (extra.reason) entry.reason = redact(extra.reason);
+    if (authRef === LOCAL_LLM_AUTH_REF.ref && extra.localLlmCache) entry.local_llm_cache = extra.localLlmCache;
   }
   return entry;
 }
@@ -1348,14 +1349,76 @@ function buildExecAudit(nowIso, verdict, timeoutSeconds, extra) {
 // HTTP send (mirrors the http_post_json node contract in agent-executor.ts)
 // ---------------------------------------------------------------------------
 
+// A model reply is copied for cache observation only on the remote local
+// route. Bound that copy independently of the normal streamed output.
+const LOCAL_LLM_AUDIT_RESPONSE_MAX_BYTES = 2 * 1024 * 1024;
+
+// Android and Linux share the kernel's abstract Unix socket namespace. Binding
+// a name is exclusive, and even SIGKILL releases it. The HTTP broker holds it
+// for the whole request. There is no filesystem lock to recover or TCP port.
+async function acquireLocalLlmSlot(envFile, url, bodyBuf, checkDispatch) {
+  if (process.platform !== 'android' && process.platform !== 'linux') return null;
+  let slot = 0;
+  try {
+    if (bodyBuf && JSON.parse(bodyBuf.toString('utf8'))?.id_slot === 1) slot = 1;
+  } catch (_) { /* Old callers can send a non-model body; use the first permit. */ }
+  const scope = [fs.realpathSync(path.dirname(envFile)), new URL(url).origin, slot];
+  const name = '\0shelly-llm-' + crypto.createHash('sha256').update(JSON.stringify(scope)).digest('hex');
+  for (;;) {
+    checkDispatch();
+    const server = net.createServer(socket => socket.destroy());
+    try {
+      await new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(name, resolve);
+      });
+      return server;
+    } catch (error) {
+      if (error.code !== 'EADDRINUSE') throw error;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+}
+
+function localLlmCacheMetrics(text) {
+  let reply;
+  try {
+    reply = JSON.parse(text);
+  } catch (_) {
+    return undefined;
+  }
+  const metrics = {};
+  const fields = {
+    cached_tokens: reply?.usage?.prompt_tokens_details?.cached_tokens,
+    cache_n: reply?.timings?.cache_n,
+    prompt_n: reply?.timings?.prompt_n,
+    prompt_ms: reply?.timings?.prompt_ms,
+  };
+  for (const [key, value] of Object.entries(fields)) {
+    if (Number.isFinite(value) && value >= 0) metrics[key] = value;
+  }
+  return Object.keys(metrics).length ? metrics : undefined;
+}
+
 function sendRequest(opts, cb) {
   // opts: { method, url, bodyBuf, headers, timeoutSeconds, outFd, errFd }
+  let settled = false;
+  const finish = (exit, status, cache) => {
+    if (settled) return;
+    settled = true;
+    cb(exit, status, cache);
+  };
+  const failTransport = (message, status) => {
+    if (settled) return;
+    try { fs.writeSync(opts.errFd, redact(message) + '\n'); } catch (_) {}
+    finish(EXIT.HTTP_TRANSIENT, status);
+  };
   let url;
   try {
     url = new URL(opts.url);
   } catch (e) {
     fs.writeSync(opts.errFd, 'invalid URL\n');
-    return cb(EXIT.INTERNAL);
+    return finish(EXIT.INTERNAL);
   }
   const isHttps = url.protocol === 'https:';
   const client = isHttps ? https : http;
@@ -1379,8 +1442,19 @@ function sendRequest(opts, cb) {
       agent: opts.direct ? new client.Agent() : undefined,
     },
     (res) => {
+      let cacheChunks = opts.observeLocalLlmCache ? [] : null;
+      let cacheBytes = 0;
+      const interrupted = () => failTransport('response body interrupted', res.statusCode || 0);
+      res.once('aborted', interrupted);
+      res.once('error', interrupted);
+      res.once('close', () => { if (!res.complete) interrupted(); });
       res.setEncoding('utf8');
       res.on('data', (chunk) => {
+        if (cacheChunks) {
+          cacheBytes += Buffer.byteLength(chunk);
+          if (cacheBytes > LOCAL_LLM_AUDIT_RESPONSE_MAX_BYTES) cacheChunks = null;
+          else cacheChunks.push(chunk);
+        }
         try {
           fs.writeSync(opts.outFd, chunk);
         } catch (_) {}
@@ -1391,15 +1465,12 @@ function sendRequest(opts, cb) {
         if (code < 400) exit = EXIT.OK;
         else if (code === 429 || code >= 500) exit = EXIT.HTTP_TRANSIENT;
         else exit = EXIT.HTTP_PERMANENT;
-        cb(exit, code);
+        finish(exit, code, cacheChunks ? localLlmCacheMetrics(cacheChunks.join('')) : undefined);
       });
     },
   );
   req.on('error', (err) => {
-    try {
-      fs.writeSync(opts.errFd, redact(err && err.message ? err.message : String(err)) + '\n');
-    } catch (_) {}
-    cb(EXIT.HTTP_TRANSIENT, 0);
+    failTransport(err && err.message ? err.message : String(err), 0);
   });
   const timeoutSeconds = Number(opts.timeoutSeconds || 0);
   if (Number.isFinite(timeoutSeconds) && timeoutSeconds > 0) {
@@ -2771,6 +2842,9 @@ function parseArgs(argv) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
+  // A launched broker may already be orphaned when JS starts. The executor
+  // passes its own PID before spawning; standalone callers use their parent.
+  const ownerPid = args['executor-pid'] === undefined ? process.ppid : Number(args['executor-pid']);
   const op = args.op || 'http.request';
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
@@ -2803,7 +2877,10 @@ function main() {
   const method = (args.method || 'POST').toUpperCase();
   const url = args.url || '';
   const authRef = args['auth-ref'] || '';
-  const tainted = args.tainted === '1';
+  // Native keeps the ingress mark distinct from notification taint. Both
+  // prohibit the owner-bound remote local key, including a direct broker call.
+  const tainted = args.tainted === '1' || (authRef === LOCAL_LLM_AUTH_REF.ref &&
+    (process.env.SHELLY_INGRESS_TAINTED === '1' || process.env.SHELLY_CAP_TAINTED === '1'));
   const approved = args.approved === '1';
   const envFile = args['secret-env-file'] || '';
   const auditFile = args['audit-log'] || '';
@@ -3077,7 +3154,7 @@ function main() {
     }
   }
 
-  const send = (lookup) => {
+  const send = (lookup, slotPermit) => {
     sendRequest(
       {
         method: method,
@@ -3089,24 +3166,35 @@ function main() {
         errFd: errFd,
         lookup: lookup,
         direct: authRef === LOCAL_LLM_AUTH_REF.ref,
+        observeLocalLlmCache: !!auditFile && authRef === LOCAL_LLM_AUTH_REF.ref,
       },
-      (code, status) => {
-        finish(code, verdict, { status: status, ok: code === EXIT.OK });
+      (code, status, localLlmCache) => {
+        if (slotPermit) slotPermit.close();
+        finish(code, verdict, { status: status, ok: code === EXIT.OK, localLlmCache });
       },
     );
   };
   try {
     if (authRef === LOCAL_LLM_AUTH_REF.ref) {
-      pinLocalLlmHost(url, (pinError, lookup) => {
+      const deadline = args['dispatch-deadline-ms'] === undefined ? Infinity : Number(args['dispatch-deadline-ms']);
+      const checkDispatch = () => {
+        if (process.ppid !== ownerPid) throw new Error('local-LLM request owner exited');
+        if (!(Date.now() < deadline)) throw new Error('local-LLM dispatch deadline expired');
+      };
+      pinLocalLlmHost(url, async (pinError, lookup) => {
         if (pinError) {
           try {
             fs.writeSync(errFd, 'capability broker DENIED [insecure-scheme]: ' + redact(pinError) + '\n');
           } catch (_) {}
           return finish(EXIT.DENY, { decision: 'deny', reason: pinError, signals: verdict.signals.concat(['insecure-scheme']) });
         }
+        let slotPermit;
         try {
-          send(lookup);
+          slotPermit = await acquireLocalLlmSlot(envFile, url, bodyBuf, checkDispatch);
+          checkDispatch();
+          send(lookup, slotPermit);
         } catch (e) {
+          if (slotPermit) slotPermit.close();
           const reason = e && e.message ? e.message : String(e);
           try {
             fs.writeSync(errFd, 'capability broker: ' + redact(reason) + '\n');

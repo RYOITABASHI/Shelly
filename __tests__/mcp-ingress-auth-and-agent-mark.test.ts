@@ -583,6 +583,22 @@ describe('markMcpAgentBeforePersist', () => {
     expect(mark).toHaveBeenCalledWith(expected, 'mcp', TEST_PRINCIPAL);
   });
 
+  it.each([{ terminalOrigin: true }, { terminalRequestId: REQ }])('marks terminal drafts without an MCP stamp before publication (%j)', async (terminalDraft) => {
+    const mark = jest.fn(async () => ({ ok: true, status: okStatus }));
+    const res = await markMcpAgentBeforePersist({ origin: null, terminalDraft, existingAgentIds: [], now: NOW, mark });
+    expect(res).toMatchObject({ marked: true, presetId: `agent-${NOW.toString(36)}` });
+    expect(mark).toHaveBeenCalledWith(`agent-${NOW.toString(36)}`, 'terminal', '');
+  });
+
+  it('retains authenticated MCP attribution on a terminal queue draft', async () => {
+    const mark = jest.fn(async () => ({ ok: true, status: okStatus }));
+    await markMcpAgentBeforePersist({
+      origin: { principal: TEST_PRINCIPAL, callId: 'c-1' }, terminalDraft: { terminalRequestId: REQ },
+      existingAgentIds: [], now: NOW, mark,
+    });
+    expect(mark).toHaveBeenCalledWith(`agent-${NOW.toString(36)}`, 'mcp', TEST_PRINCIPAL);
+  });
+
   it('marks the edit target', async () => {
     const mark = jest.fn(async () => ({ ok: true, status: okStatus }));
     const res = await markMcpAgentBeforePersist({ origin: { principal: TEST_PRINCIPAL, callId: 'c-1' }, editingAgentId: 'agent-abc', existingAgentIds: [], mark });

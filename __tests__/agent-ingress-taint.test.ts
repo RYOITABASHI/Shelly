@@ -120,6 +120,13 @@ describe('writes', () => {
     expect(r.status.entries.map((e) => e.agentId)).toEqual(['a1']);
   });
 
+  it('accepts a verified terminal mark and refuses registration if that mark is missing', async () => {
+    const terminal = { ...entry('a1'), source: 'terminal', principal: '' };
+    mockNative.markAgentIngress = jest.fn().mockResolvedValueOnce(status('ok', [terminal])).mockResolvedValueOnce(status('ok'));
+    expect(await markAgentIngress('a1', 'terminal')).toMatchObject({ ok: true, status: { entries: [terminal] } });
+    expect((await markAgentIngress('a1', 'terminal')).ok).toBe(false);
+  });
+
   it('mark refuses a principal that could be a token or a name', async () => {
     mockNative.markAgentIngress = jest.fn();
     expect((await markAgentIngress('a1', 'mcp', 'Bearer secret token')).ok).toBe(false);

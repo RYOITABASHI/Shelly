@@ -55,11 +55,13 @@ const PIN = 'a'.repeat(64);
 const EMPTY_PROC_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-fake-proc-'));
 
 /** A --broker wrapper: maps FAKE_HOST to 127.0.0.1, records argv, runs the real broker. */
-function makeBrokerWrapper(): { wrapper: string; record: string } {
+function makeBrokerWrapper(extraPreload: string[] = []): { wrapper: string; record: string; brokerPids: string; preload: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-llmbox-broker-'));
+  const brokerPids = path.join(dir, 'broker-pids.jsonl');
   const preload = path.join(dir, 'fake-dns.js');
   fs.writeFileSync(preload, [
     "'use strict';",
+    `require('fs').appendFileSync(${JSON.stringify(brokerPids)}, JSON.stringify({ pid: process.pid, bodyFile: process.argv[process.argv.indexOf('--body-file') + 1] }) + '\\n');`,
     "const dns = require('dns');",
     'const orig = dns.lookup;',
     `const MAP = ${JSON.stringify({
@@ -91,6 +93,7 @@ function makeBrokerWrapper(): { wrapper: string; record: string } {
     '  }',
     '  return origConnect.apply(this, args);',
     '};',
+    ...extraPreload,
   ].join('\n'));
   const record = path.join(dir, 'argv.jsonl');
   const wrapper = path.join(dir, 'broker-wrapper.js');
@@ -100,10 +103,15 @@ function makeBrokerWrapper(): { wrapper: string; record: string } {
     "const { spawnSync } = require('child_process');",
     'const argv = process.argv.slice(2);',
     `fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify(argv) + '\\n');`,
+    // Unlike the production linker64 launch, this fixture forks a second
+    // process. Verify the actual executor, then supervise that child ourselves.
+    "const owner = argv.indexOf('--executor-pid');",
+    "if (owner !== -1 && argv[owner + 1] !== String(process.ppid)) process.exit(1);",
+    "if (owner !== -1) argv[owner + 1] = String(process.pid);",
     `const r = spawnSync(process.execPath, ['--require', ${JSON.stringify(preload)}, ${JSON.stringify(broker)}].concat(argv), { stdio: 'inherit' });`,
     'process.exit(r.status === null ? 1 : r.status);',
   ].join('\n'));
-  return { wrapper, record };
+  return { wrapper, record, brokerPids, preload };
 }
 
 function makeHome(envLines: string[]): string {
@@ -116,13 +124,13 @@ function makeHome(envLines: string[]): string {
   return home;
 }
 
-function writePlan(home: string, extra: Record<string, unknown> = {}): string {
+function writePlan(home: string, extra: Record<string, unknown> = {}, agentId = AGENT_ID): string {
   const policy = { level: 'L2', workspaceRoot: home, secretPaths: [], policyPath: '.shelly/agents/policy.json', denyPatterns: [], allowPatterns: [], unattended: false };
   const plan = {
     kind: PLAN_SPEC_KIND,
     schemaVersion: PLAN_SPEC_SCHEMA_VERSION,
     generatedAt: 1,
-    agent: { id: AGENT_ID, name: 'Remote Local LLM', autonomous: false, autonomyLevel: 'L2', requireActionApproval: false },
+    agent: { id: agentId, name: 'Remote Local LLM', autonomous: false, autonomyLevel: 'L2', requireActionApproval: false },
     prompt: 'Summarize the day.',
     tool: { type: 'local', label: 'Local LLM', model: 'fixture' },
     action: { type: 'notify' },
@@ -133,14 +141,14 @@ function writePlan(home: string, extra: Record<string, unknown> = {}): string {
     routeDecision: { route: 'on-device', toolType: 'local', toolLabel: 'Local LLM', guard: 'configured-tool', why: 'test' },
     ...extra,
   };
-  const planFile = path.join(home, `.shelly/agents/plans/plan-agent-${AGENT_ID}.json`);
+  const planFile = path.join(home, `.shelly/agents/plans/plan-agent-${agentId}.json`);
   fs.writeFileSync(planFile, JSON.stringify(plan, null, 2));
   return planFile;
 }
 
-function runExecutor(home: string, brokerPath: string, extraEnv: Record<string, string> = {}, planExtra: Record<string, unknown> = {}) {
+function runExecutor(home: string, brokerPath: string, extraEnv: Record<string, string> = {}, planExtra: Record<string, unknown> = {}, agentId = AGENT_ID) {
   return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
-    const args = [scriptCopy, '--plan-file', writePlan(home, planExtra), '--home', home, '--agent-id', AGENT_ID, '--broker', brokerPath];
+    const args = [scriptCopy, '--plan-file', writePlan(home, planExtra, agentId), '--home', home, '--agent-id', agentId, '--broker', brokerPath];
     const env: Record<string, string | undefined> = {
       ...envWithoutProxy(),
       HOME: home,
@@ -180,8 +188,8 @@ const flag = (argv: string[], name: string) => {
 
 /** process.env without proxy settings: a host-level HTTP proxy would carry the
  *  fake hostname away from the local mock (CI has none; some dev VMs do). */
-function envWithoutProxy(): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = { ...process.env };
+function envWithoutProxy(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
   for (const k of Object.keys(env)) {
     if (/^(https?_proxy|all_proxy|no_proxy|node_use_env_proxy)$/i.test(k)) delete env[k];
   }
@@ -355,9 +363,11 @@ describe('remote local-LLM endpoint — executor -> broker -> mock server', () =
   let server: http.Server;
   let port = 0;
   let seen: Seen[] = [];
+  let reply: ((body: any, res: http.ServerResponse) => void) | undefined;
 
   beforeEach((done) => {
     seen = [];
+    reply = undefined;
     server = http.createServer((req, res) => {
       let raw = '';
       req.setEncoding('utf8');
@@ -376,7 +386,8 @@ describe('remote local-LLM endpoint — executor -> broker -> mock server', () =
           res.end(JSON.stringify({ error: { message: 'Invalid API Key' } }));
           return;
         }
-        res.end(JSON.stringify({ choices: [{ message: { content: 'A real digest from the remote model.' } }] }));
+        if (reply) reply(body, res);
+        else res.end(JSON.stringify({ choices: [{ message: { content: 'A real digest from the remote model.' } }] }));
       });
     });
     server.listen(0, '127.0.0.1', () => {
@@ -388,6 +399,283 @@ describe('remote local-LLM endpoint — executor -> broker -> mock server', () =
   afterEach((done) => {
     server.close(() => done());
   });
+
+  const onLinux = process.platform === 'linux' || process.platform === 'android' ? it : it.skip;
+  onLinux('refuses a broker orphaned before its main function starts', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    // Launch the unwrapped production broker directly. Block its preload
+    // until the kernel has reparented it; main() can see only the adopter.
+    const { preload } = makeBrokerWrapper([
+      `if (process.argv[1] === ${JSON.stringify(broker)}) {`,
+      '  const owner = process.ppid;',
+      "  if (process.argv[process.argv.indexOf('--executor-pid') + 1] !== String(owner)) throw new Error('wrong executor PID');",
+      "  process.kill(owner, 'SIGKILL');",
+      '  const wait = new Int32Array(new SharedArrayBuffer(4));',
+      '  const end = Date.now() + 5000;',
+      '  while (process.ppid === owner && Date.now() < end) Atomics.wait(wait, 0, 0, 5);',
+      "  if (process.ppid === owner) throw new Error('executor still present');",
+      '}',
+    ]);
+    const run = await runExecutor(home, broker, { NODE_OPTIONS: `--require=${JSON.stringify(preload)}` });
+    expect(run.status).toBeNull();
+    const { brokerAuditFile } = executorModule.runtimePaths(home, AGENT_ID);
+    const giveUpAt = Date.now() + 5000;
+    while (!fs.existsSync(brokerAuditFile) && Date.now() < giveUpAt) await new Promise(resolve => setTimeout(resolve, 20));
+    expect(JSON.parse(fs.readFileSync(brokerAuditFile, 'utf8'))).toMatchObject({ status: 0, ok: false, reason: 'local-LLM request owner exited' });
+    expect(seen).toHaveLength(0);
+  }, 30000);
+  onLinux.each(['owner exits during DNS', 'owner exits after bind', 'deadline expires after bind'])(
+    'refuses to send when %s', async (event) => {
+      const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+      const paths = executorModule.runtimePaths(home, AGENT_ID);
+      fs.mkdirSync(paths.logDir, { recursive: true });
+      const deadline = Date.now() + 30000;
+      // In the real broker process delay exactly one callback. Its parent is
+      // the disposable test wrapper. The kernel reparents the broker on kill.
+      const afterOwnerExits = [
+        'function afterOwnerExits(resume) {',
+        '  const pid = process.ppid;',
+        "  process.kill(pid, 'SIGKILL');",
+        '  const timer = setInterval(() => {',
+        '    if (process.ppid === pid) return;',
+        '    clearInterval(timer);',
+        '    resume();',
+        '  }, 5);',
+        '}',
+      ];
+      const hook = event === 'owner exits during DNS' ? [
+        'const lookup = dns.lookup;',
+        'dns.lookup = function (...args) { afterOwnerExits(() => lookup.apply(this, args)); };',
+      ] : [
+        'const listen = net.Server.prototype.listen;',
+        'net.Server.prototype.listen = function (name, onBound) {',
+        '  return listen.call(this, name, () => {',
+        event === 'owner exits after bind' ? '    afterOwnerExits(onBound);' : `    Date.now = () => ${deadline + 1}; onBound();`,
+        '  });',
+        '};',
+      ];
+      const { wrapper, record } = makeBrokerWrapper([...afterOwnerExits, ...hook]);
+      const plan = { agent: { id: AGENT_ID }, prompt: 'waiting', tool: { type: 'local' } };
+      await expect(executorModule.requestModelContentWithLadder(paths, { broker: wrapper, brokerKillAtMs: deadline },
+        plan, executorModule.parseConfigEnv(paths.envFile))).rejects.toThrow();
+      expect(flag(brokerArgvs(record)[0], '--dispatch-deadline-ms')).toBe(String(deadline));
+      // The executor can see the wrapper die before the orphan finishes its audit.
+      const giveUpAt = Date.now() + 5000;
+      while (!fs.existsSync(paths.brokerAuditFile) && Date.now() < giveUpAt) await new Promise(resolve => setTimeout(resolve, 20));
+      const audit = JSON.parse(fs.readFileSync(paths.brokerAuditFile, 'utf8'));
+      expect(audit).toMatchObject({ status: 0, ok: false, reason: event.startsWith('owner') ? 'local-LLM request owner exited' : 'local-LLM dispatch deadline expired' });
+      expect(seen).toHaveLength(0);
+    }, 30000,
+  );
+
+  it('releases the slot and records a transport failure on a partial response body', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper } = makeBrokerWrapper();
+    const paths = executorModule.runtimePaths(home, AGENT_ID);
+    fs.mkdirSync(paths.logDir, { recursive: true });
+    const config = executorModule.parseConfigEnv(paths.envFile);
+    reply = (_body, res) => {
+      if (seen.length === 1) {
+        res.writeHead(200, { 'Content-Length': 1000 });
+        res.write('{"partial":', () => res.destroy());
+      } else res.end(JSON.stringify({ choices: [{ message: { content: 'Next reply.' } }] }));
+    };
+    const call = (stepIndex: number) => executorModule.requestModelContentWithLadder(paths, { broker: wrapper, stepIndex, brokerKillAtMs: Date.now() + 15000 },
+      { agent: { id: AGENT_ID }, prompt: 'interrupt then retry', tool: { type: 'local' } }, config);
+    const [first, second] = await Promise.allSettled([call(0), call(1)]);
+    expect(first).toMatchObject({ status: 'rejected', reason: { status: 'unavailable' } });
+    expect(second).toMatchObject({ status: 'fulfilled', value: { resultText: 'Next reply.' } });
+    const rows = fs.readFileSync(paths.brokerAuditFile, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({ status: 200, ok: false });
+    expect(rows[0]).not.toHaveProperty('local_llm_cache');
+    expect(rows[1]).toMatchObject({ status: 200, ok: true });
+  }, 30000);
+
+  onLinux('separate executor processes share the two endpoint slots and a killed broker releases its slot', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper, brokerPids } = makeBrokerWrapper();
+    let held!: http.ServerResponse;
+    let firstArrived!: () => void;
+    const firstReady = new Promise<void>(resolve => { firstArrived = resolve; });
+    const answer = JSON.stringify({ choices: [{ message: { content: 'Regional report complete.' } }] });
+    reply = (body, res) => {
+      if (body.messages[0].content.includes('first agent')) {
+        held = res;
+        firstArrived();
+      } else res.end(answer);
+    };
+    const first = runExecutor(home, wrapper, {}, { prompt: 'first agent' }, 'slot-a');
+    await firstReady;
+    const colliding = runExecutor(home, wrapper, {}, { prompt: 'colliding agent' }, 'slot-c');
+    try {
+      // Start the other-slot process only once the colliding broker has launched.
+      const running = (): Array<{ pid: number; bodyFile: string }> =>
+        fs.readFileSync(brokerPids, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+      const giveUpAt = Date.now() + 10000;
+      while (!running().some(child => child.bodyFile.includes('slot-c'))) {
+        if (Date.now() >= giveUpAt) throw new Error('colliding broker did not launch');
+        await new Promise(resolve => setTimeout(resolve, 20));
+      }
+      const other = await runExecutor(home, wrapper, {}, { prompt: 'other slot agent' }, 'slot-b');
+      expect(other.status).toBe(0);
+      expect(seen.map(r => r.body.id_slot)).toEqual([1, 0]);
+      process.kill(running().find(child => child.bodyFile.includes('slot-a'))!.pid, 'SIGKILL');
+      await first;
+      expect((await colliding).status).toBe(0);
+      expect(seen.map(r => r.body.id_slot)).toEqual([1, 0, 1]);
+    } finally {
+      held.end(answer);
+    }
+  }, 30000);
+
+  it('honors a queued restart and deadline while the original remote request is still active', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper } = makeBrokerWrapper();
+    const paths = executorModule.runtimePaths(home, AGENT_ID);
+    fs.mkdirSync(paths.logDir, { recursive: true });
+    const config = executorModule.parseConfigEnv(paths.envFile);
+    const call = (stepIndex: number, opts: object) => executorModule.requestModelContentWithLadder(paths, { broker: wrapper, stepIndex, ...opts },
+      { agent: { id: AGENT_ID }, prompt: 'held slot', tool: { type: 'local' }, limits: { timeoutSeconds: 5 } }, config);
+    let onArrival!: (res: http.ServerResponse) => void;
+    const arrived = new Promise<http.ServerResponse>(resolve => { onArrival = resolve; });
+    reply = (_body, res) => onArrival(res);
+    const first = call(0, {});
+    const held = await arrived;
+    try {
+      const branchCtl: { restartTool: object | null } = { restartTool: null };
+      const restart = call(1, { branchCtl });
+      const expired = call(2, { brokerKillAtMs: Date.now() + 80 });
+      branchCtl.restartTool = { tool: { type: 'groq' } };
+      const [switchResult, timeResult] = await Promise.allSettled([restart, expired]);
+      expect(switchResult).toMatchObject({ status: 'rejected', reason: { message: 'branch restart requested' } });
+      expect(timeResult.status).toBe('rejected');
+      expect(seen).toHaveLength(1);
+    } finally {
+      held.end(JSON.stringify({ choices: [{ message: { content: 'Original request completed.' } }] }));
+      await first;
+    }
+  }, 30000);
+
+  it('pins parallel branches to the same slot and persists one numeric cache observation per broker call', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const observations = [
+      { usage: { prompt_tokens_details: { cached_tokens: 0 } }, timings: { cache_n: 0, prompt_n: 40, prompt_ms: 12.75, ignored: DUMMY_KEY } },
+      { usage: { prompt_tokens_details: { cached_tokens: 39 } }, timings: { cache_n: 39, prompt_n: -1, prompt_ms: DUMMY_KEY } },
+      { usage: { prompt_tokens_details: { cached_tokens: DUMMY_KEY } }, timings: { cache_n: { text: DUMMY_KEY } } },
+      {},
+    ];
+    const answers = ['Northern seabirds return in early spring.', 'Solar panels power the desert station.', 'Copper conducts electricity in the circuit.', 'The final report has been assembled.'];
+    let active = 0;
+    let peak = 0;
+    let requests = 0;
+    reply = (_body, res) => {
+      const index = requests++;
+      peak = Math.max(peak, ++active);
+      setTimeout(() => {
+        active--;
+        res.end(JSON.stringify({ choices: [{ message: { content: answers[index] } }], ...observations[index] }));
+      }, 125);
+    };
+    const steps = {
+      list: [
+        ...['northern birds', 'desert stations', 'copper circuits'].map(instruction => ({ instruction, parallelGroup: 'research' })),
+        { instruction: 'prepare report' },
+      ],
+      budget: { maxSteps: 6, totalTimeoutMs: 30 * 60_000 },
+    };
+    const { wrapper } = makeBrokerWrapper();
+    const result = await runExecutor(home, wrapper, {}, { steps });
+    expect(result.status).toBe(0);
+    expect(readRunLog(home).status).toBe('success');
+    expect(seen).toHaveLength(4);
+    expect(peak).toBe(1);
+    for (const { body } of seen) expect(body).toMatchObject({ id_slot: seen[0].body.id_slot, cache_prompt: true });
+    expect([0, 1]).toContain(seen[0].body.id_slot);
+    const raw = fs.readFileSync(executorModule.runtimePaths(home, AGENT_ID).brokerAuditFile, 'utf8');
+    expect(raw).not.toContain(DUMMY_KEY);
+    const rows = raw.trim().split('\n').map(line => JSON.parse(line));
+    expect(rows).toHaveLength(4);
+    for (const row of rows) expect(row).toMatchObject({ kind: 'http.request', authRef: 'local-llm', status: 200 });
+    expect(rows.map(row => row.local_llm_cache)).toEqual([
+      { cached_tokens: 0, cache_n: 0, prompt_n: 40, prompt_ms: 12.75 },
+      { cached_tokens: 39, cache_n: 39 },
+      undefined, undefined,
+    ]);
+  }, 30000);
+
+  it('runs distinct slots together, bypasses both for loopback, and releases the queued slot after failure', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper } = makeBrokerWrapper();
+    const config = executorModule.parseConfigEnv(path.join(home, '.shelly/agents/.env'));
+    const call = (id: string, prompt: string, stepIndex: number, loopback = false) => {
+      const paths = executorModule.runtimePaths(home, id);
+      fs.mkdirSync(paths.logDir, { recursive: true });
+      return executorModule.requestModelContentWithLadder(paths, { broker: wrapper, stepIndex },
+        { agent: { id }, prompt, tool: { type: 'local', model: 'fixture' }, limits: { timeoutSeconds: 5 } },
+        loopback ? { LOCAL_LLM_URL: `http://127.0.0.1:${port}` } : config);
+    };
+    const held = new Map<string, http.ServerResponse>();
+    const success = JSON.stringify({ choices: [{ message: { content: 'Model result.' } }], timings: { cache_n: 123 } });
+    reply = (body, res) => {
+      const prompt = body.messages[0].content;
+      if (prompt === 'queued') return void res.end(success);
+      held.set(prompt, res);
+      // The loopback call must arrive even while both remote slots are occupied.
+      if (held.size === 3) {
+        held.get('first')!.writeHead(400).end(JSON.stringify({ error: DUMMY_KEY }));
+        held.get('other slot')!.end(success);
+        held.get('loopback')!.end(success);
+      }
+    };
+    const calls = await Promise.allSettled([
+      call('slot-a', 'first', 0), call('slot-a', 'queued', 1),
+      call('slot-b', 'other slot', 0), call('loopback', 'loopback', 0, true),
+    ]);
+    expect(calls.map(c => c.status)).toEqual(['rejected', 'fulfilled', 'fulfilled', 'fulfilled']);
+    expect(String((calls[0] as PromiseRejectedResult).reason)).not.toContain(DUMMY_KEY);
+    const slots = Object.fromEntries(seen.map(r => [r.body.messages[0].content, r.body.id_slot]));
+    expect(slots).toEqual({ first: 1, queued: 1, 'other slot': 0, loopback: undefined });
+    expect(seen[seen.length - 1].body.messages[0].content).toBe('queued');
+    const row = JSON.parse(fs.readFileSync(executorModule.runtimePaths(home, 'loopback').brokerAuditFile, 'utf8'));
+    expect(row).not.toHaveProperty('local_llm_cache');
+  }, 30000);
+
+  it('keeps the model result and HTTP status when a reply exceeds the cache-observation buffer', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper } = makeBrokerWrapper();
+    reply = (_body, res) => res.end(JSON.stringify({
+      choices: [{ message: { content: 'Large reply received.' } }],
+      padding: 'x'.repeat(2 * 1024 * 1024),
+      timings: { cache_n: 9 },
+    }));
+    expect((await runExecutor(home, wrapper)).status).toBe(0);
+    expect(readRunLog(home).status).toBe('success');
+    const row = JSON.parse(fs.readFileSync(executorModule.runtimePaths(home, AGENT_ID).brokerAuditFile, 'utf8'));
+    expect(row).toMatchObject({ kind: 'http.request', authRef: 'local-llm', status: 200 });
+    expect(row).not.toHaveProperty('local_llm_cache');
+  }, 30000);
+
+  it.each(['secret', 'manual-pin'])('keeps a %s on-device route off the remote endpoint', async (guard) => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper, record } = makeBrokerWrapper();
+    await runExecutor(home, wrapper, {}, {
+      routeDecision: { route: 'on-device', toolType: 'local', toolLabel: 'Local', guard, why: 'must stay on device' },
+      toolLadder: [{ type: 'groq', label: 'Groq', model: 'fixture', authRef: 'groq' }],
+    });
+    expect(seen).toHaveLength(0);
+    expect(brokerArgvs(record)).toHaveLength(0);
+    expect(readRunLog(home).errorMessage).toContain('requires on-device execution');
+  }, 30000);
+
+  it('blocks an ingress-marked user launch before broker dispatch even without notification taint', async () => {
+    const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper, record } = makeBrokerWrapper();
+    await runExecutor(home, wrapper, { SHELLY_INGRESS_TAINTED: '1' });
+    expect(seen).toHaveLength(0);
+    expect(brokerArgvs(record)).toHaveLength(0);
+    expect(readRunLog(home).errorMessage).toMatch(/tainted/);
+  }, 30000);
 
   it('reaches the configured remote endpoint with the Bearer key from LOCAL_LLM_API_KEY', async () => {
     const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
@@ -500,7 +788,7 @@ describe('remote local-LLM endpoint — broker CLI', () => {
     server.close(() => done());
   });
 
-  function runBroker(envLines: string[], url: string, authRef: string | null, extraArgs: string[] = []) {
+  function runBroker(envLines: string[], url: string, authRef: string | null, extraArgs: string[] = [], childEnv = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-llmbox-cli-'));
     const envFile = path.join(dir, '.env');
     fs.writeFileSync(envFile, envLines.join('\n') + '\n');
@@ -511,7 +799,7 @@ describe('remote local-LLM endpoint — broker CLI', () => {
     args.push(...extraArgs);
     // spawnSync blocks this event loop, so the request is only refused or never
     // made in these cases (a hit would hang until the broker's timeout).
-    const r = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 20000, env: envWithoutProxy() as NodeJS.ProcessEnv });
+    const r = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 20000, env: { ...envWithoutProxy(), ...childEnv } });
     return { status: r.status, err: fs.readFileSync(path.join(dir, 'err'), 'utf8') };
   }
 
@@ -573,6 +861,13 @@ describe('remote local-LLM endpoint — broker CLI', () => {
     expect(r.status).toBe(40);
     expect(r.err).toContain('tainted-secret-spend');
     expect(hits).toBe(before);
+  });
+
+  it.each(['SHELLY_INGRESS_TAINTED', 'SHELLY_CAP_TAINTED'])('honors the native %s mark on the local key with no CLI taint flag', (name) => {
+    const env = [`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`];
+    const r = runBroker(env, `http://${FAKE_HOST}:${port}/v1/chat/completions`, 'local-llm', ['--approved', '1'], { [name]: '1' });
+    expect(r.status).toBe(40);
+    expect(r.err).toContain('tainted-secret-spend');
   });
 
   it('plain http to a name that resolves to a public address is refused before the key is sent', () => {

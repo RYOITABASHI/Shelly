@@ -606,7 +606,8 @@ object AgentRuntime {
     // v74: bind notification web search consent to the executor fingerprint.
     // v75: add AIDB excerpts to the STEAM article research sources.
     // v76: parse AIDB SSE and text payloads, and search with a short topic query.
-    private const val CURRENT_EXECUTOR_VERSION = 77
+    // v78: remote local-LLM slot pinning, queued dispatch and cache observations.
+    private const val CURRENT_EXECUTOR_VERSION = 78
     private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "dm-reply", "api-call", "social-post", "browser-pane", "__suppressed__")
     // docs/superpowers/DEFERRED.md "PlanSpec executor 経由の無人スケジュール実行に
     // local LLM autostart が無い": matches both lib/agent-executor.ts's
@@ -625,7 +626,7 @@ object AgentRuntime {
     private fun ingressTaintExports(reason: String?): String {
         if (reason == null) return ""
         val safe = when (reason) {
-            AgentIngressTaint.RUN_REASON_MCP, AgentIngressTaint.RUN_REASON_OVERFLOW -> reason
+            AgentIngressTaint.RUN_REASON_MCP, AgentIngressTaint.RUN_REASON_TERMINAL, AgentIngressTaint.RUN_REASON_OVERFLOW -> reason
             else -> AgentIngressTaint.RUN_REASON_UNREADABLE
         }
         return " && export SHELLY_INGRESS_TAINTED=1 SHELLY_INGRESS_TAINTED_REASON=$safe" +
@@ -762,6 +763,7 @@ object AgentRuntime {
          *  (the feedback line's refireRunId); null = a new id. */
         recoveryLaunchId: String? = null,
         mcpHaltGeneration: Long? = null,
+        localPlanSha256: String? = null,
     ): AgentRunResult {
         // MONITOR widget hook (push-only updates; never throws). Counted per
         // call, paired with runEnded in the finally below.
@@ -781,7 +783,7 @@ object AgentRuntime {
                     onExecutionStart?.invoke()
                 }
             }
-            val result = runAgentInner(context, agentId, tainted, unattended, notificationText, notificationPackage, origin, ingressRunReason, mcpActionsPreapproved, startHook, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration)
+            val result = runAgentInner(context, agentId, tainted, unattended, notificationText, notificationPackage, origin, ingressRunReason, mcpActionsPreapproved, startHook, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration, localPlanSha256)
             if (!launched && onRefusedBeforeLaunch != null) {
                 val previousRunActive = result.stderr == PREVIOUS_RUN_ACTIVE_MESSAGE
                 runCatching { onRefusedBeforeLaunch(previousRunActive, result.stderr) }
@@ -865,6 +867,7 @@ object AgentRuntime {
         refireOf: String?,
         recoveryLaunchId: String?,
         mcpHaltGeneration: Long?,
+        localPlanSha256: String?,
     ): AgentRunResult {
         val runOrigin = normalizeRunOrigin(origin)
         val appContext = context.applicationContext
@@ -980,8 +983,15 @@ object AgentRuntime {
             return AgentRunResult(agentId, 130, "", message)
         }
 
-        if (shouldRunPlanExecutor(homeDir, agentId)) {
-            return runPlanAgent(appContext, homeDir, libDir, bashPath, agentId, tainted, unattended, notificationText, notificationPackage, runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration)
+        // The metadata remains authoritative when a scheduled/notification
+        // trigger finds a missing or stale plan. Never fall back to its .sh.
+        if (localPlanSha256 == null && hasLocalPlanRegistration(homeDir, agentId)) {
+            val message = "A Local LLM agent requires Run now."
+            writeReceiverLog(homeDir, agentId, "error", message)
+            return AgentRunResult(agentId, 126, "", message)
+        }
+        if (localPlanSha256 != null || shouldRunPlanExecutor(homeDir, agentId)) {
+            return runPlanAgent(appContext, homeDir, libDir, bashPath, agentId, tainted, unattended, notificationText, notificationPackage, runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration, localPlanSha256)
         }
 
         val scriptPath = File(homeDir, ".shelly/agents/run-agent-$agentId.sh").absolutePath
@@ -1195,7 +1205,8 @@ object AgentRuntime {
         scheduledAtMs: Long? = null,
         refireOf: String? = null,
         recoveryLaunchId: String? = null,
-        mcpHaltGeneration: Long? = null
+        mcpHaltGeneration: Long? = null,
+        localPlanSha256: String? = null
     ): AgentRunResult {
         val libPath = libDir.absolutePath
         val planPath = File(homeDir, ".shelly/agents/plans/plan-agent-$agentId.json").absolutePath
@@ -1227,7 +1238,28 @@ object AgentRuntime {
             }
             return AgentRunResult(agentId, 127, "", message)
         }
-        val planVersion = readPlanSpecVersion(plan)
+        // Bind the file bytes used for native preflight to those accepted by
+        // the app. Node independently checks that digest on its single read.
+        val planBytes = try { plan.readBytes() } catch (_: Exception) { null }
+        val definition = try {
+            planBytes?.let { JSONObject(it.toString(Charsets.UTF_8)) }
+        } catch (_: Exception) { null }
+        val planTool = definition?.optJSONObject("tool")
+        val localPlan = isLocalPlanTool(planTool)
+        if (localPlan || localPlanSha256 != null) {
+            val matches = planBytes != null && localPlanSha256 != null &&
+                java.security.MessageDigest.getInstance("SHA-256").digest(planBytes).joinToString("") { "%02x".format(it) } == localPlanSha256
+            val singleDraft = definition != null && definition.optJSONObject("agent")?.opt("autonomous") == false &&
+                definition.optJSONObject("routeDecision")?.optString("guard") == "configured-tool" &&
+                definition.optJSONObject("action")?.optString("type") == "draft" &&
+                !definition.has("actions") && !definition.has("steps") && definition.optJSONArray("toolLadder")?.length() == 0
+            if (!localPlan || !matches || !singleDraft || runOrigin != "user" || unattended) {
+                val message = "A Local LLM agent requires the checked plan from Run now."
+                writeReceiverLog(homeDir, agentId, "error", message)
+                return AgentRunResult(agentId, 126, "", message)
+            }
+        }
+        val planVersion = definition?.optInt("schemaVersion", 0) ?: 0
         if (planVersion != CURRENT_PLAN_SPEC_VERSION) {
             val message = "stale PlanSpec: $planPath version=$planVersion expected=$CURRENT_PLAN_SPEC_VERSION. Open Shelly or run the agent manually once to regenerate it."
             Log.e(TAG, message)
@@ -1237,7 +1269,7 @@ object AgentRuntime {
             }
             return AgentRunResult(agentId, 126, "", message)
         }
-        val planAgentId = readPlanSpecAgentId(plan)
+        val planAgentId = definition?.optJSONObject("agent")?.optString("id").orEmpty()
         if (planAgentId != agentId) {
             val message = "PlanSpec agent id mismatch: plan=$planAgentId expected=$agentId"
             Log.e(TAG, message)
@@ -1247,7 +1279,7 @@ object AgentRuntime {
             }
             return AgentRunResult(agentId, 127, "", message)
         }
-        val planActionType = readPlanSpecActionType(plan)
+        val planActionType = definition?.optJSONObject("action")?.optString("type").orEmpty()
         if (!PLAN_EXECUTOR_ACTIONS.contains(planActionType)) {
             val message = "unsupported PlanSpec action: $planActionType"
             Log.e(TAG, message)
@@ -1318,19 +1350,10 @@ object AgentRuntime {
         // spawn-incapable, see the DEFERRED.md entry), so an unattended-scheduled
         // orchestrated agent resolving to tool.type=="local" fails ECONNREFUSED when
         // llama-server isn't already running. Read tool.type from the SAME on-disk
-        // PlanSpec this function already validated above (readPlanSpecVersion/
-        // readPlanSpecAgentId/readPlanSpecActionType each do their own
-        // JSONObject(plan.readText()) parse — this follows that exact established
-        // pattern rather than threading a single parsed object through). If local,
-        // run a small bash preflight that sources the extracted
-        // ensure_local_llm_server() helper library and calls it once, mirroring
-        // lib/agent-executor.ts's own call site
-        // (`ensure_local_llm_server "$LOCAL_URL" "$LOCAL_MODEL"`). Best-effort only:
-        // on failure or timeout this falls through to the unchanged node launch
-        // below, which reproduces today's existing "unavailable" ECONNREFUSED
-        // failure path — no new failure mode is introduced.
-        if (readPlanSpecToolType(plan) == "local") {
-            ensureLocalLlmServerBeforePlanExecutor(homeDir, libPath, bashPath, agentId, readPlanSpecToolModel(plan))
+        // plan snapshot validated above. The script handles an unavailable
+        // loopback server as a normal model error if preflight fails.
+        if (planTool?.optString("type") == "local") {
+            ensureLocalLlmServerBeforePlanExecutor(homeDir, libPath, bashPath, agentId, planTool.optString("model"))
         }
 
         // Executor v19 (parallel CLI steps Inc0): same pins runAgentInner injects.
@@ -1406,6 +1429,10 @@ object AgentRuntime {
             append(shellQuote(executorPath))
             append(" --plan-file ")
             append(shellQuote(planPath))
+            if (localPlanSha256 != null) {
+                append(" --local-plan-sha256 ")
+                append(shellQuote(localPlanSha256))
+            }
             append(" --agent-id ")
             append(shellQuote(agentId))
             append(" --home ")
@@ -1734,83 +1761,34 @@ object AgentRuntime {
         }
     }
 
-    private fun readPlanSpecVersion(plan: File): Int {
-        return try {
-            JSONObject(plan.readText()).optInt("schemaVersion", 0)
-        } catch (_: Exception) {
-            0
-        }
-    }
-
-    private fun readPlanSpecAgentId(plan: File): String {
-        return try {
-            JSONObject(plan.readText()).optJSONObject("agent")?.optString("id").orEmpty()
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    private fun readPlanSpecActionType(plan: File): String {
-        return try {
-            JSONObject(plan.readText()).optJSONObject("action")?.optString("type").orEmpty()
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    /** Same read*(plan: File) pattern as readPlanSpecActionType above, for the
-     *  local-LLM autostart preflight (docs/superpowers/DEFERRED.md "PlanSpec
-     *  executor 経由の無人スケジュール実行に local LLM autostart が無い"). */
-    private fun readPlanSpecToolType(plan: File): String {
-        return try {
-            JSONObject(plan.readText()).optJSONObject("tool")?.optString("type").orEmpty()
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    /** Companion to [readPlanSpecToolType]; null when absent/blank so the
-     *  caller can fall back to the same default model
-     *  scripts/shelly-plan-executor.js's modelRequest() uses
-     *  (`'Qwen3.5-0.8B-Q4_K_M'`). */
-    private fun readPlanSpecToolModel(plan: File): String? {
-        return try {
-            JSONObject(plan.readText()).optJSONObject("tool")?.optString("model")?.trim()?.ifBlank { null }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    /**
-     * North Star P0(c) fix (docs/superpowers/DEFERRED.md's "スケジュール実行が
-     * 多段オーケストレーションを使わない問題"): a scheduled/unattended fire for
-     * an agent with multi-step orchestration configured must route through the
-     * chain-aware PlanSpec executor, not silently collapse to the legacy
-     * single-shot .sh script's one-call-only agent.prompt. Detecting this from
-     * the on-disk PlanSpec's `steps` field (rather than requiring a per-agent
-     * manual flag) mirrors scripts/shelly-plan-executor.js's own `hasChain`
-     * check exactly, and is additive: buildAgentPlanSpec() only ever writes a
-     * `steps` field when the agent actually has orchestration configured, so
-     * every non-orchestrated agent's plan file has no `steps` key at all and
-     * this always falls through to the unchanged legacy `.sh` branch below —
-     * zero behavior change for the (overwhelming majority) of agents without
-     * multi-step orchestration. The manual SHELLY_PLAN_EXECUTOR canary stays
-     * available for testing a plan-executor run on an agent WITHOUT real
-     * orchestration configured.
-     */
+    /** Supported chains and explicitly configured Local LLM plans run through
+     *  the executor. Older single-step plans retain their existing runner.
+     *  The per-agent canary remains available for other plan shapes. */
     private fun shouldRunPlanExecutor(homeDir: File, agentId: String): Boolean {
         val flags = readAgentEnvFlags(homeDir)
         if (isTruthy(flags["SHELLY_PLAN_EXECUTOR"]) && flags["SHELLY_PLAN_EXECUTOR_AGENT_ID"] == agentId) {
             return true
         }
-        return planSpecHasOrchestrationSteps(homeDir, agentId)
+        return planSpecRequiresExecutor(homeDir, agentId)
     }
 
-    private fun planSpecHasOrchestrationSteps(homeDir: File, agentId: String): Boolean {
+    private fun isLocalPlanTool(tool: JSONObject?): Boolean =
+        tool?.optString("type") == "local" && tool.optString("execution") == "plan-executor"
+
+    private fun hasLocalPlanRegistration(homeDir: File, agentId: String): Boolean = try {
+        val metadata = JSONObject(File(homeDir, ".shelly/agents/$agentId.json").readText())
+        isLocalPlanTool(metadata.optJSONObject("tool"))
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun planSpecRequiresExecutor(homeDir: File, agentId: String): Boolean {
         val planFile = File(homeDir, ".shelly/agents/plans/plan-agent-$agentId.json")
         if (!planFile.isFile) return false
         return try {
             val json = JSONObject(planFile.readText())
+            val tool = json.optJSONObject("tool")
+            if (isLocalPlanTool(tool)) return true
             val list = json.optJSONObject("steps")?.optJSONArray("list")
             if (list == null || list.length() == 0) return false
             // Adversarial review finding (2026-07-16): buildAgentPlanSpec()
@@ -1823,7 +1801,7 @@ object AgentRuntime {
             // collapse) instead of falling through to the legacy .sh script,
             // which DOES support every tool type. Only route chain-capable
             // agents whose tool the plan executor can actually run.
-            json.optJSONObject("tool")?.optString("type") != "unsupported"
+            tool?.optString("type") != "unsupported"
         } catch (e: Exception) {
             false
         }

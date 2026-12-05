@@ -33,9 +33,12 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 import * as fs from 'fs';
+import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
+import { createHash } from 'crypto';
+import { spawn, spawnSync } from 'child_process';
+import { once } from 'events';
 import { useSettingsStore } from '@/store/settings-store';
 import { useAgentStore } from '@/store/agent-store';
 
@@ -115,16 +118,58 @@ describe('settings-store — remote local-LLM key binding', () => {
     expect(env.match(/LOCAL_LLM_URL/g)).toHaveLength(1);
   });
 
-  it('does nothing when the env lock cannot be taken', () => {
+  it.each([
+    ['a URL edit', { localLlmUrl: 'http://100.100.1.3:8080' }],
+    ['an ordinary edit', { localLlmModel: 'another-model' }],
+  ])('leaves .env intact while a staged apply holds the env lock: %s', async (_label, edit) => {
     const home = makeHome(`LOCAL_LLM_URL='http://100.100.1.2:8080'\nLOCAL_LLM_API_KEY='${DUMMY_KEY}'\n`);
-    fs.mkdirSync(path.join(home, '.shelly/agents/locks/env.lock'), { recursive: true });
-    useAgentStore.getState().setPendingEnvSync('');
-    useSettingsStore.getState().updateSettings({ localLlmUrl: 'http://100.100.1.3:8080' });
-    const cmd = useAgentStore.getState().pendingEnvSync;
-    useAgentStore.getState().setPendingEnvSync('');
-    const r = spawnSync('sh', ['-c', cmd], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
-    expect(r.status).toBe(75);
-    expect(fs.readFileSync(path.join(home, '.shelly/agents/.env'), 'utf8')).toContain("LOCAL_LLM_URL='http://100.100.1.2:8080'");
+    const agentsDir = fs.realpathSync(path.join(home, '.shelly/agents'));
+    const envFile = path.join(agentsDir, '.env');
+    const original = fs.readFileSync(envFile, 'utf8');
+    const digest = createHash('sha256').update(agentsDir).digest('hex');
+    const lock = net.createServer();
+    await new Promise<void>((resolve, reject) => {
+      lock.once('error', reject);
+      lock.listen('\0shelly-agent-env-' + digest, resolve);
+    });
+    try {
+      useAgentStore.getState().setPendingEnvSync('');
+      useSettingsStore.getState().updateSettings(edit);
+      const cmd = useAgentStore.getState().pendingEnvSync;
+      useAgentStore.getState().setPendingEnvSync('');
+      const blocked = spawnSync('sh', ['-c', cmd], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
+      expect(blocked.status).toBe(75);
+      expect(blocked.stderr).not.toContain(DUMMY_KEY);
+      expect(fs.readFileSync(envFile, 'utf8')).toBe(original);
+    } finally {
+      await new Promise<void>((resolve) => lock.close(() => resolve()));
+    }
+    expect(saveAndSync(home, edit as Record<string, string>)).not.toBe(original);
+  });
+
+  it('can save settings after the lock holder is killed and an old lock directory remains', async () => {
+    const home = makeHome(`LOCAL_LLM_URL='http://192.168.20.4:8080'\nLOCAL_LLM_API_KEY='${DUMMY_KEY}'\n`);
+    const agentsDir = fs.realpathSync(path.join(home, '.shelly/agents'));
+    const digest = createHash('sha256').update(agentsDir).digest('hex');
+    fs.mkdirSync(path.join(agentsDir, 'locks/env.lock'), { recursive: true });
+    const holder = spawn(process.execPath, ['-e', String.raw`
+      require('node:net').createServer().listen('\0shelly-agent-env-' + process.argv[1], () => {
+        process.stdout.write('locked');
+      });
+    `, digest]);
+    const exited = once(holder, 'exit');
+    try {
+      await expect(Promise.race([
+        once(holder.stdout, 'data').then(([data]) => data.toString()),
+        exited.then(() => 'exited before acquiring'),
+      ])).resolves.toBe('locked');
+    } finally {
+      holder.kill('SIGKILL');
+      await exited;
+    }
+    const env = saveAndSync(home, { localLlmUrl: 'http://192.168.20.5:8080' });
+    expect(env).toContain("LOCAL_LLM_URL='http://192.168.20.5:8080'");
+    expect(env).not.toContain(DUMMY_KEY);
   });
 
   it('a sync that does not write LOCAL_LLM_URL never touches the key', () => {

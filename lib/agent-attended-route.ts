@@ -334,6 +334,10 @@ export function isExecutorOnlyChain(agent: Pick<Agent, 'orchestration'> | undefi
   return agent.orchestration.longform === true || normalizeSteps(agent.orchestration).some((s) => !!s.local);
 }
 
+export function isLocalPlanAgent(agent: Pick<Agent, 'tool'>): boolean {
+  return agent.tool?.type === 'local' && agent.tool.execution === 'plan-executor';
+}
+
 export type ExecutorOnlyRoute =
   /** `cliSteps`: steps the executor runs through the agent driver (stats only). */
   | { ok: true; cliSteps: number }
@@ -353,7 +357,7 @@ export function decideExecutorOnlyRoute(args: { agent: Agent; planText: string }
   const steps = normalizeSteps(agent.orchestration);
   let plan: unknown;
   try {
-    plan = JSON.parse(String(planText || '').trim());
+    plan = JSON.parse(isLocalPlanAgent(agent) ? planText : String(planText || '').trim());
   } catch {
     return { ok: false, reason: 'on-disk PlanSpec missing or unreadable' };
   }
@@ -362,6 +366,17 @@ export function decideExecutorOnlyRoute(args: { agent: Agent; planText: string }
     return { ok: false, reason: 'on-disk PlanSpec has a different kind/schema' };
   }
   if (!isRecord(plan.agent) || plan.agent.id !== agent.id) return { ok: false, reason: 'on-disk PlanSpec agent id mismatch' };
+  if (isLocalPlanAgent(agent)) {
+    const fresh = buildAgentPlanSpec(agent);
+    if (fresh.routeDecision.guard !== 'configured-tool' || fresh.tool.type !== 'local' ||
+        fresh.action.type !== 'draft' || fresh.actions || fresh.steps || fresh.agent.autonomous) {
+      return { ok: false, reason: 'expected a configured single-step local draft' };
+    }
+    if (stableStringify(normalizedPlan(plan)) !== stableStringify(normalizedPlan(fresh))) {
+      return { ok: false, reason: 'on-disk local PlanSpec differs from the registered agent' };
+    }
+    return { ok: true, cliSteps: 0 };
+  }
   const diskSteps = isRecord(plan.steps) ? plan.steps : null;
   const list = diskSteps && Array.isArray(diskSteps.list) ? (diskSteps.list as unknown[]) : null;
   if (!diskSteps || !list || list.length !== steps.length) {

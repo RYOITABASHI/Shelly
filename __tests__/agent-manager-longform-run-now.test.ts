@@ -16,6 +16,7 @@ const mockTerminalEmulator = {
   cancelAgent: jest.fn(async () => undefined),
   execCommand: jest.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' })),
   runAgent: jest.fn(async (_agentId: string) => undefined),
+  runLocalPlanAgent: jest.fn(async (_agentId: string, _plan: string) => undefined),
 };
 
 jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
@@ -28,13 +29,19 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
+import { spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import {
   ATTENDED_EXECUTOR_NATIVE_CEILING_MS,
   attendedExecutorDeadlineMs,
+  cleanupOrphanAgentFiles,
+  registerLocalPlanAgent,
   runAgentNow,
   __setAttendedExecutorWaitForTests,
 } from '@/lib/agent-manager';
-import { decideExecutorOnlyRoute, isExecutorOnlyChain } from '@/lib/agent-attended-route';
+import { decideExecutorOnlyRoute, isExecutorOnlyChain, isLocalPlanAgent } from '@/lib/agent-attended-route';
 import { buildAgentPlanSpec } from '@/lib/agent-plan-spec';
 import { registeredRunOrigin, __resetRunOriginRegistryForTests } from '@/lib/agent-run-origin-registry';
 import { useAgentStore } from '@/store/agent-store';
@@ -130,10 +137,12 @@ function makeHarness(opts: {
   const originAtMarkerRead: string[] = [];
   let launched = false;
   let reads = 0;
-  mockTerminalEmulator.runAgent.mockImplementation(async () => {
+  const launch = async () => {
     launched = true;
     opts.onLaunch?.(state);
-  });
+  };
+  mockTerminalEmulator.runAgent.mockImplementation(launch);
+  mockTerminalEmulator.runLocalPlanAgent.mockImplementation(launch);
   const runCommand = jest.fn(async (cmd: string) => {
     commands.push(cmd);
     if (cmd.includes('# PLAN_SPEC_READ')) return opts.planText;
@@ -167,6 +176,7 @@ describe('Run now on an executor-only (article pipeline) chain', () => {
   let restoreWait: (() => void) | null = null;
   beforeEach(() => {
     mockTerminalEmulator.runAgent.mockReset();
+    mockTerminalEmulator.runLocalPlanAgent.mockReset();
     useAgentStore.getState().setAgents([]);
     useAgentStore.getState().setRunHistory({});
     useAgentStore.getState().setHalted(false);
@@ -209,6 +219,147 @@ describe('Run now on an executor-only (article pipeline) chain', () => {
     expect(h.originAtMarkerRead.every((o) => o === 'user')).toBe(true);
     expect(registeredRunOrigin(AGENT_ID)).toBe('event');
     expect(useAgentStore.getState().runHistory[AGENT_ID]?.at(-1)?.outputPreview).toBe('draft saved');
+  });
+
+  it('registers a manual Local LLM agent with an explicit PlanSpec tool in both saved files', async () => {
+    const write = jest.fn(async (_cmd: string) => {
+      expect(useAgentStore.getState().agents).toHaveLength(0);
+      return '';
+    });
+    const agent = await registerLocalPlanAgent('Local check', 'Write a short draft', write);
+    expect(useAgentStore.getState().agents).toContainEqual(agent);
+    expect(agent).toMatchObject({
+      schedule: null,
+      runOn: 'auto',
+      action: { type: 'draft' },
+      tool: { type: 'local', execution: 'plan-executor' },
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+    const batch = write.mock.calls[0][0];
+    expect(batch).toContain(`/.shelly/agents/${agent.id}.json.`);
+    expect(batch).toContain(`/plans/plan-agent-${agent.id}.json.`);
+    expect(batch.lastIndexOf(`/plans/plan-agent-${agent.id}.json`)).toBeLessThan(batch.lastIndexOf(`/.shelly/agents/${agent.id}.json`));
+    expect(batch.match(/"execution": "plan-executor"/g)).toHaveLength(2);
+    const plan = buildAgentPlanSpec(agent);
+    expect(plan.tool).toMatchObject({ type: 'local', execution: 'plan-executor' });
+    expect(plan.routeDecision.guard).toBe('configured-tool');
+    expect(plan.toolLadder).toEqual([]);
+    expect(plan.steps).toBeUndefined();
+  });
+
+  it('waits for local plan publication before sweeping orphaned files', async () => {
+    let finishWrite!: () => void;
+    let startedWriting!: () => void;
+    const inWrite = new Promise<void>((resolve) => { startedWriting = resolve; });
+    const writing = new Promise<string>((resolve) => { finishWrite = () => resolve(''); });
+    const registration = registerLocalPlanAgent('Local', 'test task', async () => {
+      startedWriting();
+      return writing;
+    });
+    await inWrite;
+    const sweep = jest.fn(async () => '');
+    const cleanup = cleanupOrphanAgentFiles(sweep);
+    await Promise.resolve();
+    expect(sweep).not.toHaveBeenCalled();
+    finishWrite();
+    const agent = await registration;
+    await cleanup;
+    expect(useAgentStore.getState().agents).toContainEqual(agent);
+    expect(sweep).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a failed install out of the roster and surfaces only a generic write error', async () => {
+    const write = jest.fn(async (_cmd: string) => '').mockRejectedValueOnce(new Error('synthetic private command text'));
+    await expect(registerLocalPlanAgent('Local', 'test task', write)).rejects.toThrow(t('agents.local_plan_create_failed'));
+    expect(useAgentStore.getState().agents).toHaveLength(0);
+    expect(write).toHaveBeenCalledTimes(2);
+    const cleanup = write.mock.calls[1][0];
+    expect(cleanup).toContain('rm -f');
+    expect(cleanup.match(/\.SHELLY_AGENT_\*\.tmp/g)).toHaveLength(3);
+  });
+
+  it('rolls back an installed script when the atomic plan write fails before rename', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-local-plan-'));
+    const failPlanWrite = [
+      'planDirs=0',
+      'mkdir() {',
+      '  if [[ "$2" == "$HOME/.shelly/agents/plans" ]]; then',
+      '    planDirs=$((planDirs + 1))',
+      '    if [[ "$planDirs" == 2 ]]; then return 43; fi',
+      '  fi',
+      '  command mkdir "$@"',
+      '}',
+    ].join('\n');
+    const runCommand = async (command: string) => {
+      const run = spawnSync('bash', [], {
+        input: failPlanWrite + '\n' + command.split('/home/shelly-test').join(home),
+        encoding: 'utf8',
+        env: { ...process.env, HOME: home },
+      });
+      if (run.status !== 0) throw new Error(run.stderr);
+      return run.stdout;
+    };
+    try {
+      await expect(registerLocalPlanAgent('Local', 'test task', runCommand)).rejects.toThrow(t('agents.local_plan_create_failed'));
+      expect(useAgentStore.getState().agents).toHaveLength(0);
+      expect(fs.readdirSync(path.join(home, '.shelly/agents/plans'))).toEqual([]);
+      expect(fs.readdirSync(path.join(home, '.shelly/agents')).filter((entry) => entry.includes('agent-lp'))).toEqual([]);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects credential-like input before creating or saving an agent', async () => {
+    const write = jest.fn(async () => '');
+    await expect(registerLocalPlanAgent('Local', 'token=synthetic_fixture_value', write)).rejects.toThrow(t('agents.local_plan_sensitive'));
+    expect(write).not.toHaveBeenCalled();
+    expect(useAgentStore.getState().agents).toHaveLength(0);
+  });
+
+  it('keeps a preexisting Local LLM agent on its legacy route', () => {
+    const agent: Agent = { ...baseAgent, tool: { type: 'local' } };
+    expect(isLocalPlanAgent(agent)).toBe(false);
+    expect(buildAgentPlanSpec(agent).tool).not.toHaveProperty('execution');
+  });
+
+  it('runs an explicit Local LLM agent through the native PlanSpec launch', async () => {
+    const agent: Agent = { ...baseAgent, tool: { type: 'local', execution: 'plan-executor' } };
+    useAgentStore.getState().setAgents([agent]);
+    const planText = planFor(agent);
+    const h = makeHarness({
+      planText,
+      onLaunch: (state) => startRun(state),
+      onMarkerRead: (n, state) => { if (n === 2) endRun(state); },
+    });
+
+    await runAgentNow(AGENT_ID, h.runCommand, { waitTimeoutMs: 2000, pollMs: 1 });
+
+    expect(mockTerminalEmulator.runLocalPlanAgent).toHaveBeenCalledWith(AGENT_ID, planText);
+    expect(mockTerminalEmulator.runAgent).not.toHaveBeenCalled();
+    expect(h.originAtMarkerRead.every((origin) => origin === 'user')).toBe(true);
+    expect(h.commands.filter((cmd) => cmd.includes(`plan-agent-${AGENT_ID}.json`)).every((cmd) => cmd.includes('# PLAN_SPEC_READ'))).toBe(true);
+  });
+
+  it('refuses a terminal trigger before stamping a Local LLM launch as user-initiated', async () => {
+    const agent: Agent = { ...baseAgent, tool: { type: 'local', execution: 'plan-executor' } };
+    useAgentStore.getState().setAgents([agent]);
+    const h = makeHarness({ planText: planFor(agent) });
+    await expect(runAgentNow(AGENT_ID, h.runCommand, { terminalRequest: true })).rejects.toThrow(t('agents.local_plan_attended'));
+    expect(mockTerminalEmulator.runLocalPlanAgent).not.toHaveBeenCalled();
+  });
+
+  it.each(['unmarked', 'different prompt', 'secret guard', 'UTF-8 BOM'])('refuses an explicit Local LLM launch with a %s plan', async (failure) => {
+    const agent: Agent = { ...baseAgent, tool: { type: 'local', execution: 'plan-executor' } };
+    useAgentStore.getState().setAgents([agent]);
+    const disk = buildAgentPlanSpec(agent);
+    if (failure === 'unmarked') delete disk.tool.execution;
+    if (failure === 'different prompt') disk.prompt = 'different task';
+    if (failure === 'secret guard') disk.routeDecision.guard = 'secret';
+    const h = makeHarness({ planText: (failure === 'UTF-8 BOM' ? '\uFEFF' : '') + JSON.stringify(disk) });
+
+    await expect(runAgentNow(AGENT_ID, h.runCommand)).rejects.toThrow(t('agents.local_plan_not_ready'));
+    expect(mockTerminalEmulator.runLocalPlanAgent).not.toHaveBeenCalled();
+    expect(mockTerminalEmulator.runAgent).not.toHaveBeenCalled();
   });
 
   it('a scheduled run holding the executor lock → no second run; its refusal is this run\'s result', async () => {

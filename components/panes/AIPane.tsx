@@ -552,19 +552,16 @@ export default function AIPane() {
     if (!pendingExternalPrompt) return;
     const taken = useAIPaneStore.getState().takePendingExternalPrompt();
     if (taken?.text) {
-      if (taken.source === 'terminal-request') {
-        // `shelly agent add` (lib/agent-add-queue.ts): the text was NOT typed
-        // by the user — it came from the terminal (e.g. Codex driven by the
-        // ChatGPT app). Say so plainly before the request enters the normal
-        // `@agent` flow, and keep every registration confirm-gated while it
-        // may still be in its follow-up turns.
+      if (taken.source === 'terminal-request' || taken.source === 'terminal-input') {
+        // Typed terminal commands and queued CLI requests show their actual
+        // entry point. Both use the terminal registration confirmation policy.
         const conversationKey = resolveAiPaneStoreKey(paneId);
         markTerminalAgentRequest(conversationKey);
         const store = useAIPaneStore.getState();
         store.addMessage(conversationKey, {
           id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           role: 'assistant',
-          content: t('agents.terminal_request_origin'),
+          content: t(taken.source === 'terminal-input' ? 'agents.terminal_input_origin' : 'agents.terminal_request_origin'),
           timestamp: Date.now(),
         });
         // The request id rides on THIS dispatch (→ the parsed draft's

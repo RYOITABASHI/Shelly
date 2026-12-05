@@ -2,10 +2,9 @@
  * lib/agent-ingress-taint.ts — per-agent "ingress taint" (DEFERRED.md P1
  * "MCP の入口（ingress）に外部入力の印（taint）を付ける", item 2, Inc 3).
  *
- * An agent created or changed by a request that came in through Shelly's MCP
- * server carries a mark; later increments refuse its CLI writes / external
- * sends without the owner. Inc 3 is storage only: nothing here refuses
- * anything yet, and nothing here asks the owner anything (no new prompts).
+ * A terminal request carries a terminal mark, or an MCP mark when its MCP
+ * origin is known. Native and attended runs consult this store before using
+ * restricted capabilities.
  *
  * The state is native (AgentIngressTaint.kt: Keystore-MAC'd prefs, re-keyed on
  * every write) so that the shell cannot edit or roll it back; deleting it from
@@ -41,7 +40,7 @@ import { logWarn } from '@/lib/debug-logger';
 import { getConnectorSecret } from '@/lib/secure-store';
 import { MCP_TOKEN_CONNECTOR_ID, MCP_TOKEN_FIELD } from '@/lib/mcp-token';
 
-export type AgentIngressSource = 'mcp';
+export type AgentIngressSource = 'mcp' | 'terminal';
 export type AgentIngressStatusKind = 'empty' | 'ok' | 'unreadable' | 'overflow' | 'unavailable';
 
 export type AgentIngressEntry = {
@@ -115,14 +114,14 @@ export function parseAgentIngressStatus(raw: unknown): AgentIngressStatus {
     const r = e as Record<string, unknown>;
     if (
       !isValidIngressAgentId(r.agentId) ||
-      r.source !== 'mcp' ||
+      (r.source !== 'mcp' && r.source !== 'terminal') ||
       typeof r.principal !== 'string' ||
       !PRINCIPAL_RE.test(r.principal) ||
       typeof r.at !== 'number'
     ) {
       return UNREADABLE;
     }
-    entries.push({ agentId: r.agentId, source: 'mcp', principal: r.principal, at: r.at });
+    entries.push({ agentId: r.agentId, source: r.source, principal: r.principal, at: r.at });
   }
   return { status: rec.status as AgentIngressStatusKind, overflow: rec.overflow === true, entries };
 }
@@ -207,10 +206,14 @@ export async function markAgentIngress(
   source: AgentIngressSource = 'mcp',
   principal = '',
 ): Promise<AgentIngressWriteResult> {
-  if (!isValidIngressAgentId(agentId) || source !== 'mcp' || !PRINCIPAL_RE.test(principal)) {
+  if (!isValidIngressAgentId(agentId) || (source !== 'mcp' && source !== 'terminal') || !PRINCIPAL_RE.test(principal)) {
     return { ok: false, status: await agentIngressStatus() };
   }
-  return callWrite('markAgentIngress', [agentId, source, principal]);
+  const result = await callWrite('markAgentIngress', [agentId, source, principal]);
+  if (source === 'terminal' && !result.status.entries.some((e) => e.agentId === agentId)) {
+    return { ok: false, status: result.status };
+  }
+  return result;
 }
 
 /** Owner action only (typed chat / Settings). No effect while 'unreadable' — use resetAgentIngress. */

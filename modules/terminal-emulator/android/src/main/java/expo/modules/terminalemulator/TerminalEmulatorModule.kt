@@ -1221,6 +1221,20 @@ class TerminalEmulatorModule : Module() {
             null
         }
 
+        AsyncFunction("runLocalPlanAgent") { agentId: String, planText: String ->
+            val context = requireReactContext()
+            val sha = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(planText.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+            val intent = Intent(context, TerminalSessionService::class.java).apply {
+                action = TerminalSessionService.ACTION_RUN_AGENT
+                putExtra(TerminalSessionService.EXTRA_AGENT_ID, agentId)
+                putExtra(TerminalSessionService.EXTRA_RUN_ORIGIN, "user")
+                putExtra(TerminalSessionService.EXTRA_LOCAL_PLAN_SHA256, sha)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+            null
+        }
+
         // MCP typed ops (McpRunTickets.kt): an agent run started through MCP
         // `run_agent`. NOT runAgent above: that is the only producer of origin
         // "user", which an MCP run must never get. Writes the `accepted` ticket
@@ -1563,36 +1577,6 @@ class TerminalEmulatorModule : Module() {
         AsyncFunction("getMcpNativeIngress") {
             val context = appContext.reactContext ?: return@AsyncFunction "{\"ok\":false}"
             McpNativeIngress.snapshotJson(context)
-        }
-
-        AsyncFunction("bringMcpApprovalToForeground") Coroutine { waitUntilMs: Double ->
-            // The foreground helper waits for the overlay draw on the main thread.
-            withContext(Dispatchers.IO) {
-                val context = appContext.reactContext ?: return@withContext "failed"
-                if (!waitUntilMs.isFinite() || waitUntilMs >= Long.MAX_VALUE.toDouble()) {
-                    return@withContext "failed"
-                }
-                val deadline = waitUntilMs.toLong()
-                if (deadline <= System.currentTimeMillis()) return@withContext "failed"
-
-                when (McpApprovalForeground.blocker(context)) {
-                    McpInstallOpDecision.FG_LOCKED -> "locked"
-                    McpInstallOpDecision.FG_NO_OVERLAY -> "no_overlay"
-                    null -> {
-                        val handle = McpApprovalForeground.show(
-                            context,
-                            deadline,
-                            McpApprovalForeground.Destination.Shelly,
-                            canPresent = {
-                                System.currentTimeMillis() < deadline &&
-                                    McpApprovalForeground.blocker(context) == null
-                            },
-                        )
-                        if (handle != null) "started" else "failed"
-                    }
-                    else -> "failed"
-                }
-            }
         }
 
         // Settings "Sign out of Codex": OFF + stop the tracked host + sweep

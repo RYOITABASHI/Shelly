@@ -11,6 +11,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { createHash } from 'crypto';
+import { spawnSync } from 'child_process';
 import {
   ENV_SECRET_MAX_STAGE_BYTES,
   ENV_SECRET_NAMES,
@@ -32,6 +33,42 @@ const verify = require('../scripts/shelly-env-secret-verify.js');
 const SECRET = 'test-value-0123456789';
 const SHA = createHash('sha256').update(SECRET).digest('hex');
 const good = { name: 'AIDB_API_KEY', expectedSha256: SHA, expectedBytes: SECRET.length };
+
+it('the file-drop helper emits the native origin-bound test vector and keeps the raw key out of its output', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-llm-stage-'));
+  const stage = path.join(dir, 'local-llm-key.stage');
+  try {
+    fs.writeFileSync(stage, SECRET + '\n');
+    const declare = (url: string) => spawnSync('python3', [path.join(root, 'scripts/local-llm-stage-proof.py'), url, stage], { encoding: 'utf8' });
+    const accepted = declare('http://192.168.1.10:8080/v1');
+    expect(accepted.status).toBe(0);
+    expect(accepted.stderr).toBe('');
+    expect(JSON.parse(accepted.stdout)).toEqual({
+      name: 'LOCAL_LLM_API_KEY', expectedBytes: 22, expectedSha256: 'c40eda7438b35965e6d174ac9900e02ac0e5ca86928e6c3995be52f355b85e80',
+    });
+    for (const host of ['0300.0250.01.012', '192.168.266', '0xc0a8010a', '3232235786', '192.168.1.10.']) {
+      const url = 'http://' + host + ':8080';
+      expect(require('../scripts/shelly-capability-broker.js').localLlmEndpoint(url).origin).toBe('http://192.168.1.10:8080');
+      const refused = declare(url);
+      expect(refused.status).toBe(2);
+      expect(refused.stdout).toBe('');
+    }
+    const invalid = declare('http://user@192.168.1.10:8080');
+    expect(invalid.status).toBe(2);
+    expect(invalid.stdout).toBe('');
+    expect(invalid.stderr).not.toContain(SECRET);
+    expect(fs.readFileSync(stage, 'utf8')).toBe(SECRET + '\n');
+    fs.writeFileSync(stage, SECRET);
+    const unicodeUrl = 'https://bücher.example.test/v1';
+    const brokerOrigin = require('../scripts/shelly-capability-broker.js').localLlmEndpoint(unicodeUrl).origin;
+    expect(brokerOrigin).toBe('https://xn--bcher-kva.example.test');
+    expect(JSON.parse(declare(unicodeUrl).stdout).expectedSha256).toBe('ede9a719530e6036a0fd6ed350044de3c0d91f6feb662109add730a7088f334e');
+    expect(declare(unicodeUrl).stdout).toBe(declare(brokerOrigin).stdout);
+    expect(declare('https://faß.example.test').status).toBe(2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 describe('validateEnvSecretArgs', () => {
   it('accepts exactly the three arguments', () => {

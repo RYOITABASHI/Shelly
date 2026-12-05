@@ -33,17 +33,9 @@ import { logInfo, logError } from '@/lib/debug-logger';
 import { normalizeWebhookHostAllowlist } from '@/lib/webhook-host-allowlist';
 import { GROQ_DEFAULT_MODEL } from '@/lib/groq';
 import { DEFAULT_FRONT_AGENT, normalizeFrontAgent } from '@/lib/front-agent';
+import { buildEnvSyncCommand } from '@/lib/agent-env-sync-command';
 
 // ─── Defaults ────────────────────────────────────────────────────────────────
-
-function shQuote(value: string): string {
-  return `'${value.replace(/'/g, "'\\''")}'`;
-}
-
-function dotenvValue(value: string): string {
-  const normalized = value.trim().replace(/[\r\n]/g, '');
-  return `'${normalized.replace(/'/g, "'\\''")}'`;
-}
 
 const SOCIAL_CONNECTORS_STORAGE_KEY = 'shelly_social_connectors';
 
@@ -67,47 +59,6 @@ export type AppSettings = BaseAppSettings & {
    *  "unresolved" until registered. Max 32, each ^[a-z0-9-]{1,40}$. */
   hayatoChatSlugs?: string[];
 };
-
-/** Build the same replace-lines-in-.env shell command updateSettings uses.
- *  `removeKeys` additionally strips exact `KEY=` lines (connector removal).
- *  Exact keys, NOT an open-ended prefix sweep: `^SOCIAL_CONNECTOR_MASTODON_`
- *  would also match a sibling connector id "mastodon-2"
- *  (SOCIAL_CONNECTOR_MASTODON_2_*), silently wiping its secrets — found in
- *  the 2026-07-22 pre-merge review of this feature. */
-function buildEnvSyncCommand(
-  envUpdates: Array<[string, string]>,
-  removeKeys: string[] = [],
-  /** Also strip `drop` unless every `key=` line already on disk equals the new
-   *  line for `key` (checked inside the locked rewrite; a rewrite that cannot
-   *  take the lock does nothing). Used to unbind LOCAL_LLM_API_KEY from a
-   *  changed LOCAL_LLM_URL. */
-  dropWhenChanged?: { key: string; drop: string },
-): string {
-  const patterns = [
-    ...envUpdates.map(([key]) => `^${key}=`),
-    ...removeKeys.map((key) => `^${key}=`),
-  ];
-  const grepPattern = patterns.join('|');
-  const lines = envUpdates
-    .map(([key, value]) => `printf '%s\\n' ${shQuote(`${key}=${dotenvValue(value)}`)}`)
-    .join('; ');
-  const emit = lines ? `; ${lines}` : '';
-  let rewrite = `(grep -Ev '${grepPattern}' ~/.shelly/agents/.env 2>/dev/null || true${emit}) > ~/.shelly/agents/.env.tmp && mv ~/.shelly/agents/.env.tmp ~/.shelly/agents/.env && chmod 600 ~/.shelly/agents/.env`;
-  const changedEntry = dropWhenChanged && envUpdates.find(([key]) => key === dropWhenChanged.key);
-  if (dropWhenChanged && changedEntry) {
-    const newLine = `${changedEntry[0]}=${dotenvValue(changedEntry[1])}`;
-    // The broker reads these two keys only from canonical `KEY=` lines (its
-    // canonicalEnvValue); every other ASCII spelling (leading space, `export`,
-    // space before `=`, duplicates) also counts as changed and is removed.
-    const anyForm = (key: string) => `^[[:space:]]*(export[[:space:]]+)?${key}[[:space:]]*=`;
-    rewrite =
-      `[ "$env_lock_acquired" -eq 1 ] || exit 75; ` +
-      `env_pat='${grepPattern}|${anyForm(dropWhenChanged.key)}'; env_old=$(grep -E '${anyForm(dropWhenChanged.key)}' ~/.shelly/agents/.env 2>/dev/null); ` +
-      `[ "$env_old" = ${shQuote(newLine)} ] || env_pat="$env_pat|${anyForm(dropWhenChanged.drop)}"; ` +
-      `(grep -Ev "$env_pat" ~/.shelly/agents/.env 2>/dev/null || true${emit}) > ~/.shelly/agents/.env.tmp && mv ~/.shelly/agents/.env.tmp ~/.shelly/agents/.env && chmod 600 ~/.shelly/agents/.env`;
-  }
-  return `mkdir -p ~/.shelly/agents/locks && (env_lock=~/.shelly/agents/locks/env.lock; env_lock_acquired=0; env_lock_attempt=0; while [ "$env_lock_attempt" -lt 20 ]; do if mkdir "$env_lock" 2>/dev/null; then env_lock_acquired=1; break; fi; env_lock_attempt=$((env_lock_attempt + 1)); sleep 0.05; done; cleanup_env_lock() { if [ "$env_lock_acquired" -eq 1 ]; then rmdir "$env_lock" 2>/dev/null || true; fi; }; trap cleanup_env_lock EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; ${rewrite})`;
-}
 
 /** Queue an .env sync without clobbering an undrained pending one (the
  *  pendingEnvSync slot is last-write-wins; chaining preserves both). */

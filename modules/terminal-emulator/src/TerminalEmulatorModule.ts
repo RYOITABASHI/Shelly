@@ -54,6 +54,7 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   stopSessionService(): Promise<void>;
   updateSessionNotification(info: string): Promise<void>;
   runAgent(agentId: string): Promise<void>;
+  runLocalPlanAgent(agentId: string, planText: string): Promise<void>;
   /** Emits "onAgentKeepAliveTick" every second from a native thread until
    *  stopped or timed out (lib/agent-keepalive.ts). */
   startAgentKeepAlive?(timeoutMs: number): Promise<void>;
@@ -136,7 +137,6 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   ingressHandoffLive(callId: string): Promise<boolean>;
   completeIngressHandoff(callId: string, body: string): Promise<boolean>;
   attachIngressPresentation(callId: string, deadline: number): Promise<string | null>;
-  bringMcpApprovalToForeground(waitUntilMs: number): Promise<string>;
   setNotificationReplyEnabled(enabled: boolean): Promise<void>;
   sendNotificationReply(packageName: string, replyText: string): Promise<boolean>;
   findDmPairingCandidates(code: string): Promise<Array<{

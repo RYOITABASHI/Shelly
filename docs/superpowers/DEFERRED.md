@@ -16,6 +16,8 @@
 
 ## History
 
+- 2026-12-05: Codex (`feat/llm-box-bundle2`, executor v78) added an in-app manual PlanSpec Local LLM agent, slot pinning and cache audit, and origin-bound staged-key application. The post-merge Android acceptance remains open (see P1 below).
+
 - 2026-12-03: Codex recorded the native prepare rule ownership decision and the remaining MCP ingress bundles 2h-2 and 2h-3 under P1.
 
 - 2026-12-04: CC (`feat/llm-box-remote-local`, executor v77) let a PlanSpec `local` step use a remote OpenAI-compatible `LOCAL_LLM_URL` through the broker's new `local-llm` auth ref (Bearer `LOCAL_LLM_API_KEY`), and made `LOCAL_LLM_API_KEY` stageable via `apply_staged_env_secret`. Implemented; on-device verification and the legacy `.sh` path open; see P1 “リモートのローカル LLM エンドポイント”.
@@ -120,9 +122,10 @@
 ### リモートのローカル LLM エンドポイント（`local-llm` auth ref）— 実装済み・実機未検証 (P1)（2026-12-04、ブランチ `feat/llm-box-remote-local`、executor v77）
 
 - **実装済み**: PlanSpec の `local` ステップは `LOCAL_LLM_URL` が非ループバックのとき、broker の `local-llm` 参照（`AUTH_REFS` の外に別定義、`lib/capability-envelope.ts` の `LOCAL_LLM_AUTH_REF` と broker が一致）で `LOCAL_LLM_API_KEY` を `Authorization: Bearer` として送る。broker は鍵ファイル（`~/.shelly/agents/.env`）から `LOCAL_LLM_URL` を自分で読み、そのオリジン（scheme・host・port）と一致するリクエストにだけ鍵を使う。平文 http はそのエンドポイントのホストがプライベート網（RFC 1918・100.64/10・ULA・`*.ts.net`・1 ラベル名）のときだけ。鍵が無ければ executor が TOOL_DENY（他のバックエンドへ落ちない）、tainted 実行はリモートを使わない（v77 前と同じ結果）。ループバックのリクエストは不変。DNS 名は broker が解決し、ループバックのアドレス（と平文 http なら非プライベート）が 1 つでもあれば拒否、確認したアドレスに直接接続（環境のプロキシは使わない）。tainted は broker でも拒否（`--approved` でも不可）、caller ヘッダー不可、鍵ファイルは 1 回の open で fstat と読み取り。Settings が `LOCAL_LLM_URL` を書くとき、ロック内で `.env` 上の URL 行と新しい行を比べ、完全一致でなければ同じ書き換えで `LOCAL_LLM_API_KEY` を消す（ロックが取れなければ書き換えない。URL を変えたら鍵を再ステージする）。broker はこの 2 つのキーを正規形の行（行頭がちょうど `KEY=`、`export`・前置空白・BOM なし）からだけ読む（Settings とステージ配置が書く形）。IP は表記によらず（IPv4-mapped・展開形・NAT64 を含む）バイト単位で分類し、ループバック・未指定・リンクローカルには鍵を送らない。`apply_staged_env_secret` は `LOCAL_LLM_API_KEY`（`local-llm-key.stage`）を受け付け、検証は `not_run`。テスト: `__tests__/plan-executor-remote-local-llm.test.ts`。
-- **未了**: (1) 実機での接続確認（設定 → `localLlmUrl` にリモート URL、鍵のステージと配置、エージェント 1 回実行、broker 監査に `local-llm`）。(2) 旧 `.sh` 経路（`lib/agent-executor.ts` の `ensure_local_llm_server` 後の local 呼び出し）は Authorization を付けないため、リモートの鍵付きサーバーには 401 で失敗する（無音の成功にはならない）。(3) リモートの思考モデルは `reasoning_content` に予算を使うので、`max_tokens` 2048 / 1024 で本文が空になりうる（`enable_thinking:false` は送っている）。トークン予算・スロット固定（`id_slot`）・キャッシュ観測は次のバンドル。
+- **未了**: (1) 実機での接続確認（設定 → `localLlmUrl` にリモート URL、鍵のステージと配置、エージェント 1 回実行、broker 監査に `local-llm`）。(2) 旧 `.sh` 経路（`lib/agent-executor.ts` の `ensure_local_llm_server` 後の local 呼び出し）は Authorization を付けないため、リモートの鍵付きサーバーには 401 で失敗する（無音の成功にはならない）。(3) リモートの思考モデルは `reasoning_content` に予算を使うので、`max_tokens` 2048 / 1024 で本文が空になりうる（`enable_thinking:false` は送っている）。トークン予算の調整は継続課題。スロット固定（`id_slot`）・キャッシュ観測は束2で実装し、実機の受け入れで確認する。
 - **既知の制限**: (4) `chatEndpoint()` は `LOCAL_LLM_URL` の末尾に `/v1/chat/completions` を文字列で足すので、クエリ付きの URL（`…?x=1`）だとパスがクエリの中に入る（オリジンは一致するので broker は通す）。ループバックの URL も同じ関数で作り、そのバイト一致を保つため今回は変えていない。(5) DNS 名の平文 http は解決した最初のアドレスだけに接続する（デュアルスタックのフォールバックなし）。
-- **残るリスク（Codex 第 7 回レビューで指摘、オーナー操作の順序の問題として今回は対象外）**: ステージした `LOCAL_LLM_API_KEY` は、配置（`apply_staged_env_secret`）の時点の `LOCAL_LLM_URL` には紐づかない。ステージ後・配置前に Settings で URL を変えると、古いサーバー用の鍵が新しい URL の下に入る。ステージも配置の承認（タップ／オーナーが設定した常時許可）もオーナーの操作なので、攻撃経路ではない。塞ぐなら、ステージ要求に意図したオリジンを持たせ、`StagedEnvSecretStore` のロック内の書き込みで `.env` の `LOCAL_LLM_URL` と照合する（Kotlin、JVM テスト要）。
+- **束2で対応済み、実機未検証**: `LOCAL_LLM_API_KEY` のステージ元は、鍵ファイルの正確なバイト列を意図した HTTP(S) オリジンに束縛するダイジェストを `scripts/local-llm-stage-proof.py` で生成する。ファイル形式と配置先は従来どおり。配置処理は Settings と同じ .env ロック下で適用時のオリジンと照合する。Android 受け入れでは、Sidebar のマイエージェントから手動 Local LLM エージェントを登録し、`read_agent_audit` の `source: "broker"` で `authRef: "local-llm"` / `status: 200` を確認する。
+- **束2の運用範囲**: スロットの同時実行制限は同一 Shelly ホームの Linux/Android broker 間で共有する。別端末や外部クライアントの同時利用はサーバー側の管理が必要。監査用の応答コピーは 2 MiB が上限で、それを超える応答にはキャッシュ指標を記録しない。一部の曖昧な Unicode ホスト名は、ブラウザと同じ ASCII 表記を Settings とステージの両方に指定する。
 
 ### ステージ済みシークレット配置 op `apply_staged_env_secret` — 実装済み・実機未検証 (P1)（2026-12-03、ブランチ `feat/apply-staged-env-secret`）
 
