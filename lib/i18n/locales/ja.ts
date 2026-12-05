@@ -2789,6 +2789,7 @@ const ja: Record<string, string> = {
   'mcp.approval_update_pipeline_config_web_search': 'Web 検索の内容が変わります：{{pipelines}}。承認すると、これらのパイプラインの Web 検索への同意が新しい内容で更新されます。',
   'mcp.approval_update_pipeline_config_detail': '{{basename}}（{{bytes}} バイト）\n変更するパイプライン: {{pipelines}}\n再構築するエージェント: {{agents}}',
   'mcp.approval_title': 'Shelly MCPサーバー: 承認が必要です',
+  'mcp.approval_waiting': 'MCPリクエストの承認待ち',
   'mcp.approval_risk_label': 'リスク',
   'mcp.approval_hint': 'この要求は、あなたがShelly上で何か操作したのではなく、同一ネットワーク上のMCPクライアント（例: Claude Code）から届いたものです。',
   'mcp.approval_deny': '拒否',

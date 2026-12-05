@@ -136,6 +136,7 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   ingressHandoffLive(callId: string): Promise<boolean>;
   completeIngressHandoff(callId: string, body: string): Promise<boolean>;
   attachIngressPresentation(callId: string, deadline: number): Promise<string | null>;
+  bringMcpApprovalToForeground(waitUntilMs: number): Promise<string>;
   setNotificationReplyEnabled(enabled: boolean): Promise<void>;
   sendNotificationReply(packageName: string, replyText: string): Promise<boolean>;
   findDmPairingCandidates(code: string): Promise<Array<{

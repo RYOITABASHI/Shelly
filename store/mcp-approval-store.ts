@@ -30,6 +30,8 @@ export interface McpApprovalRequest {
   summary: string;
   /** Full command / path+content preview shown in the modal body. */
   detail: string;
+  /** Deadline of the bridge's existing approval timer, in epoch milliseconds. */
+  expiresAt?: number;
   /** Pipelines whose web-search consent binding may be updated by this approval. */
   webSearchChangedPipelineIds?: readonly string[];
   /** Risk label for run_command (from lib/command-safety.ts), if applicable. */

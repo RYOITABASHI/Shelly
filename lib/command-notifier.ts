@@ -7,11 +7,11 @@ import { AppState } from 'react-native';
 
 const THRESHOLD_MS = 10_000; // 10 seconds
 
-// Set notification handler (silent in foreground)
+// Approval fallbacks may arrive during Android's foreground-to-background transition.
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
+  handleNotification: async (notification) => ({
     shouldShowAlert: true,
-    shouldPlaySound: false,
+    shouldPlaySound: notification.request.content.data?.mcpApproval === true,
     shouldSetBadge: false,
     shouldShowBanner: true,
     shouldShowList: true,
