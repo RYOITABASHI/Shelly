@@ -625,7 +625,7 @@ export async function registerLocalPlanAgent(
       id, name, description: '', prompt,
       tool: { type: 'local', execution: 'plan-executor' },
       action: { type: 'draft' }, runOn: 'auto', schedule: null,
-      outputPath: `$HOME/.shelly/agents/${id}`,
+      outputPath: `$HOME/agent-output/${id}`,
     });
     try {
       await installAgent(agent, runCommand);

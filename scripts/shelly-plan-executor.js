@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=78
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=79
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -328,7 +328,8 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // v77: a remote LOCAL_LLM_URL (owner's llama.cpp server) is reached through the
 // broker's `local-llm` auth ref with LOCAL_LLM_API_KEY; loopback is unchanged.
 // v78: stable remote local-LLM slots, queued dispatch and cache observations.
-const EXECUTOR_SCRIPT_VERSION = 78;
+// v79: route legacy surface-created Local LLM draft paths into agent-output.
+const EXECUTOR_SCRIPT_VERSION = 79;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -11973,7 +11974,15 @@ function draftDestinationForStamps(paths, plan, config, { date, time }) {
     .replace(/\{slug\}/g, plan.output && plan.output.slug ? plan.output.slug : plan.agent.id)
     .replace(/\{time\}/g, time);
   if (!/\.(md|markdown|txt)$/i.test(rel)) rel += '.md';
-  return { dest: path.join(plan.output.outputDir, rel), rel, useGlobalOutput: false };
+  // Build 3337 stored the private registration directory as the surface
+  // agent's output. Run now verifies that original PlanSpec byte-for-byte.
+  // Route only that legacy directory to the current per-agent draft location.
+  let outputDir = plan.output.outputDir;
+  if (plan.tool?.type === 'local' && plan.tool.execution === 'plan-executor' &&
+      outputDir === path.join(paths.home, '.shelly', 'agents', plan.agent.id)) {
+    outputDir = path.join(paths.home, 'agent-output', plan.agent.id);
+  }
+  return { dest: path.join(outputDir, rel), rel, useGlobalOutput: false };
 }
 
 // Keyword-routed Obsidian subfolder for content-studio agents. Mirrors the
@@ -13959,6 +13968,12 @@ async function requestModelContentWithLadder(paths, opts, plan, config, checkQua
       // a research step can read Perplexity's citations/search_results (or
       // Gemini's groundingChunks) sidecar — extractModelContent keeps only
       // the assistant text, which never contains the source URLs.
+      if (attemptPlan.tool.type === 'local' && attemptPlan.tool.execution === 'plan-executor') {
+        appendJsonl(paths.planAuditFile, {
+          ts: new Date().toISOString(), kind: 'plan.executor', event: 'local_generation_completed',
+          agentId: plan.agent.id, target: request.authRef === LOCAL_LLM_AUTH_REF ? 'remote' : 'loopback',
+        });
+      }
       return { resultText: resultText, usedTool: attemptPlan.tool, response: response, control: control };
     } catch (error) {
       if (opts && opts.branchCtl && opts.branchCtl.restartTool) throw new BranchRestart(opts.branchCtl.restartTool);

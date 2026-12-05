@@ -268,10 +268,19 @@ describe('shelly-capability-broker: mid-run host approval (nonce/host/run bindin
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  function firstRequestFile(): string {
-    const files = fs.readdirSync(approvalDir).filter((f) => f.endsWith('.json'));
-    expect(files.length).toBe(1);
-    return path.join(approvalDir, files[0]);
+  async function waitForRequestFile(): Promise<string> {
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (fs.existsSync(approvalDir)) {
+        const files = fs.readdirSync(approvalDir).filter((file) => file.endsWith('.json'));
+        if (files.length > 0) {
+          expect(files).toHaveLength(1);
+          return path.join(approvalDir, files[0]);
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`No broker approval request appeared in ${approvalDir} within 5 seconds`);
   }
 
   function writeReply(requestFile: string, overrides: Partial<{ runId: string; host: string; nonce: string; decision: string }> = {}) {
@@ -292,9 +301,7 @@ describe('shelly-capability-broker: mid-run host approval (nonce/host/run bindin
       url: 'https://hooks.example.com/incoming',
       approval: { dir: approvalDir, replyDir: approvalReplyDir, runId: 'run-a', timeoutSeconds: 5 },
     });
-    // Give the broker a moment to write the request before it's resolved.
-    await new Promise((r) => setTimeout(r, 300));
-    const reqFile = firstRequestFile();
+    const reqFile = await waitForRequestFile();
     const req = JSON.parse(fs.readFileSync(reqFile, 'utf8'));
     expect(req.type).toBe('cap-broker-host');
     expect(req.runId).toBe('run-a');
@@ -312,8 +319,7 @@ describe('shelly-capability-broker: mid-run host approval (nonce/host/run bindin
       url: 'https://hooks.example.com/incoming',
       approval: { dir: approvalDir, replyDir: approvalReplyDir, runId: 'run-b', timeoutSeconds: 10 },
     });
-    await new Promise((r) => setTimeout(r, 300));
-    const reqFile = firstRequestFile();
+    const reqFile = await waitForRequestFile();
     writeReply(reqFile);
     const r = await runPromise;
     // The request itself then goes out over the network and fails DNS
@@ -330,8 +336,7 @@ describe('shelly-capability-broker: mid-run host approval (nonce/host/run bindin
       url: 'https://hooks.example.com/incoming',
       approval: { dir: approvalDir, replyDir: approvalReplyDir, runId: 'run-c', timeoutSeconds: 10 },
     });
-    await new Promise((r) => setTimeout(r, 300));
-    const reqFile = firstRequestFile();
+    const reqFile = await waitForRequestFile();
     writeReply(reqFile, { nonce: 'not-the-real-nonce' });
     const r = await runPromise;
     expect(r.code).toBe(41);
@@ -343,8 +348,7 @@ describe('shelly-capability-broker: mid-run host approval (nonce/host/run bindin
       url: 'https://hooks.example.com/incoming',
       approval: { dir: approvalDir, replyDir: approvalReplyDir, runId: 'run-c2', timeoutSeconds: 10 },
     });
-    await new Promise((r) => setTimeout(r, 300));
-    const reqFile = firstRequestFile();
+    const reqFile = await waitForRequestFile();
     writeReply(reqFile, { host: 'evil.example.com' });
     const r = await runPromise;
     expect(r.code).toBe(41);
