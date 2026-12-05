@@ -2828,6 +2828,7 @@ const en: Record<string, string> = {
   'mcp.approval_update_pipeline_config_web_search': 'Web search content will change for {{pipelines}}. Approving updates any existing web search consent for these pipelines to cover the new content.',
   'mcp.approval_update_pipeline_config_detail': '{{basename}} ({{bytes}} bytes)\nChanged pipelines: {{pipelines}}\nAgents to rebuild: {{agents}}',
   'mcp.approval_title': 'Shelly MCP server: approval needed',
+  'mcp.approval_waiting': 'MCP approval waiting',
   'mcp.approval_risk_label': 'Risk',
   'mcp.approval_hint': 'This came from an MCP client on your network (e.g. Claude Code), not from you tapping something in Shelly.',
   'mcp.approval_deny': 'Deny',
