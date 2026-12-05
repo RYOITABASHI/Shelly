@@ -11,6 +11,15 @@
 jest.mock('@/lib/home-path', () => ({
   getHomePath: () => '/home/shelly-test',
 }));
+let mockLocalLlmSettingsReady = true;
+jest.mock('@/store/settings-store', () => ({
+  useSettingsStore: {
+    getState: () => ({
+      isLocalLlmSettingsReady: mockLocalLlmSettingsReady,
+      settings: { localLlmUrl: 'http://127.0.0.1:8080', localLlmModel: 'test-model' },
+    }),
+  },
+}));
 
 const mockTerminalEmulator = {
   cancelAgent: jest.fn(async () => undefined),
@@ -175,6 +184,7 @@ const endRun = (s: State, log: Record<string, unknown> = executorLog()) => {
 describe('Run now on an executor-only (article pipeline) chain', () => {
   let restoreWait: (() => void) | null = null;
   beforeEach(() => {
+    mockLocalLlmSettingsReady = true;
     mockTerminalEmulator.runAgent.mockReset();
     mockTerminalEmulator.runLocalPlanAgent.mockReset();
     useAgentStore.getState().setAgents([]);
@@ -338,6 +348,30 @@ describe('Run now on an executor-only (article pipeline) chain', () => {
     expect(mockTerminalEmulator.runAgent).not.toHaveBeenCalled();
     expect(h.originAtMarkerRead.every((origin) => origin === 'user')).toBe(true);
     expect(h.commands.filter((cmd) => cmd.includes(`plan-agent-${AGENT_ID}.json`)).every((cmd) => cmd.includes('# PLAN_SPEC_READ'))).toBe(true);
+  });
+
+  it('refuses to launch a Local LLM agent if Settings cannot be synced', async () => {
+    const agent: Agent = { ...baseAgent, tool: { type: 'local', execution: 'plan-executor' } };
+    useAgentStore.getState().setAgents([agent]);
+    const h = makeHarness({ planText: planFor(agent) });
+    const runCommand = async (cmd: string) => {
+      if (cmd.startsWith('# agent env settings update')) throw new Error('simulated write failure');
+      return h.runCommand(cmd);
+    };
+
+    await expect(runAgentNow(AGENT_ID, runCommand)).rejects.toThrow(t('agents.local_plan_settings_sync_failed'));
+    expect(mockTerminalEmulator.runLocalPlanAgent).not.toHaveBeenCalled();
+  });
+
+  it('leaves the agent env alone when the Local LLM settings are unavailable', async () => {
+    mockLocalLlmSettingsReady = false;
+    const agent: Agent = { ...baseAgent, tool: { type: 'local', execution: 'plan-executor' } };
+    useAgentStore.getState().setAgents([agent]);
+    const h = makeHarness({ planText: planFor(agent) });
+
+    await expect(runAgentNow(AGENT_ID, h.runCommand)).rejects.toThrow(t('agents.local_plan_settings_sync_failed'));
+    expect(h.commands.some((cmd) => cmd.startsWith('# agent env settings update'))).toBe(false);
+    expect(mockTerminalEmulator.runLocalPlanAgent).not.toHaveBeenCalled();
   });
 
   it('refuses a terminal trigger before stamping a Local LLM launch as user-initiated', async () => {

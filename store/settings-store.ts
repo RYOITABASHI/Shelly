@@ -398,6 +398,8 @@ interface SettingsState {
   /** True once the persisted non-secret AsyncStorage blob is applied (phase 1
    *  of loadSettings) — enough for theme/UI decisions; keys may still be missing. */
   isBaseSettingsLoaded: boolean;
+  /** The Local LLM URL came from persisted Settings or an explicit edit. */
+  isLocalLlmSettingsReady: boolean;
   showConfigTUI: boolean;
   showVoiceMode: boolean;
   showScouterDetail: boolean;
@@ -440,6 +442,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   settings: DEFAULT_SETTINGS,
   isSettingsLoaded: false,
   isBaseSettingsLoaded: false,
+  isLocalLlmSettingsReady: false,
   showConfigTUI: false,
   showVoiceMode: false,
   showScouterDetail: false,
@@ -553,12 +556,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       logInfo('Settings', 'Base settings loaded');
       // What is on disk (migrations above do not touch the MCP switches).
       notifySettingsLoaded(sanitized.settings);
-      set({ settings: sanitized.settings, isBaseSettingsLoaded: true, socialConnectors });
+      set({ settings: sanitized.settings, isBaseSettingsLoaded: true, isLocalLlmSettingsReady: true, socialConnectors });
     } catch (err) {
       logError('Settings', 'Failed to load settings', err);
       console.error('[Settings] loadSettings failed, using defaults:', err);
       notifySettingsLoaded(null);
-      set({ settings: DEFAULT_SETTINGS, isBaseSettingsLoaded: true });
+      set({ settings: DEFAULT_SETTINGS, isBaseSettingsLoaded: true, isLocalLlmSettingsReady: false });
     }
     const secureKeys = await secureKeysPromise;
     set((state) => ({ settings: { ...state.settings, ...secureKeys }, isSettingsLoaded: true }));
@@ -702,7 +705,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       }
       if (envUpdates.length > 0) {
         // A LOCAL_LLM_API_KEY already in .env is invalidated whenever the
-        // LOCAL_LLM_URL on disk is not exactly the one written now: the same
+        // LOCAL_LLM_URL on disk decodes to a different value or is ambiguous: the same
         // locked rewrite drops it, so a key placed for one server never
         // reaches another (re-stage it after changing the URL).
         queueEnvSync(buildEnvSyncCommand(envUpdates, [], { key: 'LOCAL_LLM_URL', drop: 'LOCAL_LLM_API_KEY' }));
@@ -717,12 +720,15 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       persistSettingsBlob(updated, JSON.stringify(stripApiKeys(updated)), (e) => {
         console.error('[Settings] persist failed — settings may be lost on restart:', e);
       });
-      return { settings: updated };
+      return {
+        settings: updated,
+        isLocalLlmSettingsReady: state.isLocalLlmSettingsReady || typeof newSettings.localLlmUrl === 'string',
+      };
     });
   },
 
   resetSettings: () => {
-    set({ settings: DEFAULT_SETTINGS });
+    set({ settings: DEFAULT_SETTINGS, isLocalLlmSettingsReady: true });
     persistSettingsBlob(DEFAULT_SETTINGS, JSON.stringify(DEFAULT_SETTINGS), () => {});
     queueEnvSync(buildEnvSyncCommand([['SHELLY_WEBHOOK_HOST_ALLOWLIST', '']]));
   },

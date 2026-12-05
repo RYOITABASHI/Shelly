@@ -33,6 +33,7 @@ import { ensureAgentKeepAlive, keepAliveDelay } from './agent-keepalive';
 import { generateRunScript, generateStopCommand, generateInstallCommands, getScriptPath, getChainLockDir } from './agent-executor';
 import { isIngressTaintedForApproval, ingressTaintReasonForApproval } from './agent-run-without-approval';
 import { buildAgentPlanSpec, getPlanSpecPath } from './agent-plan-spec';
+import { buildEnvSyncCommand } from './agent-env-sync-command';
 import { installSchedule, uninstallSchedule, nextTriggerMs, isScheduleMissed, MISSED_RUN_GRACE_MS, lastTriggerMs, cronToIntervalMs } from './agent-scheduler';
 import { CHAIN_LOCK_STALE_MS, decideReconcile, isChainLockLive, parseChainLockAcquiredAt } from './agent-schedule-reconcile';
 import { CHAIN_LOCK_SHELL } from './agent-chain-lock-protocol';
@@ -2880,8 +2881,28 @@ async function runAgentViaPlanExecutor(
   markUserRunStarted(agentId);
   ensureAgentKeepAlive();
   try {
-    if (options.localPlanText !== undefined) await TerminalEmulator.runLocalPlanAgent(agentId, options.localPlanText);
-    else await TerminalEmulator.runAgent(agentId);
+    if (options.localPlanText !== undefined) {
+      // The checked PlanSpec declares the local tool. Its endpoint and model
+      // come from the live agent environment, which may lag behind Settings.
+      try {
+        const { useSettingsStore } = await import('@/store/settings-store');
+        const { settings, isLocalLlmSettingsReady } = useSettingsStore.getState();
+        // The UI may show defaults while hydration is pending or has failed.
+        // Those defaults must not invalidate a remote key already on disk.
+        if (!isLocalLlmSettingsReady) throw new Error('Local LLM settings are unavailable');
+        const { localLlmUrl, localLlmModel } = settings;
+        await runCommand(buildEnvSyncCommand(
+          [['LOCAL_LLM_URL', localLlmUrl ?? ''], ['LOCAL_LLM_MODEL', localLlmModel ?? '']],
+          [],
+          { key: 'LOCAL_LLM_URL', drop: 'LOCAL_LLM_API_KEY' },
+        ));
+      } catch {
+        throw new Error(t('agents.local_plan_settings_sync_failed'));
+      }
+      await TerminalEmulator.runLocalPlanAgent(agentId, options.localPlanText);
+    } else {
+      await TerminalEmulator.runAgent(agentId);
+    }
     const waited = await waitForAttendedExecutorRun(runCommand, agentId, {
       priorRunId,
       beforeIdentities,

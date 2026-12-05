@@ -1,8 +1,8 @@
 /**
  * The remote local-LLM key (LOCAL_LLM_API_KEY, executor v77) is bound to the
  * LOCAL_LLM_URL it was staged for. Every .env sync that writes LOCAL_LLM_URL
- * compares, inside its locked rewrite, the URL line(s) ON DISK with the new
- * one and drops the key unless they are identical — so a failed earlier sync
+ * compares, inside its locked rewrite, the URL ON DISK with the new value
+ * and drops the key unless the complete URLs match — so a failed earlier sync
  * cannot leave an old key paired with a new URL. The generated shell command is
  * executed here against a temporary HOME. Mocks mirror
  * settings-store-openrouter-env-sync.test.ts. Dummy values only.
@@ -39,6 +39,7 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 import { spawn, spawnSync } from 'child_process';
 import { once } from 'events';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSettingsStore } from '@/store/settings-store';
 import { useAgentStore } from '@/store/agent-store';
 
@@ -63,6 +64,23 @@ function saveAndSync(home: string, partial: Record<string, string>): string {
 }
 
 describe('settings-store — remote local-LLM key binding', () => {
+  it('does not authorize syncing fallback defaults after a settings read failure', async () => {
+    jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error('storage unavailable'));
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await useSettingsStore.getState().loadSettings();
+      expect(useSettingsStore.getState()).toMatchObject({
+        isBaseSettingsLoaded: true,
+        isLocalLlmSettingsReady: false,
+      });
+    } finally {
+      consoleError.mockRestore();
+    }
+    useSettingsStore.getState().updateSettings({ localLlmUrl: 'http://100.100.1.2:8080' });
+    expect(useSettingsStore.getState().isLocalLlmSettingsReady).toBe(true);
+    useAgentStore.getState().setPendingEnvSync('');
+  });
+
   it('drops LOCAL_LLM_API_KEY when the URL on disk changes, in the same rewrite', () => {
     const home = makeHome(`LOCAL_LLM_URL='http://100.100.1.2:8080'\nLOCAL_LLM_API_KEY='${DUMMY_KEY}'\nGROQ_MODEL='m'\n`);
     const env = saveAndSync(home, { localLlmUrl: 'http://100.100.1.3:8080' });
@@ -76,6 +94,26 @@ describe('settings-store — remote local-LLM key binding', () => {
     const home = makeHome(`LOCAL_LLM_URL='http://100.100.1.2:8080'\nLOCAL_LLM_API_KEY='${DUMMY_KEY}'\n`);
     const env = saveAndSync(home, { localLlmUrl: 'http://100.100.1.2:8080' });
     expect(env).toContain(`LOCAL_LLM_API_KEY='${DUMMY_KEY}'`);
+  });
+
+  it.each(['http://100.100.1.2:8080/v1', '"http://100.100.1.2:8080/v1"'])(
+    'keeps the staged key for an equivalent canonical assignment: %s',
+    (previousValue) => {
+      const home = makeHome(`LOCAL_LLM_URL=${previousValue}\nLOCAL_LLM_API_KEY='${DUMMY_KEY}'\n`);
+      const env = saveAndSync(home, { localLlmUrl: 'http://100.100.1.2:8080/v1' });
+      expect(env).toContain("LOCAL_LLM_URL='http://100.100.1.2:8080/v1'");
+      expect(env).toContain(`LOCAL_LLM_API_KEY='${DUMMY_KEY}'`);
+    },
+  );
+
+  it('drops the key and removes assignments the executor sees after trimming Unicode whitespace', () => {
+    const home = makeHome(
+      `LOCAL_LLM_URL='http://100.100.1.2:8080'\n\uFEFFLOCAL_LLM_URL='http://100.100.1.3:8080'\n` +
+      `LOCAL_LLM_API_KEY='${DUMMY_KEY}'\n\u00A0export LOCAL_LLM_API_KEY='${DUMMY_KEY}'\n`,
+    );
+    const env = saveAndSync(home, { localLlmUrl: 'http://100.100.1.2:8080' });
+    expect(env).not.toContain(DUMMY_KEY);
+    expect(env.match(/LOCAL_LLM_URL/g)).toHaveLength(1);
   });
 
   it('a failed earlier sync cannot rebind: the retry compares with the file, not with in-memory settings', () => {

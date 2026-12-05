@@ -25,6 +25,8 @@ import {
 } from '@/lib/llamacpp-setup';
 
 import { execCommand } from '@/hooks/use-native-exec';
+import { flushPendingAgentEnvSync } from '@/lib/agent-env-sync';
+import { t } from '@/lib/i18n';
 import { useSettingsStore } from '@/store/settings-store';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
 
@@ -256,6 +258,7 @@ export function LlamaCppSectionWrapper({ onClose }: Props) {
         localLlmModel: cfg.model,
         localLlmModelPath: installedModelPaths[model.id] ?? `$HOME/models/${model.filename}`,
       });
+      void flushPendingAgentEnvSync(t('settings.local_llm_label'), 'setting');
     },
     [installedModelPaths, updateSettings],
   );
@@ -263,6 +266,7 @@ export function LlamaCppSectionWrapper({ onClose }: Props) {
   const handleUpdateLocalLlmUrl = useCallback(
     (url: string) => {
       updateSettings({ localLlmUrl: url });
+      void flushPendingAgentEnvSync(t('settings.local_llm_label'), 'setting');
     },
     [updateSettings],
   );

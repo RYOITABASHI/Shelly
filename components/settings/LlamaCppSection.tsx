@@ -263,13 +263,12 @@ export function LlamaCppSection({
     if (result.success) {
       setServerStatus('running');
       onSelectModel(model);
-      onUpdateLocalLlmUrl('http://127.0.0.1:8080');
     } else {
       setServerStatus(resolveServerStatus(result));
       const detail = (result.output ?? '').trim() || t('llama.no_startup_output');
       Alert.alert(t('common.error'), `${t('llama.start_failed')}\n\n${detail.slice(-1200)}`);
     }
-  }, [installedModelPaths, isConnected, onRunCommand, onSelectModel, onUpdateLocalLlmUrl, t]);
+  }, [installedModelPaths, isConnected, onRunCommand, onSelectModel, t]);
 
   const handleStopServer = useCallback(async () => {
     if (!isConnected) return;

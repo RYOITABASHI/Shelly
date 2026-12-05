@@ -907,6 +907,8 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
             await flushAutonomousCloudEnvSync(def.label);
           } else if (def.type === 'secret' || def.key === 'geminiModel' || def.key === 'claudeSubscriptionUnattended') {
             await flushPendingAgentEnvSync(def.label);
+          } else if (def.key === 'localLlmUrl' || def.key === 'localLlmModel') {
+            await flushPendingAgentEnvSync(def.label, 'setting');
           }
         }
       } else {
