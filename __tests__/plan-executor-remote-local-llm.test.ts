@@ -15,6 +15,7 @@ jest.mock('@/lib/home-path', () => ({
   getHomePath: () => '/home/shelly-test',
 }));
 
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as os from 'os';
@@ -148,7 +149,11 @@ function writePlan(home: string, extra: Record<string, unknown> = {}, agentId = 
 
 function runExecutor(home: string, brokerPath: string, extraEnv: Record<string, string> = {}, planExtra: Record<string, unknown> = {}, agentId = AGENT_ID) {
   return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
-    const args = [scriptCopy, '--plan-file', writePlan(home, planExtra, agentId), '--home', home, '--agent-id', agentId, '--broker', brokerPath];
+    const planFile = writePlan(home, planExtra, agentId);
+    const args = [scriptCopy, '--plan-file', planFile, '--home', home, '--agent-id', agentId, '--broker', brokerPath];
+    if ((planExtra.tool as { execution?: string } | undefined)?.execution === 'plan-executor') {
+      args.push('--local-plan-sha256', createHash('sha256').update(fs.readFileSync(planFile)).digest('hex'));
+    }
     const env: Record<string, string | undefined> = {
       ...envWithoutProxy(),
       HOME: home,
@@ -174,6 +179,17 @@ function readRunLog(home: string): any {
   const dir = path.join(home, `.shelly/agents/logs/${AGENT_ID}`);
   const files = fs.readdirSync(dir).filter((n) => /^\d+\.json$/.test(n)).sort();
   return JSON.parse(fs.readFileSync(path.join(dir, files[files.length - 1]), 'utf8'));
+}
+
+async function readAuditViaMcp(home: string, source: 'broker' | 'plan') {
+  const mcp = require('../scripts/shelly-mcp-server.js');
+  const queueDir = path.join(home, '.shelly-mcp-queue');
+  fs.mkdirSync(queueDir, { recursive: true });
+  const token = 'audit-test';
+  const body = JSON.stringify({ v: 1, agents: [{ id: AGENT_ID }], repoPaths: [] });
+  fs.writeFileSync(path.join(queueDir, 'snapshot.json'), JSON.stringify({ body, mac: mcp.snapshotMac(token, body) }));
+  const read = mcp.createDirectReadCallTool({ queueDir, token, fallback: jest.fn() });
+  return read('read_agent_audit', { agentId: AGENT_ID, source });
 }
 
 function brokerArgvs(record: string): string[][] {
@@ -698,6 +714,40 @@ describe('remote local-LLM endpoint — executor -> broker -> mock server', () =
     expect(audit).not.toContain(DUMMY_KEY);
   }, 30000);
 
+  it.each([
+    { target: 'remote', writable: true },
+    { target: 'remote', writable: false },
+    { target: 'loopback', writable: false },
+  ])('reads the $target generation receipt for a checked draft (writable=$writable)', async ({ target, writable }) => {
+    const remote = target === 'remote';
+    const home = makeHome([`LOCAL_LLM_URL='http://${remote ? FAKE_HOST : '127.0.0.1'}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
+    const { wrapper } = makeBrokerWrapper();
+    await runExecutor(home, wrapper, {}, {
+      tool: { type: 'local', execution: 'plan-executor', label: 'Local LLM' },
+      toolLadder: [],
+      action: { type: 'draft' },
+      output: { outputDir: writable ? path.join(home, 'agent-output', AGENT_ID) : path.join(home, 'outside-roots'), outputNameTemplate: 'report.md', useGlobalOutput: false },
+    });
+    expect(readRunLog(home).status).toBe(writable ? 'success' : 'error');
+    const planView = await readAuditViaMcp(home, 'plan');
+    expect(planView.ok).toBe(true);
+    const events = planView.data.text.split('\n').map((line: string) => JSON.parse(line));
+    const nextEvent = events.findIndex((row: { event: string }) => row.event === (writable ? 'plan_finish' : 'draft_write_failed'));
+    expect(nextEvent).toBeGreaterThan(0);
+    expect(events.slice(0, nextEvent)).toContainEqual(expect.objectContaining({ event: 'local_generation_completed', agentId: AGENT_ID, target }));
+    const auditFile = executorModule.runtimePaths(home, AGENT_ID).brokerAuditFile;
+    const rows = fs.readFileSync(auditFile, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    expect(rows[0]).toMatchObject({ kind: 'http.request', status: 200, authRef: remote ? 'local-llm' : null });
+    expect(rows[1]).toMatchObject({ kind: 'scoped.fs', decision: writable ? 'allow' : 'deny' });
+    const receipt = await readAuditViaMcp(home, 'broker');
+    expect(receipt).toMatchObject({ ok: true, data: { agentId: AGENT_ID, lines: remote ? 1 : 0 } });
+    if (remote) {
+      expect(JSON.parse(receipt.data.text)).toEqual({ ts: rows[0].ts, kind: 'http.request', authRef: 'local-llm', status: 200, ok: true });
+    } else {
+      expect(receipt.data.text).toBe('');
+    }
+  }, 30000);
+
   it('goes straight to the endpoint even when the environment configures an HTTP proxy', async () => {
     const home = makeHome([`LOCAL_LLM_URL='http://${FAKE_HOST}:${port}'`, `LOCAL_LLM_API_KEY='${DUMMY_KEY}'`]);
     const { wrapper } = makeBrokerWrapper();
@@ -764,6 +814,8 @@ describe('remote local-LLM endpoint — executor -> broker -> mock server', () =
       chat_template_kwargs: { enable_thinking: false },
     });
     expect(brokerArgvs(record)[0]).not.toContain('--auth-ref');
+    const raw = fs.readFileSync(executorModule.runtimePaths(home, AGENT_ID).brokerAuditFile, 'utf8');
+    expect(JSON.parse(raw)).toMatchObject({ kind: 'http.request', authRef: null, status: 200 });
   }, 30000);
 });
 

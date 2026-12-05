@@ -1,14 +1,27 @@
+let mockHome = '/home/shelly-test';
 jest.mock('@/lib/home-path', () => ({
-  getHomePath: () => '/home/shelly-test',
+  getHomePath: () => mockHome,
 }));
+const mockRunLocalPlanAgent = jest.fn<Promise<void>, [string, string]>();
+jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
+  __esModule: true,
+  default: { runLocalPlanAgent: mockRunLocalPlanAgent },
+}));
+jest.mock('expo-notifications', () => ({}));
+jest.mock('expo-file-system/legacy', () => ({}));
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 
 import * as fs from 'fs';
 import * as http from 'http';
 import * as os from 'os';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
+import { registerLocalPlanAgent, runAgentNow } from '@/lib/agent-manager';
 import { PLAN_SPEC_KIND, PLAN_SPEC_SCHEMA_VERSION } from '@/lib/agent-plan-spec';
+import { useAgentStore } from '@/store/agent-store';
 
 const root = path.resolve(__dirname, '..');
 const executor = path.join(root, 'scripts', 'shelly-plan-executor.js');
@@ -243,6 +256,96 @@ describe('shelly-plan-executor host smoke', () => {
     expect(planAudit).toContain('"event":"plan_start"');
     expect(planAudit).toContain('"event":"plan_finish"');
   });
+
+  it.each([
+    { registration: 'current', legacy: false, suffix: '', allowed: true },
+    { registration: 'build 3337', legacy: true, suffix: '', allowed: true },
+    { registration: 'private sibling', legacy: true, suffix: '-other', allowed: false },
+    { registration: 'private child', legacy: true, suffix: '/custom', allowed: false },
+    { registration: 'private path alias', legacy: true, suffix: '/.', allowed: false },
+  ])('keeps the scoped draft boundary for a $registration Local LLM registration', async ({ legacy, suffix, allowed }) => {
+    const home = makeHome();
+    const previousAgents = useAgentStore.getState().agents;
+    const previousHistory = useAgentStore.getState().runHistory;
+    mockHome = home;
+    try {
+      fs.writeFileSync(path.join(home, '.shelly/agents/.env'), [
+        `LOCAL_LLM_URL='http://127.0.0.1:${port}'`,
+        "SHELLY_DEFAULT_REQUIRE_ACTION_APPROVAL='0'",
+        '',
+      ].join('\n'));
+      const runCommand = async (command: string) => {
+        const run = spawnSync('bash', [], {
+          input: command,
+          encoding: 'utf8',
+          env: { ...process.env, HOME: home },
+        });
+        if (run.status !== 0) throw new Error(run.stderr);
+        return run.stdout;
+      };
+      const agent = await registerLocalPlanAgent('Local check', 'Write a short draft', runCommand);
+      const planFile = path.join(home, '.shelly/agents/plans', `plan-agent-${agent.id}.json`);
+      const outputDir = path.join(home, 'agent-output', agent.id);
+      const privateDir = path.join(home, '.shelly/agents', agent.id) + suffix;
+      if (legacy) {
+        // Recreate the old roster entry and its generated PlanSpec, including
+        // the private directory that the form had placed in suggestedRoots.
+        const planText = fs.readFileSync(planFile, 'utf8').split(outputDir).join(privateDir);
+        fs.writeFileSync(planFile, planText);
+        useAgentStore.getState().setAgents([{ ...agent, outputPath: `$HOME/.shelly/agents/${agent.id}${suffix}` }]);
+      }
+      const savedPlan = fs.readFileSync(planFile, 'utf8');
+      expect(JSON.parse(savedPlan).output).toMatchObject({
+        outputDir: legacy ? privateDir : outputDir,
+        useGlobalOutput: false,
+      });
+      mockRunLocalPlanAgent.mockImplementation(async (agentId, checkedPlan) => {
+        // Android supplies this digest at the JNI boundary. The real executor
+        // reads the checked on-disk PlanSpec and passes its roots to the broker.
+        const result = await runExecutor([
+          executor, '--plan-file', planFile, '--agent-id', agentId,
+          '--local-plan-sha256', crypto.createHash('sha256').update(checkedPlan).digest('hex'),
+          '--home', home, '--broker', broker,
+        ], home, { SHELLY_RUN_ORIGIN: 'user' });
+        if (allowed) expect(result).toMatchObject({ status: 0, stderr: '' });
+      });
+
+      await runAgentNow(agent.id, runCommand, { waitTimeoutMs: 2000, pollMs: 1 });
+
+      expect(mockRunLocalPlanAgent).toHaveBeenCalledTimes(1);
+      expect(mockRunLocalPlanAgent).toHaveBeenCalledWith(agent.id, savedPlan);
+      expect(requestCount).toBe(1);
+      expect(fs.readFileSync(planFile, 'utf8')).toBe(savedPlan);
+      expect(useAgentStore.getState().runHistory[agent.id]?.at(-1)?.status).toBe(allowed ? 'success' : 'error');
+      expect(listMarkdownFiles(privateDir)).toEqual([]);
+      const outputFiles = listMarkdownFiles(outputDir);
+      const brokerAudit = fs.readFileSync(path.join(home, '.shelly/agents/logs', agent.id, 'agent-driver-audit.jsonl'), 'utf8');
+      const rows = brokerAudit.trim().split('\n').map((line) => JSON.parse(line));
+      if (allowed) {
+        expect(outputFiles).toHaveLength(1);
+        expect(fs.readFileSync(outputFiles[0], 'utf8')).toContain('fixture result:');
+        expect(rows).toContainEqual(expect.objectContaining({
+          kind: 'scoped.fs',
+          op: 'fs.write',
+          path: outputFiles[0],
+          root: path.join(home, 'agent-output'),
+          decision: 'allow',
+          ok: true,
+        }));
+      } else {
+        expect(outputFiles).toEqual([]);
+        expect(rows).toContainEqual(expect.objectContaining({
+          kind: 'scoped.fs', op: 'fs.write', decision: 'deny', ok: false,
+        }));
+      }
+    } finally {
+      mockRunLocalPlanAgent.mockReset();
+      mockHome = '/home/shelly-test';
+      useAgentStore.getState().setAgents(previousAgents);
+      useAgentStore.getState().setRunHistory(previousHistory);
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it('hard-clamps draft output to the PlanSpec char limit before saving', async () => {
     const home = makeHome();
