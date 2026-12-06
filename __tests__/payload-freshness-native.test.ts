@@ -117,14 +117,18 @@ describe('A4: stale *.new temp files', () => {
 });
 
 describe('A2: ~/.shelly-mcp-server.js equals the APK asset after initialize()', () => {
-  const initStart = home.indexOf('fun initialize(context: Context): File {');
+  const initStart = home.indexOf('private fun initializeLocked(context: Context): File {');
   const initBody = home.slice(initStart, initStart + 4000);
 
-  it('syncs first thing in initialize(), before any statement that could throw', () => {
+  it('keeps the initialization body in a separate method under the shared monitor', () => {
+    expect(home).toMatch(/fun initialize\(context: Context\): File \{\s+return synchronized\(initializationLock\) \{\s+initializeLocked\(context\)\s+\}\s+\}/);
+  });
+
+  it('syncs immediately after resolving the home directory', () => {
     const sync = initBody.indexOf('syncMcpServerScript(context, home)');
     expect(sync).toBeGreaterThan(0);
     const before = initBody.slice(0, sync).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//'));
-    expect(before).toEqual(['fun initialize(context: Context): File {', 'synchronized(initializationLock) {', 'val home = getHomeDir(context)']);
+    expect(before).toEqual(['private fun initializeLocked(context: Context): File {', 'val home = getHomeDir(context)']);
   });
 
   it('compares bytes with the asset and verifies by read-back (no gate, no trust in the copy)', () => {
@@ -207,7 +211,6 @@ describe('A2: ~/.shelly-mcp-server.js equals the APK asset after initialize()', 
     expect(fn).toContain('mcpServerScriptInSync = inSync');
     expect(fn).toMatch(/@Volatile\n\s+var mcpServerScriptInSync: Boolean = false\n\s+private set/);
     // (a) every initialize() runs the sync: not behind a marker or flag.
-    const initBody = home.slice(home.indexOf('fun initialize(context: Context): File {'), home.indexOf('fun initialize(context: Context): File {') + 600);
     expect(initBody).toMatch(/\n {8}syncMcpServerScript\(context, home\)\n/);
     // (c) the one cached "initialize() is done" flag needs the verified sync.
     const sup = fs.readFileSync(path.join(kdir, 'McpServerSupervisor.kt'), 'utf8');
