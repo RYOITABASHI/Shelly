@@ -398,11 +398,7 @@ object LibExtractor {
         return getLibDir(context) to ran
     }
 
-    internal fun <T> withExtractionLock(block: () -> T): T =
-        HomeInitializer.withInitializationLock(block)
-
     fun extractAll(context: Context): File {
-        return withExtractionLock {
         val memoKey = currentMemoKey(context)
         val libDir = getLibDir(context)
         val markerFile = File(libDir, EXTRACT_MARKER)
@@ -532,8 +528,7 @@ object LibExtractor {
 
         markerFile.writeText(currentVersion)
         extractionMemo.record(memoKey)
-        return@withExtractionLock libDir
-        }
+        return libDir
     }
 
     private fun appVersionMarker(context: Context): String {
