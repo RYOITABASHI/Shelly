@@ -259,6 +259,22 @@ describe('v70 structure requirements', () => {
     expect(ex.structureCardHasKind(noSample[0], 'result')).toBe(false);
   });
 
+  it.each(['参加者22人', '実習生22名', '学生64人', '回答者から22件', 'ｎ＝22', 'Ｎ ＝ ２２', 'N = 22'])(
+    'counts %s as a sample in both the numbers lint and study cards', (sample) => {
+      const notes = card('a').join('\n').replace('30 students', sample);
+      expect(ex.researchMainNumbers(notes)).toMatchObject({ numericLines: 6, sampleLines: 1 });
+      expect(ex.structureCardHasKind(ex.researchStudyCards(notes)[0], 'sample-size')).toBe(true);
+    },
+  );
+
+  it.each(['22件', '回答者の記述。資料は22件', '対象者の第22人称', '対象者の22名称'])(
+    'does not count %s as a sample', (text) => {
+      const notes = card('a').join('\n').replace('30 students', text);
+      expect(ex.researchMainNumbers(notes)).toMatchObject({ numericLines: 6, sampleLines: 0 });
+      expect(ex.structureCardHasKind(ex.researchStudyCards(notes)[0], 'sample-size')).toBe(false);
+    },
+  );
+
   it.each([
     ['effect-size', ['事実: d = 0.42', '事実: Cohen\'s d = .3', '事実: odds ratio 1.8', '事実: 効果量 0.5', '事実: η² = 0.06'], ['事実: d was large', '事実: effect size unclear', '事実: η² was reported', '事実: 効果量は大きかった', '事実: group 2 improved', '事実: or 3 times a week', '事実: effect sizes in 2 studies', '事実: 2024年に実施', '事実: effect size p = .05', '事実: odds ratio was p = .05']],
     ['confidence-interval', ['事実: 95% CI [0.1, 0.5]', '事実: confidence interval 0.2 to 0.4', '事実: 信頼区間 0.1–0.3'], ['事実: CI not reported', '事実: confidence interval unclear', '事実: 回答率は95%だった', '事実: 95% of students', '事実: 2024年', '事実: CI p = .05 to .10']],

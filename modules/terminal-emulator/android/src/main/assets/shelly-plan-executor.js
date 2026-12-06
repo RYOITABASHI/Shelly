@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=79
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=80
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -329,7 +329,8 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // broker's `local-llm` auth ref with LOCAL_LLM_API_KEY; loopback is unchanged.
 // v78: stable remote local-LLM slots, queued dispatch and cache observations.
 // v79: route legacy surface-created Local LLM draft paths into agent-output.
-const EXECUTOR_SCRIPT_VERSION = 79;
+// v80: retain the best eligible research notes after the numbers retries.
+const EXECUTOR_SCRIPT_VERSION = 80;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -5303,9 +5304,11 @@ function researchNumericLine(line) {
 
 /** A line naming a sample (the lint's sample line). Pure. */
 function researchSampleLine(line) {
+  // Both callers use researchLintLines, which folds full-width Ｎ and ＝.
   return /\bn\s*=\s*\d/i.test(line)
     || /\d[\d,]*\s*(?:participants?|students?|subjects?|respondents?)\b/i.test(line)
-    || /\d[\d,]*\s*[人名](?!称)/u.test(line);
+    || /\d[\d,]*\s*[人名](?!称)/u.test(line)
+    || /(?:参加者|実習生|学生|生徒|児童|教員|教師|被験者|対象者|回答者|利用者|患者|成人|子ども|子供|高校生|大学生|中学生|小学生)[^。\n]{0,12}?\d[\d,]*\s*(?:[人名](?!称)|件)/u.test(line);
 }
 
 /** Counts numeric evidence in the explicitly labelled main study. Pure. */
@@ -15254,8 +15257,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
         poolAudit(i, 'pool_selection', { mode: 'new-search', reason });
         if (poolState.offered.length) progressStepEvent(activeProgress, i, 'tail', { tail: progressTail('Pool: no candidate was taken; the main study comes from today\'s search.') });
       }
-      // The guard retries such a main study; one left over (no time, no retry
-      // left) must not pass.
+      // Flag an unverified main study retained when retries cannot improve it.
       if (matchPoolCandidate(identity.urls, identity.title, poolState.unverified)) reviewNotes.add(POOL_UNVERIFIED_MAIN_NOTE);
     }
     const lists = settings.fingerprint;
@@ -17044,6 +17046,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
     let genericReason = '';
     let repeatAudited = false;
     let numbersExhaustionAudited = false;
+    let bestNumbers = null;
 
     const historyVerdict = (candidate, urls) => {
       if (!history) return false;
@@ -17073,8 +17076,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
       numbersExclusions.set(key, url && url !== title ? title + ' — ' + url : title);
       return true;
     };
-    // v69: a pool candidate whose numbers are not verified is never the main
-    // study; it is retried like one with too few numbers.
+    // Retry an unverified pool main study like one with too few numbers.
     const poolVerdict = (candidate) => {
       if (!poolState || !poolState.unverified.length) return false;
       const identity = researchMainIdentity(candidate);
@@ -17111,9 +17113,33 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
       haltedChain = true;
       return historyEngaged ? outcome : current;
     };
+    const trackNumbersCandidate = (stats) => {
+      if (hFail || !nFail) return;
+      const { numericLines = 0, sampleLines = 0, title = '' } = stats || {};
+      // Replace on an exact tie so the latest eligible attempt wins.
+      if (!bestNumbers || numericLines > bestNumbers.numericLines
+        || (numericLines === bestNumbers.numericLines && sampleLines >= bestNumbers.sampleLines)) {
+        bestNumbers = { outcome: current, numericLines, sampleLines, title };
+      }
+    };
+    const numbersDegraded = () => {
+      const { outcome: best, numericLines, sampleLines, title } = bestNumbers;
+      let hit;
+      if (poolState) {
+        const identity = researchMainIdentity(best);
+        hit = matchPoolCandidate(identity.urls, identity.title, poolState.unverified)
+          || matchPoolCandidate(identity.urls, identity.title, poolState.offered);
+      }
+      audit('research_numbers_degraded', {
+        attempts: attempt, numericLines, sampleLines,
+        ...(hit ? { candidateId: hit.id } : { candidateTitle: title }),
+      });
+      return best;
+    };
 
     let hFail = historyVerdict(current);
     let nFail = numbersVerdict(current, initialNumbers) || poolVerdict(current);
+    trackNumbersCandidate(initialNumbers);
     while (hFail || nFail) {
       const retryNumbers = nFail && attempt < 3;
       if (nFail && !retryNumbers && !numbersExhaustionAudited) {
@@ -17125,7 +17151,10 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
         fireRepeat(genericReason || 'still-matches');
         return topicExhausted();
       }
-      if (!hFail && !retryNumbers) return numbersExhausted();
+      if (!hFail && !retryNumbers) {
+        if (halted()) return haltReturn();
+        return numbersDegraded();
+      }
 
       const skip = retrySkipReason();
       if (skip === 'halted') {
@@ -17226,6 +17255,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
       } else if (wasGeneric && hFail) {
         fireRepeat('still-matches');
       }
+      trackNumbersCandidate(stats);
     }
     return current;
   }

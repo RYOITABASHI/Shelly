@@ -183,20 +183,69 @@ it('retries with a named exclusion and drafts from the sufficient replacement', 
   expect(result.drafts[0]).toContain(draft);
 });
 
-it('exhausts two retries and aborts before writing or holding a draft', () => {
-  const result = run([memo('A', false), memo('B', false), memo('C', false)], false);
-  expect(result.events.map(({ event, attempt, attempts }) => [event, attempt ?? attempts])).toEqual([
-    ['research_numbers_insufficient', 1], ['research_numbers_retry', 2],
-    ['research_numbers_insufficient', 2], ['research_numbers_retry', 3],
-    ['research_numbers_insufficient', 3], ['research_numbers_exhausted', 3],
+const withMainFacts = (study: string, lines: string[]) =>
+  memo(study, false).replace(facts.join('\n'), lines.join('\n'));
+
+it.each([
+  ['most numeric lines', [withMainFacts('A', [...facts.slice(1), '事実: 30 students']),
+    withMainFacts('B', [...facts, '事実: 7 sessions']), memo('C', false)], 'B', 6, 0],
+  ['most sample lines', [memo('A', false), withMainFacts('B', [...facts.slice(1), '事実: 30 students']),
+    memo('C', false)], 'B', 5, 1],
+  ['latest exact tie', ['A', 'B', 'C'].map((study) => memo(study, false)), 'C', 5, 0],
+] as const)('drafts from the memo with the %s after exhausting two retries',
+  (_rule, replies, selected, numericLines, sampleLines) => {
+    const result = run([...replies]);
+    expect(result.events.map(({ event, attempt, attempts }) => [event, attempt ?? attempts])).toEqual([
+      ['research_numbers_insufficient', 1], ['research_numbers_retry', 2],
+      ['research_numbers_insufficient', 2], ['research_numbers_retry', 3],
+      ['research_numbers_insufficient', 3], ['research_numbers_exhausted', 3],
+      ['research_numbers_degraded', 3],
+    ]);
+    expect(result.events[6]).toMatchObject({ numericLines, sampleLines, candidateTitle: `Study ${selected}` });
+    expect(result.prompts).toHaveLength(4);
+    expect(result.prompts[2]).toContain(`- Study A — ${url('A')}`);
+    expect(result.prompts[2]).toContain(`- Study B — ${url('B')}`);
+    expect(result.prompts[3]).toContain(writeInstruction);
+    expect(result.prompts[3]).toContain(`主研究: Study ${selected}`);
+    expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'success' }));
+    expect(result.drafts[0]).toContain(draft);
+    expect(result.held).toEqual([]);
+  },
+);
+
+it('excludes a history-matched memo from fallback ranking', () => {
+  const repeated = withMainFacts('A', [...facts, '事実: 7 sessions', '事実: 5 schools']);
+  const result = run([repeated, memo('B', false), memo('C', false)], true, ['A']);
+  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'research_history_match', attempt: 1 }));
+  expect(result.events).toContainEqual(expect.objectContaining({
+    event: 'research_numbers_degraded', attempts: 3, numericLines: 5, sampleLines: 0, candidateTitle: 'Study C',
+  }));
+  expect(result.prompts[3]).toContain('主研究: Study C');
+  expect(result.prompts[3]).not.toContain('Study A');
+  expect(result.drafts[0]).toContain(draft);
+});
+
+it('honors a halt at numbers exhaustion before handing research to the writer', () => {
+  const result = run([memo('A', false), memo('B', false), memo('C', false)], false, [], undefined, {}, {
+    preload: `
+      const fs = require('fs');
+      const path = require('path');
+      const append = fs.appendFileSync;
+      fs.appendFileSync = (file, data, ...args) => {
+        append(file, data, ...args);
+        if (!String(file).endsWith('plan-executor-audit.jsonl')) return;
+        if (JSON.parse(data).event === 'research_numbers_exhausted') {
+          fs.writeFileSync(path.join(process.env.HOME, '.shelly/agents/.halted'), 'halted');
+        }
+      };
+    `,
+  });
+  expect(result.events.slice(-1)).toEqual([
+    expect.objectContaining({ event: 'research_numbers_exhausted', attempts: 3 }),
   ]);
   expect(result.prompts).toHaveLength(3);
-  expect(result.prompts[2]).toContain(`- Study A — ${url('A')}`);
-  expect(result.prompts[2]).toContain(`- Study B — ${url('B')}`);
-  expect(result.prompts.every((prompt) => !prompt.includes(writeInstruction))).toBe(true);
-  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'error' }));
+  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'skipped' }));
   expect(result.drafts).toEqual([]);
-  expect(result.held).toEqual([]);
 });
 
 it('combines both guards into one retry when the initial memo fails both', () => {
@@ -463,7 +512,7 @@ it('launches the writer concurrently in a group without a wave-one guard', () =>
 it.each([
   { serialResearchGroup: true, stepIndex: 2 },
   { slowSibling: true, stepIndex: 1 },
-])('late-guards marked wave-one output at step $stepIndex', ({ stepIndex, ...options }) => {
+])('late-guards and settles marked wave-one output at step $stepIndex', ({ stepIndex, ...options }) => {
   const result = runParallelWriter([memo('A', true)], {
     ...options,
     writerReplies: [memo('B', false), memo('C', false), memo('D', false)],
@@ -472,32 +521,36 @@ it.each([
     ['research_numbers_insufficient', stepIndex, 1], ['research_numbers_retry', stepIndex, 2],
     ['research_numbers_insufficient', stepIndex, 2], ['research_numbers_retry', stepIndex, 3],
     ['research_numbers_insufficient', stepIndex, 3], ['research_numbers_exhausted', stepIndex, 3],
+    ['research_numbers_degraded', stepIndex, 3],
   ]);
   if (options.serialResearchGroup) {
     expect(result.calls.filter((call) => call === 'writer')).toHaveLength(3);
     expect(result.writerPrompts).toHaveLength(3);
     expect(result.writerPrompts[1]).toContain(`- Study B — ${url('B')}`);
     expect(result.writerPrompts[2]).toContain(`- Study C — ${url('C')}`);
-    expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'error' }));
+    expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'success' }));
   } else {
-    expect(result.calls).toEqual(['research', 'writer', 'writer', 'writer']);
+    expect(result.calls).toEqual(['research', 'writer', 'writer', 'writer', 'research']);
   }
-  expect(result.audit).not.toContainEqual(expect.objectContaining({ event: 'sourcing_research', stepIndex }));
-  expect(result.drafts).toEqual([]);
+  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'sourcing_research', stepIndex }));
+  expect(result.drafts).toHaveLength(1);
   expect(result.held).toEqual([]);
 });
 
-it('never invokes a same-group writer when parallel research exhausts its numbers retries', () => {
+it('invokes a same-group writer after parallel research settles with a degraded memo', () => {
   const result = runParallelWriter([memo('A', false), memo('B', false), memo('C', false)]);
-  expect(result.writerPrompts).toEqual([]);
-  expect(result.calls).toEqual(['research', 'research', 'research']);
+  expect(result.writerPrompts).toHaveLength(1);
+  expect(result.calls).toEqual(['research', 'research', 'research', 'writer']);
   expect(result.events).toContainEqual(expect.objectContaining({ event: 'research_numbers_exhausted', attempts: 3 }));
-  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'error' }));
-  expect(result.drafts).toEqual([]);
+  expect(result.events).toContainEqual(expect.objectContaining({
+    event: 'research_numbers_degraded', attempts: 3, candidateTitle: 'Study C',
+  }));
+  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'success' }));
+  expect(result.drafts).toHaveLength(1);
   expect(result.held).toEqual([]);
 });
 
-it('guards an earlier marked headline after wave-one research exhausts', () => {
+it('guards an earlier marked headline after wave-one research degrades', () => {
   const result = runParallelWriter(['A', 'B', 'C'].map((study) => memo(study, false)), {
     slowSibling: true,
     headlineFirst: true,
@@ -508,12 +561,15 @@ it('guards an earlier marked headline after wave-one research exhausts', () => {
   }));
   expect(result.events.filter(({ event, stepIndex }) =>
     event === 'research_numbers_insufficient' && stepIndex === 0).map(({ attempt }) => attempt)).toEqual([1, 2, 3]);
-  expect(result.audit.filter(({ event, stepIndex }) =>
-    stepIndex === 0 && ['sourcing_research', 'research_note_urls_added'].includes(event))).toEqual([]);
-  expect(result.calls.filter((call) => call === 'research')).toHaveLength(3);
-  expect(result.drafts).toEqual([]);
+  expect(result.events.filter(({ event }) => event === 'research_numbers_degraded')).toEqual([
+    expect.objectContaining({ stepIndex: 1, attempts: 3, candidateTitle: 'Study C' }),
+    expect.objectContaining({ stepIndex: 0, attempts: 3, candidateTitle: 'Study F' }),
+  ]);
+  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'sourcing_research', stepIndex: 0 }));
+  expect(result.calls.filter((call) => call === 'research')).toHaveLength(4);
+  expect(result.drafts).toHaveLength(1);
   expect(result.held).toEqual([]);
-  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'error' }));
+  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'success' }));
 });
 
 it('does not absorb an earlier marked headline when wave-one research halts', () => {
@@ -620,7 +676,7 @@ it('exhausts insufficient API research when the POST body has no result placehol
   expect(result.held).toEqual([]);
 });
 
-it('guards a parallel research step also listed as an assembly draft version', () => {
+it('settles a degraded parallel research step also listed as an assembly draft version', () => {
   const result = runParallelWriter([memo('A', false), memo('B', false), memo('C', false)], {
     assembleIncludesResearch: true,
   });
@@ -631,17 +687,13 @@ it('guards a parallel research step also listed as an assembly draft version', (
     expect.objectContaining({ event: 'research_numbers_retry', attempt: 3, excluded: 2 }),
     expect.objectContaining({ event: 'research_numbers_insufficient', attempt: 3, numericLines: 5, sampleLines: 0 }),
     expect.objectContaining({ event: 'research_numbers_exhausted', attempts: 3 }),
+    expect.objectContaining({ event: 'research_numbers_degraded', attempts: 3, candidateTitle: 'Study C' }),
   ]);
-  expect(result.audit).not.toContainEqual(expect.objectContaining({ event: 'sourcing_research' }));
-  expect(result.calls).toEqual(['research', 'research', 'research']);
-  expect(result.writerPrompts).toEqual([]);
-  expect(result.drafts).toEqual([]);
+  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'sourcing_research', stepIndex: 0 }));
+  expect(result.calls).toEqual(['research', 'research', 'research', 'writer']);
+  expect(result.writerPrompts).toHaveLength(1);
+  expect(result.drafts).toHaveLength(1);
   expect(result.held).toEqual([]);
-  const downstream = [...result.drafts, ...result.held, ...result.writerPrompts].join('\n');
-  for (const study of ['A', 'B', 'C']) {
-    expect(downstream).not.toContain(url(study));
-    expect(downstream).not.toContain(`Study ${study}`);
-  }
 });
 
 it.each([writeInstruction, webWriter, postWriter])('defers the same-group writer until replacement delivery and preserves pre-group context (%s)', (writerInstruction) => {
@@ -659,14 +711,17 @@ it.each([writeInstruction, webWriter, postWriter])('defers the same-group writer
   expect(result.drafts[0]).toContain(writerInstruction === webWriter || writerInstruction === postWriter ? webDraft : draft);
 });
 
-it('never launches a web-cued assembly draft when the parallel research guard exhausts', () => {
+it('launches a web-cued assembly draft after the parallel research guard degrades', () => {
   const result = runParallelWriter([memo('A', false), memo('B', false), memo('C', false)], {
     writerInstruction: webWriter,
   });
-  expect(result.writerPrompts).toEqual([]);
-  expect(result.calls).toEqual(['research', 'research', 'research']);
+  expect(result.writerPrompts).toHaveLength(1);
+  expect(result.calls).toEqual(['research', 'research', 'research', 'writer']);
   expect(result.events).toContainEqual(expect.objectContaining({ event: 'research_numbers_exhausted', attempts: 3 }));
-  expect(result.drafts).toEqual([]);
+  expect(result.events).toContainEqual(expect.objectContaining({
+    event: 'research_numbers_degraded', attempts: 3, candidateTitle: 'Study C',
+  }));
+  expect(result.drafts).toHaveLength(1);
 });
 
 it('carries marked research from a non-longform parallel group into assembly', () => {
@@ -701,7 +756,7 @@ it('feeds a same-group review the settled replacement from its deferred draft in
   expect(result.status).toBe(0);
 });
 
-it('defers a later assembly-listed memo step and guards it at settlement', () => {
+it('defers a later assembly-listed memo step and degrades it at settlement', () => {
   const rejectedMemos = ['B', 'C', 'D'].map((study) => memo(study, false));
   const result = runParallelWriter([memo('A', false), memo('E', true)], {
     writerInstruction: 'Use online databases to identify a controlled trial and report its results as a 主研究 memo',
@@ -717,27 +772,31 @@ it('defers a later assembly-listed memo step and guards it at settlement', () =>
     expect.objectContaining({ event: 'research_numbers_retry', stepIndex: 1, attempt: 3 }),
     expect.objectContaining({ event: 'research_numbers_insufficient', stepIndex: 1, attempt: 3 }),
     expect.objectContaining({ event: 'research_numbers_exhausted', stepIndex: 1, attempts: 3 }),
+    expect.objectContaining({ event: 'research_numbers_degraded', stepIndex: 1, attempts: 3, candidateTitle: 'Study D' }),
   ]);
   expect(result.writerPrompts).toHaveLength(3);
-  expect(result.audit).not.toContainEqual(expect.objectContaining({ event: 'sourcing_research', stepIndex: 1 }));
-  expect(result.drafts).toEqual([]);
+  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'sourcing_research', stepIndex: 1 }));
+  expect(result.drafts).toHaveLength(1);
   expect(result.held).toEqual([]);
 });
 
-it('never launches an assembly-listed article draft that also asks to check supplied figures after research exhausts', () => {
+it('launches an assembly-listed draft that asks to check supplied figures after research degrades', () => {
   const result = runParallelWriter([memo('A', false), memo('B', false), memo('C', false)], {
     writerInstruction: 'Write the article draft for the web and check the supplied figures',
   });
-  expect(result.writerPrompts).toEqual([]);
-  expect(result.calls).toEqual(['research', 'research', 'research']);
+  expect(result.writerPrompts).toHaveLength(1);
+  expect(result.calls).toEqual(['research', 'research', 'research', 'writer']);
   expect(result.events).toContainEqual(expect.objectContaining({ event: 'research_numbers_exhausted', attempts: 3 }));
-  expect(result.drafts).toEqual([]);
+  expect(result.events).toContainEqual(expect.objectContaining({
+    event: 'research_numbers_degraded', attempts: 3, candidateTitle: 'Study C',
+  }));
+  expect(result.drafts).toHaveLength(1);
   expect(result.held).toEqual([]);
 });
 
 const deferredWriterInstruction = 'Write the article draft for the web and check the supplied figures';
 
-it.each([deferredWriterInstruction, writeInstruction])('guards an insufficient marked memo before absorption (%s)', (writerInstruction) => {
+it.each([deferredWriterInstruction, writeInstruction])('absorbs an insufficient marked memo after the guard degrades (%s)', (writerInstruction) => {
   const result = runParallelWriter([memo('A', true)], {
     writerInstruction,
     writerReplies: ['B', 'C', 'D'].map((study) => memo(study, false)),
@@ -747,14 +806,15 @@ it.each([deferredWriterInstruction, writeInstruction])('guards an insufficient m
     ['research_numbers_insufficient', 1, 1], ['research_numbers_retry', 1, 2],
     ['research_numbers_insufficient', 1, 2], ['research_numbers_retry', 1, 3],
     ['research_numbers_insufficient', 1, 3], ['research_numbers_exhausted', 1, 3],
+    ['research_numbers_degraded', 1, 3],
   ]);
   expect(result.writerPrompts[1]).toContain(`- Study B — ${url('B')}`);
   expect(result.writerPrompts[2]).toContain(`- Study C — ${url('C')}`);
-  expect(result.audit).not.toContainEqual(expect.objectContaining({ event: 'sourcing_research', stepIndex: 1 }));
-  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'error' }));
+  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'sourcing_research', stepIndex: 1 }));
+  expect(result.audit).toContainEqual(expect.objectContaining({ event: 'plan_finish', status: 'success' }));
   expect(result.progress.filter(({ kind, stepIndex, state }) => kind === 'branch_state' && stepIndex === 1
-    && ['DONE', 'FAILED', 'SKIPPED'].includes(state)).map(({ state }) => state)).toEqual(['FAILED']);
-  expect(result.drafts).toEqual([]);
+    && ['DONE', 'FAILED', 'SKIPPED'].includes(state)).map(({ state }) => state)).toEqual(['DONE']);
+  expect(result.drafts).toHaveLength(1);
   expect(result.held).toEqual([]);
 });
 
@@ -841,7 +901,7 @@ it('publishes markerless research completion before a slower non-draft sibling',
 it.each([true, false])('audits numbers exhaustion at slot 3 and history exhaustion at slot 4 (slot 4 numbers pass: %s)', (sufficient) => {
   const result = run([memo('A', false), memo('B', false), memo('C', false), memo('D', sufficient)], false, ['A', 'B', 'C', 'D']);
   expect(result.prompts).toHaveLength(4);
-  expect(result.audit.filter(({ event }) => /^(?:research_(?:numbers_exhausted|history_retry|topic_exhausted)|plan_finish)$/.test(event))).toEqual([
+  expect(result.audit.filter(({ event }) => /^(?:research_(?:numbers_exhausted|numbers_degraded|history_retry|topic_exhausted)|plan_finish)$/.test(event))).toEqual([
     expect.objectContaining({ event: 'research_history_retry', attempt: 2 }),
     expect.objectContaining({ event: 'research_history_retry', attempt: 3 }),
     expect.objectContaining({ event: 'research_numbers_exhausted', attempts: 3 }),
