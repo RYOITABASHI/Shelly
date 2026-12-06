@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=80
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=81
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -330,7 +330,10 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // v78: stable remote local-LLM slots, queued dispatch and cache observations.
 // v79: route legacy surface-created Local LLM draft paths into agent-output.
 // v80: retain the best eligible research notes after the numbers retries.
-const EXECUTOR_SCRIPT_VERSION = 80;
+// v81: broaden AIDB extraction (alt list keys, depth-3 array discovery,
+// string items, URL-bearing prose) and deepen the failure audit to
+// structure-only shape fields (result keys, block classes, array paths).
+const EXECUTOR_SCRIPT_VERSION = 81;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -10308,9 +10311,51 @@ function aidbMcpPost(message, headers, signal, shape, apiKey) {
   });
 }
 
+function aidbSafeShapeKey(key, apiKey) {
+  return /^[^\x00-\x1f\x7f]{1,80}$/.test(key) && !key.includes(apiKey);
+}
+
 function aidbShapeKeys(value, apiKey) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
-  return Object.keys(value).filter((key) => /^[^\x00-\x1f\x7f]{1,80}$/.test(key) && !key.includes(apiKey)).slice(0, 12);
+  return Object.keys(value).filter((key) => aidbSafeShapeKey(key, apiKey)).slice(0, 12);
+}
+
+const AIDB_ARTICLE_LIST_KEYS = [
+  'results', 'articles', 'items', 'data', 'hits', 'papers', 'documents', 'records', 'list', 'sources', 'entries',
+];
+const AIDB_SHAPE_DEPTH = 3;
+
+function aidbArrayShape(value, path, apiKey, arrays, depth = 0) {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value)) arrays.push({ path, length: value.length, firstItemKeys: aidbShapeKeys(value[0], apiKey) });
+  if (depth === AIDB_SHAPE_DEPTH) return;
+  for (const [key, child] of Object.entries(value)) {
+    if (!child || typeof child !== 'object') continue;
+    let segment = `[${key}]`;
+    if (!Array.isArray(value)) {
+      segment = !aidbSafeShapeKey(key, apiKey) ? '[?]'
+        : /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
+    }
+    aidbArrayShape(child, path + segment, apiKey, arrays, depth + 1);
+  }
+}
+
+function aidbContentBlockShape(block) {
+  const types = ['text', 'image', 'audio', 'resource', 'resource_link'];
+  const type = types.includes(block?.type) ? block.type : 'other';
+  if (type !== 'text' || typeof block.text !== 'string') return { type };
+  const { text } = block;
+  const trimmed = text.trimStart();
+  const lines = text ? text.split(/\r\n|[\r\n]/).length : 0;
+  return {
+    type,
+    textLengthClass: !text.length ? 'empty' : text.length <= 120 ? '1-120' : text.length <= 800 ? '121-800' : '801+',
+    startsWithBrace: trimmed.startsWith('{'),
+    startsWithBracket: trimmed.startsWith('['),
+    hasMarkdownHeading: /^[ \t]{0,3}#{1,6}[ \t]+\S/m.test(text),
+    hasUrl: /https?:\/\/[^\s<>()"'\]]/i.test(text),
+    lineCountClass: !lines ? 'empty' : lines === 1 ? '1' : lines <= 5 ? '2-5' : '6+',
+  };
 }
 
 function aidbTextPayload(text, articleList) {
@@ -10348,42 +10393,110 @@ function aidbTextPayload(text, articleList) {
   return fallback;
 }
 
-function parseAidbArticles(result, apiKey, shape) {
-  shape.topLevelKeys = aidbShapeKeys(result, apiKey);
-  if (result.isError) throw new Error('tool_error');
-  const articleList = (payload) => Array.isArray(payload) ? payload
-    : [payload?.results, payload?.articles, payload?.items, payload?.data, payload?.hits].find(Array.isArray);
-  let payload = result.structuredContent;
-  let articles = articleList(payload);
-  if (!articles && Array.isArray(result.content)) {
-    for (const block of result.content) {
-      if (block?.type !== 'text') continue;
-      const parsed = aidbTextPayload(block.text, articleList);
-      if (parsed === undefined) continue;
-      payload = parsed;
-      articles = articleList(payload);
-      if (articles) break;
+function aidbFirstLine(text) {
+  return text.trim().split(/\r\n|[\r\n]/, 1)[0].trim();
+}
+
+function aidbNormalizeArticle(item, apiKey) {
+  let title, excerpt, url;
+  if (typeof item === 'string') {
+    excerpt = item.trim();
+    title = aidbFirstLine(excerpt);
+  } else {
+    const field = (key) => typeof item?.[key] === 'string' ? item[key].trim() : '';
+    title = ['title', 'name', 'headline'].map(field).find(Boolean);
+    excerpt = ['excerpt', 'description', 'summary', 'content', 'body', 'text'].map(field)
+      .reduce((longest, value) => value.length > longest.length ? value : longest, '');
+    // JSON can contain objects whose primitive conversion throws.
+    url = typeof item?.url === 'string' ? cleanUrl(item.url) : null;
+  }
+  if (!title || !excerpt || [title, excerpt, url].some((value) => value && value.includes(apiKey))) return null;
+  const safeTitle = sanitizeUntrusted(redact(title), MAX_SOURCE_TITLE_CHARS);
+  const safeExcerpt = sanitizeUntrusted(redact(excerpt), 800);
+  if (!safeTitle || !safeExcerpt) return null;
+  return { title: safeTitle, excerpt: safeExcerpt, url: researchNoteUrl(url) || '' };
+}
+
+function aidbUsableArticles(items, apiKey) {
+  const articles = [];
+  for (const item of items) {
+    const article = aidbNormalizeArticle(item, apiKey);
+    if (article) articles.push(article);
+    if (articles.length === 5) break;
+  }
+  return articles;
+}
+
+function* aidbArticleLists(value, depth = 0, alreadyTried = false) {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value) && !alreadyTried) yield value;
+  if (depth === AIDB_SHAPE_DEPTH) return;
+  if (!Array.isArray(value)) {
+    for (const key of AIDB_ARTICLE_LIST_KEYS) {
+      if (Array.isArray(value[key])) yield value[key];
     }
   }
-  if (payload != null) shape.topLevelKeys = aidbShapeKeys(payload, apiKey);
-  shape.firstItemKeys = aidbShapeKeys(articles?.[0], apiKey);
-  if (!articles) throw new Error('invalid_response');
-  const usable = [];
-  for (const item of articles) {
-    const field = (key) => typeof item?.[key] === 'string' ? item[key].trim() : '';
-    const title = ['title', 'name', 'headline'].map(field).find(Boolean);
-    const excerpt = ['excerpt', 'description', 'summary', 'content', 'body', 'text'].map(field)
-      .reduce((longest, value) => value.length > longest.length ? value : longest, '');
-    const url = cleanUrl(item?.url);
-    if (!title || !excerpt || [title, excerpt, url].some((value) => value && value.includes(apiKey))) continue;
-    const safeTitle = sanitizeUntrusted(redact(title), MAX_SOURCE_TITLE_CHARS);
-    const safeExcerpt = sanitizeUntrusted(redact(excerpt), 800);
-    if (!safeTitle || !safeExcerpt) continue;
-    usable.push({ title: safeTitle, excerpt: safeExcerpt, url: researchNoteUrl(url) || '' });
-    if (usable.length === 5) break;
+  for (const [key, child] of Object.entries(value)) {
+    // The named list was already considered, but it can wrap another list.
+    yield* aidbArticleLists(child, depth + 1, AIDB_ARTICLE_LIST_KEYS.includes(key));
   }
-  if (!usable.length && articles.length) throw new Error('invalid_response');
-  return usable;
+}
+
+function* aidbProseItems(textBlocks) {
+  for (const text of textBlocks) {
+    for (const segment of text.replace(/\r\n?/g, '\n').split(/\n[^\S\n]*\n/)) {
+      for (const match of segment.matchAll(/https?:\/\/[^\s<>()"'\]]+/gi)) {
+        const url = cleanUrl(match[0]);
+        if (!url) continue;
+        yield { title: aidbFirstLine(segment), excerpt: segment, url };
+        break;
+      }
+    }
+  }
+}
+
+function parseAidbArticles(result, apiKey, shape) {
+  const blocks = Array.isArray(result.content) ? result.content : [];
+  shape.resultKeys = aidbShapeKeys(result, apiKey);
+  shape.contentBlocks = blocks.map(aidbContentBlockShape);
+  shape.arrays = [];
+  aidbArrayShape(result, '$', apiKey, shape.arrays);
+
+  let firstPayload;
+  let hasEmptyList = false;
+  const findArticles = (payload) => {
+    for (const items of aidbArticleLists(payload)) {
+      if (!items.length) continue;
+      const articles = aidbUsableArticles(items, apiKey);
+      if (articles.length) return articles;
+    }
+    return null;
+  };
+  const readPayload = (payload) => {
+    if (!payload || typeof payload !== 'object') return null;
+    const legacyList = Array.isArray(payload) ? payload
+      : AIDB_ARTICLE_LIST_KEYS.map((key) => payload[key]).find(Array.isArray);
+    hasEmptyList ||= legacyList?.length === 0;
+    firstPayload ??= { payload, items: legacyList };
+    return findArticles(payload);
+  };
+  let articles = result.isError ? null : readPayload(result.structuredContent);
+  const texts = [];
+  for (const [index, block] of blocks.entries()) {
+    if (block?.type !== 'text' || typeof block.text !== 'string') continue;
+    texts.push(block.text);
+    const parsed = aidbTextPayload(block.text, result.isError ? () => false : findArticles);
+    // Decoded JSON gets its own depth budget, with the content block as its origin.
+    aidbArrayShape(parsed, `$.content[${index}].text.parsed`, apiKey, shape.arrays);
+    if (!articles && !result.isError) articles = readPayload(parsed);
+  }
+
+  shape.topLevelKeys = aidbShapeKeys(firstPayload?.payload ?? result, apiKey);
+  shape.firstItemKeys = aidbShapeKeys(firstPayload?.items?.[0], apiKey);
+  if (result.isError) throw new Error('tool_error');
+  articles ??= aidbUsableArticles(aidbProseItems(texts), apiKey);
+  if (!articles.length && !hasEmptyList) throw new Error('invalid_response');
+  return articles;
 }
 
 function aidbResearchQuery(plan, step) {
@@ -14938,7 +15051,8 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
       || isHalted(paths) || articleHeldPipelineId(paths.home, plan) !== 'ai-steam') return;
     aidbResearchTried = true;
     const audit = { source: 'aidb', querySummary: { chars: Array.from(query).length }, hits: 0, titles: [] };
-    const payloadShape = { contentType: 'unknown', topLevelKeys: [], firstItemKeys: [] };
+    const payloadShape = { contentType: 'unknown', topLevelKeys: [], firstItemKeys: [],
+      resultKeys: [], contentBlocks: [], arrays: [] };
     const timeoutMs = longformDeadlineMs - Date.now() - cliRunLimits().minRunMs;
     try {
       const articles = await searchAidbArticles(query, config.AIDB_API_KEY, timeoutMs, payloadShape);

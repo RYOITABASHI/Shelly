@@ -52,7 +52,7 @@ describe('shelly-plan-executor.js parity', () => {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const executor = require(scriptCopy);
     const version = executor.EXECUTOR_SCRIPT_VERSION;
-    expect(version).toBe(80);
+    expect(version).toBe(81);
     expect(fs.readFileSync(scriptCopy, 'utf8')).toContain(`SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=${version}`);
     expect(agentRuntime).toContain(`private const val CURRENT_EXECUTOR_VERSION = ${version}`);
     expect(agentRuntime).toContain('executorVersion != CURRENT_EXECUTOR_VERSION');
