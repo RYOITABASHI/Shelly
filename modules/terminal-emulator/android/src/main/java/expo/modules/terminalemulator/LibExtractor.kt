@@ -398,7 +398,13 @@ object LibExtractor {
         return getLibDir(context) to ran
     }
 
-    fun extractAll(context: Context): File {
+    internal fun <T> withExtractionLock(block: () -> T): T =
+        HomeInitializer.withInitializationLock(block)
+
+    fun extractAll(context: Context): File =
+        withExtractionLock { extractBundledLibraries(context) }
+
+    private fun extractBundledLibraries(context: Context): File {
         val memoKey = currentMemoKey(context)
         val libDir = getLibDir(context)
         val markerFile = File(libDir, EXTRACT_MARKER)

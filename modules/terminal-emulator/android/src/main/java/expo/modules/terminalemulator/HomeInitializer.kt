@@ -1585,7 +1585,16 @@ patchCodex(libDir);
     fun getHomeDir(context: Context): File =
         File(context.filesDir, "home").also { it.mkdirs() }
 
-    fun initialize(context: Context): File {
+    // Home initialization and bundled library extraction share this process-local monitor.
+    private val initializationLock = Any()
+
+    internal fun <T> withInitializationLock(block: () -> T): T =
+        synchronized(initializationLock, block)
+
+    fun initialize(context: Context): File =
+        withInitializationLock { initializeHome(context) }
+
+    private fun initializeHome(context: Context): File {
         val home = getHomeDir(context)
         // A2 (payload freshness): first, before anything else in this function
         // can throw. See syncMcpServerScript.
