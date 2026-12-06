@@ -469,14 +469,23 @@ describe('v69 quality bar: unverified numbers (AC5)', () => {
     expect(frontmatterOf(r.drafts[0])).toContain('poolCandidateId: "ver"');
   });
 
-  it('stops before writing when every retry still names the unverified candidate', () => {
-    const pool = { version: 1, candidates: [candidate('unv', { numbersVerified: false })] };
-    const r = run([memo('unv'), memo('unv'), memo('unv')], { pool });
-    expect(r.events('pool_unverified_main').map((e) => e.attempt)).toEqual([1, 2, 3]);
-    expect(r.events('research_numbers_exhausted')).toHaveLength(1);
-    expect(r.prompts.every((p) => !p.includes(writeInstruction))).toBe(true);
-    expect(r.drafts).toEqual([]);
-  });
+  it.each([
+    ['unverified numbers', memo('unv'), [1, 2, 3], 6, 1],
+    ['insufficient numbers', memo('unv').replace('事実: 30 students\n', ''), [], 5, 0],
+  ] as const)('writes after exhausting retries with %s and audits the pool ID',
+    (_reason, research, poolAttempts, numericLines, sampleLines) => {
+      const pool = { version: 1, candidates: [candidate('unv', { numbersVerified: false })] };
+      const r = run([research, research, research, draft], { pool });
+      expect(r.events('pool_unverified_main').map((e) => e.attempt)).toEqual(poolAttempts);
+      expect(r.events('research_numbers_exhausted')).toHaveLength(1);
+      expect(r.events('research_numbers_degraded')).toEqual([
+        expect.objectContaining({ attempts: 3, numericLines, sampleLines, candidateId: 'unv' }),
+      ]);
+      expect(r.prompts[3]).toContain(writeInstruction);
+      expect(r.prompts[3]).toContain('主研究: Study unv');
+      expect(r.drafts).toHaveLength(1);
+    },
+  );
 
   it('keeps the numbers lint for a pool candidate as for any main study', () => {
     const pool = { version: 1, candidates: [candidate('c1'), candidate('c2')] };
