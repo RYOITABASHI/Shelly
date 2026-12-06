@@ -218,7 +218,7 @@ describe('OSC 8 plumbing', () => {
     expect(occurrences(homeKt, 'val claudeProxyScript = File(home, ".shelly-claude-proxy.js")')).toBe(1);
     expect(occurrences(homeKt, 'context.assets.open("shelly-claude-proxy.js")')).toBe(1);
     expect(occurrences(homeKt, 'sb.appendLine("shelly-claude-glibc() {")')).toBe(1);
-    expect(homeKt).toMatch(/fun initialize\(context: Context\): File \{\s+val home = getHomeDir\(context\)[^]*?OAuthHyperlinkBridge\.install\(home\)/);
+    expect(homeKt).toMatch(/fun initialize\(context: Context\): File \{\s+synchronized\(initializationLock\) \{\s+val home = getHomeDir\(context\)[^]*?OAuthHyperlinkBridge\.install\(home\)/);
   });
 
   it('TerminalPane no longer opens URLs that merely appear in output', () => {
