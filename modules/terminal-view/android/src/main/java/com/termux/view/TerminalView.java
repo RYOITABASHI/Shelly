@@ -412,7 +412,9 @@ public class TerminalView extends View {
         // and the alternate view was the one selected the last time.
         if (mClient.isTerminalViewSelected()) {
             if (mClient.shouldEnforceCharBasedInput()) {
-                outAttrs.inputType = InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+                outAttrs.inputType = InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
             } else {
                 // TYPE_CLASS_TEXT enables IME composing (inline preview for CJK input).
                 // Combined with FLAG_NO_SUGGESTIONS to avoid unwanted autocorrect for ASCII.
@@ -610,6 +612,10 @@ public class TerminalView extends View {
                     mClient.logInfo(LOG_TAG, "IME: commitText(len=" + (text != null ? text.length() : 0) + ", " + newCursorPosition + ")");
                 }
                 String commitStr = text != null ? text.toString() : "";
+                // Some IMEs submit Enter as a standalone text commit.
+                if ("\n".equals(commitStr) || "\r".equals(commitStr)) {
+                    finishComposingText();
+                }
 
                 // GUARD #27: If finishComposingText() already flushed the same
                 // string (Typeless/Samsung double-path), don't send twice.
@@ -756,9 +762,11 @@ public class TerminalView extends View {
                 int kc = event.getKeyCode();
                 int action = event.getAction();
 
+                // Submit any text still held by the IME before the newline.
                 if (action == KeyEvent.ACTION_DOWN &&
                         (kc == KeyEvent.KEYCODE_ENTER || kc == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
-                    sendTextToTerminal("\r");
+                    finishComposingText();
+                    sendToPtyAndShadow("\r");
                     if (TERMINAL_VIEW_KEY_LOGGING_ENABLED) {
                         mClient.logInfo(LOG_TAG, "IME: sendKeyEvent(ENTER) intercepted → \\r");
                     }
