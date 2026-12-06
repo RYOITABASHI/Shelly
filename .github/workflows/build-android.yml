@@ -1116,9 +1116,12 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew :terminal-emulator:externalNativeBuildRelease assembleRelease -x lintVitalAnalyzeRelease --build-cache
+          # The JVM test step can leave a Gradle daemon resident.
+          ./gradlew --stop
+          # Limit concurrent work that shares the release daemon heap.
+          ./gradlew :terminal-emulator:externalNativeBuildRelease assembleRelease -x lintVitalAnalyzeRelease --build-cache --max-workers=2 --no-parallel
         env:
-          GRADLE_OPTS: '-Dorg.gradle.jvmargs="-Xmx10g -XX:MaxMetaspaceSize=2g"'
+          GRADLE_OPTS: '-Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g"'
           # Only release-only mode signs inside Gradle; every other mode gets
           # empty values so the passwords never reach the Gradle daemon.
           SHELLY_RELEASE_STORE_PASSWORD: ${{ env.SHELLY_SIGNING_MODE == 'release' && secrets.SHELLY_RELEASE_KEYSTORE_PASSWORD || '' }}

@@ -37,12 +37,6 @@ android {
   lint {
     abortOnError false
   }
-
-  // The release AAR pre-dexing of this module's classes.jar OOMs in the
-  // D8 worker at the default heap; give the dex workers explicit room.
-  dexOptions {
-    javaMaxHeapSize "6g"
-  }
 }
 
 dependencies {
