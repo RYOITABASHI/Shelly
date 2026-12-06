@@ -3,14 +3,16 @@ package expo.modules.terminalemulator
 import expo.modules.terminalemulator.McpRunAuthorization.Facts
 import expo.modules.terminalemulator.McpTypedOpDecision.Outcome
 import expo.modules.terminalemulator.McpTypedOpPolicy.Decision
+import java.io.File
 import org.json.JSONObject
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * "Skip all approvals" for a step-7-UNDECIDABLE agent, past the decision:
@@ -87,8 +89,8 @@ class McpApproveAllLaunchTest {
         return o
     }
 
-    @After
-    fun clear() = McpRunAuthorization.clearForTests()
+    @get:Rule
+    val temp = TemporaryFolder()
 
     @Test
     fun undecidableSwitchLaunchIsAuthorizedAtAcceptanceAndStartAndAuditedAsApproveAll() {
@@ -101,10 +103,13 @@ class McpApproveAllLaunchTest {
         assertNull(McpRunAuthorization.denial(grant, "dev-ja", principal, facts()))
         // The grant is kept with the handle and taken once at the service start.
         val handle = "mr_" + "0123456789abcdef".repeat(2)
-        assertTrue(McpRunAuthorization.register(handle, grant, now))
-        val taken = McpRunAuthorization.take(handle)
-        assertNull(McpRunAuthorization.refusal(taken, "dev-ja", principal, facts()))
-        assertNull(McpRunAuthorization.take(handle))
+        val ticket = McpRunTickets.newTicket(handle, principal, null, "dev-ja", now)!!
+            .copy(drainDeadlineMs = now + 1_800_000L)
+        val store = McpRunAuthorization.GrantStore(McpRunAuthorizationTest.TestKeys(), File::readBytes)
+        assertTrue(store.register(temp.root, ticket, grant, now))
+        val taken = store.takeForStart(temp.root, ticket, false, now) as McpRunAuthorization.StartGrant.Taken
+        assertNull(McpRunAuthorization.refusal(taken.grant, "dev-ja", principal, facts()))
+        assertNull(store.readPersisted(temp.root, ticket))
         // The executing line, written before the launch, is well-formed.
         val line = IngressAuditWriter.buildNativeMcpLine(
             now, "mcp_typed_op_executing", "mcp_run_agent", "dev-ja", principal, "approve_all",

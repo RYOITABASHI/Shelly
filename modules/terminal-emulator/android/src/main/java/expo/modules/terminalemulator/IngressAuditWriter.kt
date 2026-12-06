@@ -545,6 +545,28 @@ object IngressAuditWriter {
         return append(context, null, MCP_AGENTLESS_FILE, line)
     }
 
+    /** Reason-coded expiry of an accepted run. The line contains no grant facts or run output. */
+    internal fun buildRunTicketExpiryLine(ts: Long, ticket: McpRunTickets.Ticket): String? {
+        if (!McpRunTickets.isValidTicket(ticket) || ticket.state != McpRunTickets.STATE_ACCEPTED) return null
+        val deadline = McpRunTickets.acceptedDeadline(ticket)
+        if (ts <= deadline) return null
+        return JSONObject()
+            .put("ts", isoUtc(ts))
+            .put("kind", "mcp_run_ticket")
+            .put("code", "run_ticket_expired")
+            .put("handle", ticket.handle)
+            .put("agentId", ticket.agentId)
+            .put("principal", ticket.principal)
+            .put("acceptedAt", ticket.acceptedAt)
+            .put("deadline", deadline)
+            .toString()
+    }
+
+    internal fun appendRunTicketExpiryLine(context: Context, ts: Long, ticket: McpRunTickets.Ticket): Boolean {
+        val line = buildRunTicketExpiryLine(ts, ticket) ?: return false
+        return append(context, null, MCP_AGENTLESS_FILE, line)
+    }
+
     // ---- Stream feed lines (put_stream_feed: StreamFeedStore, McpTypedOpConsumer, RN; pure) ----
 
     const val STREAM_FEED_KIND = "mcp_stream_feed"

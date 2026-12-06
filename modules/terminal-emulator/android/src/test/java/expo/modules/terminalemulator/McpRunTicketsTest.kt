@@ -76,6 +76,10 @@ class McpRunTicketsTest {
             JSONObject(good.toString()).put("acceptedAt", "1"),
             JSONObject(good.toString()).put("acceptedAt", 1.5),
             JSONObject(good.toString()).put("acceptedAt", -1),
+            JSONObject(good.toString()).put("drainDeadlineMs", JSONObject.NULL),
+            JSONObject(good.toString()).put("drainDeadlineMs", "1731650001000"),
+            JSONObject(good.toString()).put("drainDeadlineMs", t0 - 1),
+            JSONObject(good.toString()).put("drainDeadlineMs", 9_007_199_254_740_992L),
             JSONObject(good.toString()).put("outputFile", "../x.out"),
             JSONObject(good.toString()).put("runLog", JSONObject().put("timestamp", 1).put("status", "success")),
             JSONObject(good.toString()).put("runLog", "x"),
@@ -121,19 +125,19 @@ class McpRunTicketsTest {
         assertFalse(McpRunTickets.mayStart(a, "other", p1, t0 + 1000))
         assertFalse(McpRunTickets.mayStart(a, "daily", p2, t0 + 1000))
         assertFalse(McpRunTickets.mayStart(a, "daily", null, t0 + 1000))
-        assertFalse(McpRunTickets.mayStart(a, "daily", p1, t0 + McpRunTickets.ACCEPTED_STALE_MS + 1))
+        assertFalse(McpRunTickets.mayStart(a, "daily", p1, t0 + McpRunTickets.LEGACY_ACCEPTED_WINDOW_MS + 1))
         assertFalse(McpRunTickets.mayStart(McpRunTickets.withRunning(a, t0)!!, "daily", p1, t0 + 1000))
     }
 
     // ── Stale rule ───────────────────────────────────────────────────────
 
     @Test
-    fun staleAcceptedAndRunningBecomeLost() {
+    fun legacyAcceptedExpiresAndStaleRunningBecomesLost() {
         val a = accepted()
-        assertEquals(a, McpRunTickets.applyStale(a, t0 + McpRunTickets.ACCEPTED_STALE_MS))
-        val lostA = McpRunTickets.applyStale(a, t0 + McpRunTickets.ACCEPTED_STALE_MS + 1)
-        assertEquals("lost", lostA.state)
-        assertEquals("stale", lostA.reason)
+        assertEquals(a, McpRunTickets.applyStale(a, t0 + McpRunTickets.LEGACY_ACCEPTED_WINDOW_MS))
+        val lostA = McpRunTickets.applyStale(a, t0 + McpRunTickets.LEGACY_ACCEPTED_WINDOW_MS + 1)
+        assertEquals("failed", lostA.state)
+        assertEquals("expired", lostA.reason)
 
         val r = McpRunTickets.withRunning(a, t0 + 60_000)!!
         // Running is measured from startedAt, not acceptedAt.
@@ -142,6 +146,57 @@ class McpRunTicketsTest {
 
         val done = McpRunTickets.withFinished(r, "succeeded", null, 0, null, null, t0 + 70_000)!!
         assertEquals(done, McpRunTickets.applyStale(done, t0 + 100L * 24 * 3600 * 1000))
+    }
+
+    @Test
+    fun liveDrainTicketRetainsItsSlotAndRequestIdBeyondTenMinutes() {
+        val deadline = t0 + 30 * 60_000L
+        val a = accepted().copy(drainDeadlineMs = deadline)
+        val now = t0 + 20 * 60_000L
+        assertEquals(a, McpRunTickets.decode(McpRunTickets.encode(a)))
+        assertEquals(a, McpRunTickets.findIdempotent(listOf(a), p1, a.requestId!!, now))
+        assertEquals(1, McpRunTickets.liveCount(listOf(a), p1, now))
+        assertTrue(McpRunTickets.mayStart(a, a.agentId, p1, deadline))
+        assertFalse(McpRunTickets.mayStart(a, a.agentId, p1, deadline + 1))
+        assertEquals(0, McpRunTickets.liveCount(listOf(a), p1, deadline + 1))
+        assertNull(McpRunTickets.findIdempotent(listOf(a), p1, a.requestId!!, deadline + 1))
+    }
+
+    @Test
+    fun drainSelectionRequiresOverdueLiveAcceptedTicketWithPersistedGrant() {
+        val now = t0 + 60_000
+        val eligible = accepted().copy(drainDeadlineMs = now)
+        val inGrace = eligible.copy(handle = handleN(1), acceptedAt = now - 30_000)
+        val expired = eligible.copy(handle = handleN(2), drainDeadlineMs = now - 1)
+        val running = McpRunTickets.withRunning(eligible.copy(handle = handleN(3)), t0 + 1000)!!
+        val missingGrant = eligible.copy(handle = handleN(4))
+        val legacy = eligible.copy(handle = handleN(5), drainDeadlineMs = null)
+        val candidates = McpRunTickets.selectDrainCandidates(
+            listOf(eligible, inGrace, expired, running, missingGrant, legacy), now,
+        ) { it.handle != missingGrant.handle }
+        assertEquals(listOf(eligible), candidates)
+    }
+
+    @Test
+    fun observedExpiryWritesBeforeAuditingAndAuditsOnlyOnce() {
+        val deadline = t0 + 30 * 60_000L
+        var stored = accepted().copy(drainDeadlineMs = deadline)
+        val lines = mutableListOf<String>()
+        fun observe(now: Long): Ticket = McpRunTickets.observeStale(stored, now, null, { stored = it }) { ticket ->
+            assertEquals("failed", stored.state)
+            lines.add(IngressAuditWriter.buildRunTicketExpiryLine(now, ticket)!!)
+        }
+        assertEquals("accepted", observe(deadline).state)
+        assertEquals("failed", observe(deadline + 1).state)
+        assertEquals("expired", observe(deadline + 2).reason)
+        val line = JSONObject(lines.single())
+        assertEquals("mcp_run_ticket", line.getString("kind"))
+        assertEquals("run_ticket_expired", line.getString("code"))
+        assertEquals(handle, line.getString("handle"))
+        assertEquals(p1, line.getString("principal"))
+        assertEquals("daily", line.getString("agentId"))
+        assertEquals(t0, line.getLong("acceptedAt"))
+        assertEquals(deadline, line.getLong("deadline"))
     }
 
     @Test
@@ -305,6 +360,6 @@ class McpRunTicketsTest {
         assertEquals("cancelled", McpRunTickets.withCancelled(running, p1, t0 + 10)!!.state)
         assertNull(McpRunTickets.withCancelled(c, null, t0 + 30))
         // Stale: already lost, nothing to cancel.
-        assertNull(McpRunTickets.withCancelled(a, null, t0 + McpRunTickets.ACCEPTED_STALE_MS + 1))
+        assertNull(McpRunTickets.withCancelled(a, null, t0 + McpRunTickets.LEGACY_ACCEPTED_WINDOW_MS + 1))
     }
 }

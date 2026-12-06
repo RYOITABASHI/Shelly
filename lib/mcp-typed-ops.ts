@@ -270,6 +270,7 @@ export type McpRunTicket = {
   state: RunState;
   reason?: string;
   acceptedAt: number;
+  drainDeadlineMs?: number;
   startedAt?: number;
   finishedAt?: number;
   exitCode?: number;
@@ -296,7 +297,7 @@ export function parseRunTicket(raw: unknown): McpRunTicket | null {
     }
   }
   if (!isPlainRecord(o)) return null;
-  const { handle, principal, requestId, agentId, state, reason, acceptedAt, startedAt, finishedAt, exitCode, runLog, outputFile } = o;
+  const { handle, principal, requestId, agentId, state, reason, acceptedAt, drainDeadlineMs, startedAt, finishedAt, exitCode, runLog, outputFile } = o;
   if (o.v !== 1 || typeof handle !== 'string' || !RUN_HANDLE_RE.test(handle)) return null;
   if (typeof principal !== 'string' || !MCP_PRINCIPAL_RE.test(principal)) return null;
   if (typeof agentId !== 'string' || !AGENT_ID_RE.test(agentId)) return null;
@@ -309,6 +310,10 @@ export function parseRunTicket(raw: unknown): McpRunTicket | null {
   if (exitCode !== undefined && (typeof exitCode !== 'number' || !Number.isSafeInteger(exitCode))) return null;
   if (outputFile !== undefined && outputFile !== `${handle}.out`) return null;
   const t: McpRunTicket = { handle, principal, agentId, state: state as RunState, acceptedAt };
+  if (drainDeadlineMs !== undefined) {
+    if (!isNum(drainDeadlineMs) || drainDeadlineMs < acceptedAt) return null;
+    t.drainDeadlineMs = drainDeadlineMs;
+  }
   if (requestId !== undefined) t.requestId = requestId as string;
   if (reason !== undefined) t.reason = reason as string;
   if (startedAt !== undefined) t.startedAt = startedAt as number;
@@ -345,7 +350,7 @@ export function parseRunTicketList(raw: unknown): McpRunTicket[] | null {
   return out;
 }
 
-/** The ticket a repeated requestId refers to: same principal, same requestId, accepted within the window. */
+/** The matching ticket within the request ID window or still pending within its drain window. */
 export function findIdempotentTicket(
   tickets: readonly McpRunTicket[],
   principal: string,
@@ -355,7 +360,9 @@ export function findIdempotentTicket(
   let best: McpRunTicket | null = null;
   for (const t of tickets) {
     if (t.principal !== principal || t.requestId !== requestId) continue;
-    if (now - t.acceptedAt > REQUEST_ID_WINDOW_MS || t.acceptedAt - now > 60_000) continue;
+    if (t.acceptedAt - now > 60_000) continue;
+    const pendingDrain = t.state === 'accepted' && t.drainDeadlineMs !== undefined && now <= t.drainDeadlineMs;
+    if (now - t.acceptedAt > REQUEST_ID_WINDOW_MS && !pendingDrain) continue;
     if (!best || t.acceptedAt > best.acceptedAt) best = t;
   }
   return best;

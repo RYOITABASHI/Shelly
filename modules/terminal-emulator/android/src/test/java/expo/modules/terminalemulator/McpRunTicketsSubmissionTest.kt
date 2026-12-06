@@ -68,7 +68,7 @@ class McpRunTicketsSubmissionTest {
     @Test
     fun pendingExpiresAfterTheApprovalWindowNotTheTwoMinuteStaleRule() {
         val s = sub()
-        assertEquals(McpRunTickets.SUB_PENDING, McpRunTickets.applySubmissionExpiry(s, now + McpRunTickets.ACCEPTED_STALE_MS + 1).state)
+        assertEquals(McpRunTickets.SUB_PENDING, McpRunTickets.applySubmissionExpiry(s, now + McpRunTickets.LEGACY_ACCEPTED_WINDOW_MS + 1).state)
         assertEquals(McpRunTickets.SUB_PENDING, McpRunTickets.applySubmissionExpiry(s, now + LauncherIngressLimits.APPROVAL_WINDOW_MS).state)
         val expired = McpRunTickets.applySubmissionExpiry(s, now + LauncherIngressLimits.APPROVAL_WINDOW_MS + 1)
         assertEquals(McpRunTickets.SUB_EXPIRED, expired.state)

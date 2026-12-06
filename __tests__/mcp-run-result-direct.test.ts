@@ -246,13 +246,27 @@ describe('get_run_result direct read', () => {
     expect(r.data.state).toBe('running');
   });
 
-  it('applies the stale rule (accepted > 2 min → lost) without writing the ticket', async () => {
-    writeTicket(ticket({ state: 'accepted', acceptedAt: Date.now() - 3 * 60_000, startedAt: undefined }));
-    const before = fs.readFileSync(path.join(dir, 'runs', `${HANDLE}.json`), 'utf8');
-    const r = await server.getRunResultDirect(dir, { runHandle: HANDLE }, ingress);
-    expect(r.data.state).toBe('lost');
-    expect(r.data.reason).toBe('stale');
-    expect(fs.readFileSync(path.join(dir, 'runs', `${HANDLE}.json`), 'utf8')).toBe(before);
+  it.each([30 * 60_000, undefined])('projects accepted expiry at the effective deadline (%s) without writing the ticket', async (windowMs) => {
+    const acceptedAt = 1_000_000;
+    const drainDeadlineMs = windowMs === undefined ? undefined : acceptedAt + windowMs;
+    const effectiveDeadline = drainDeadlineMs ?? acceptedAt + 2 * 60_000;
+    writeTicket(ticket({ state: 'accepted', acceptedAt, startedAt: undefined, drainDeadlineMs }));
+    const file = path.join(dir, 'runs', `${HANDLE}.json`);
+    const before = fs.readFileSync(file, 'utf8');
+    const readAt = (now: number) => server.getRunResultDirect(dir, { runHandle: HANDLE }, ingress, { now: () => now });
+    await expect(readAt(effectiveDeadline)).resolves.toMatchObject({ ok: true, data: { state: 'accepted' } });
+    const now = effectiveDeadline + 1;
+    await expect(readAt(now)).resolves.toMatchObject({ ok: true, data: { state: 'failed', reason: 'expired', finishedAt: now } });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+
+    // A terminal ticket written by native keeps its own finish time.
+    writeTicket(ticket({ state: 'failed', acceptedAt, startedAt: undefined, drainDeadlineMs, reason: 'expired', finishedAt: now }));
+    await expect(readAt(now + 500)).resolves.toMatchObject({ ok: true, data: { state: 'failed', reason: 'expired', finishedAt: now } });
+  });
+
+  it('rejects a malformed drain deadline', async () => {
+    writeTicket(ticket({ state: 'accepted', acceptedAt: 1_000_000, startedAt: undefined, drainDeadlineMs: 999_999 }));
+    await expect(server.getRunResultDirect(dir, { runHandle: HANDLE }, ingress)).resolves.toMatchObject({ code: 'unknown_handle' });
   });
 
   describe('S5: a running ticket past 35 min reads lost only when its progress stalled', () => {

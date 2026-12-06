@@ -98,6 +98,7 @@ class TerminalSessionService : Service() {
         // with ingress-taint reason "mcp", and reports into its run ticket.
         const val EXTRA_MCP_RUN_HANDLE = "mcp_run_handle"
         const val EXTRA_MCP_PRINCIPAL = "mcp_principal"
+        const val EXTRA_MCP_REDELIVERY = "mcp_redelivery"
         // S5 recovery (RunRecovery.dispatchRefires): set ONLY on the one-time
         // re-fire of a scheduled run that died without a trace. The re-fire is
         // an unattended "schedule" run of the same agent through every gate
@@ -133,6 +134,7 @@ class TerminalSessionService : Service() {
 
     /** ACTION_USER_PRESENT reaches runtime receivers only, so this service holds it. */
     private var userPresentReceiver: BroadcastReceiver? = null
+    private var mcpRunWakeReceiver: BroadcastReceiver? = null
 
     /** startForeground() succeeded and stopForeground() has not been called since. */
     @Volatile var isForegroundNow = false
@@ -187,6 +189,9 @@ class TerminalSessionService : Service() {
             Log.w(TAG, "user-present receiver failed to start", e)
         }
         runCatching { ManagedServiceSupervisor.reconcileInBackground(applicationContext, "service-create") }
+        runCatching { registerMcpRunWakeReceiver() }
+            .onFailure { Log.w(TAG, "MCP run wake receiver failed type=${it.javaClass.simpleName}") }
+        McpRunGuarantor.scanInBackground(applicationContext)
     }
 
     private fun registerUserPresentReceiver() {
@@ -204,6 +209,26 @@ class TerminalSessionService : Service() {
             registerReceiver(receiver, filter)
         }
         userPresentReceiver = receiver
+    }
+
+    private fun registerMcpRunWakeReceiver() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_SCREEN_ON || intent.action == Intent.ACTION_USER_PRESENT) {
+                    McpRunGuarantor.scanInBackground(context)
+                }
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Both broadcasts are protected system actions.
+            registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(receiver, filter)
+        }
+        mcpRunWakeReceiver = receiver
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -378,7 +403,7 @@ class TerminalSessionService : Service() {
                 }
                 // MCP run_agent (McpRunTickets.kt). An extra that is present but
                 // malformed refuses the run (fail closed); the ticket, if any,
-                // goes lost by the stale rule.
+                // can still be delivered by the guarantor.
                 val mcpRunHandle = intent.getStringExtra(EXTRA_MCP_RUN_HANDLE)
                 val mcpPrincipal = intent.getStringExtra(EXTRA_MCP_PRINCIPAL)
                 if (intent.hasExtra(EXTRA_MCP_RUN_HANDLE) &&
@@ -585,7 +610,8 @@ class TerminalSessionService : Service() {
                 // the occurrence STARTED immediately before AgentRuntime.runAgent.
                 if (!isRefire) {
                     runAgentInBackground(agentId, tainted, unattended, manual, widgetAgent?.name, notificationText, notificationPackage, intervalMs, cron, origin, mcpRunHandle, mcpPrincipal, occurrenceToStart,
-                        localPlanSha256 = intent.getStringExtra(EXTRA_LOCAL_PLAN_SHA256))
+                        localPlanSha256 = intent.getStringExtra(EXTRA_LOCAL_PLAN_SHA256),
+                        mcpRedelivery = intent.getBooleanExtra(EXTRA_MCP_REDELIVERY, false))
                 } else {
                     // S5 recovery re-fire: no occurrence of its own (never claimed / STARTED).
                     runAgentInBackground(
@@ -634,6 +660,8 @@ class TerminalSessionService : Service() {
         if (instance === this) instance = null
         userPresentReceiver?.let { runCatching { unregisterReceiver(it) } }
         userPresentReceiver = null
+        mcpRunWakeReceiver?.let { runCatching { unregisterReceiver(it) } }
+        mcpRunWakeReceiver = null
         runCatching { OverlayGuard.unregister(applicationContext) }
         CodexRemoteHost.wake()
         Log.i(TAG, "Service destroyed sessions=${sessionRegistry.size} ids=${sessionRegistry.keys.joinToString(",")}")
@@ -777,7 +805,8 @@ class TerminalSessionService : Service() {
         recoveryScheduledAt: Long? = null,
         refireOf: String? = null,
         recoveryLaunchId: String? = null,
-        localPlanSha256: String? = null
+        localPlanSha256: String? = null,
+        mcpRedelivery: Boolean = false,
     ) {
         activeAgentRuns.incrementAndGet()
         // Fable5 review (2026-08-29): recorded before the run starts so
@@ -809,9 +838,9 @@ class TerminalSessionService : Service() {
                 if (mcpRunHandle != null) {
                     mcpStarted = synchronized(IngressHaltCoordinator.lock) {
                         mcpHaltGeneration = IngressHaltCoordinator.generation()
-                        McpRunTickets.markRunning(applicationContext, mcpRunHandle, agentId, mcpPrincipal) {
+                        McpRunTickets.markRunning(applicationContext, mcpRunHandle, agentId, mcpPrincipal) { ticket ->
                             if (IngressHaltCoordinator.halted(applicationContext)) McpRunTickets.REASON_HALTED
-                            else McpRunLauncher.authorizeStart(applicationContext, mcpRunHandle, agentId, mcpPrincipal) { mcpActionsPreapproved = it }
+                            else McpRunLauncher.authorizeStart(applicationContext, ticket, mcpRedelivery) { mcpActionsPreapproved = it }
                         }
                     }
                 }

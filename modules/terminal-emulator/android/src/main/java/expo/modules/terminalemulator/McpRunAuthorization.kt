@@ -1,17 +1,32 @@
 package expo.modules.terminalemulator
 
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.system.Os
+import android.system.OsConstants
+import java.io.File
+import java.security.KeyStore
+import java.security.MessageDigest
+import javax.crypto.KeyGenerator
+import javax.crypto.Mac
+import javax.crypto.SecretKey
+import org.json.JSONObject
+
 /**
  * What authorized one MCP `run_agent` launch, kept from the launch until the
  * service actually starts the run (TerminalSessionService -> McpRunTickets
  * .markRunning), and the decision whether it still holds at that moment.
  *
- * Both launch paths go through McpRunLauncher, which checks the grant under
- * the ticket lock before the `accepted` ticket is written and [register]s it
- * with the handle; the service [take]s it (single use) inside markRunning,
- * under the same lock as McpRunTickets.cancelLive (token revoke), and starts
- * the run only when [refusal] is null. No grant (process restarted, never
- * registered, already used) = no run. The registry is process memory only: a
- * same-uid file can't forge one, and the app runs in one process.
+ * The launcher checks the grant under the ticket lock at acceptance. The
+ * service takes it under the same lock at start and rechecks current facts.
+ * An in-process delivery keeps the signed client deadline. A guarantor or
+ * process restart can take a persisted grant within the drain window.
+ *
+ * The sidecar is stored in the shared shell home. A non-exportable Android
+ * Keystore key authenticates each grant against its ticket identity. Taking
+ * or revoking the grant deletes that key first, so restoring older files
+ * cannot revive a spent grant. As with AgentIngressTaint, this protects
+ * against shell file edits within the app's existing Keystore boundary.
  *
  * [refusal] is pure (McpRunAuthorizationTest); McpRunLauncher.currentFacts
  * reads the facts on the device.
@@ -24,8 +39,10 @@ object McpRunAuthorization {
 
     /** Grants beyond this many live ones are refused (fail closed); far above 2 live runs per principal. */
     const val MAX_GRANTS = 256
-    /** A grant is kept this long past its deadline before it is pruned unused. */
-    const val GRANT_SLACK_MS = 5_000L
+    /** Bundle 4 allows wake redelivery for 30 minutes from acceptance. */
+    const val DRAIN_WINDOW_MS = 30 * 60 * 1_000L
+    private const val KEY_PREFIX = "shelly_mcp_run_grant_v1_"
+    private const val MAX_SIDECAR_BYTES = 4_096
 
     private val BIND_RE = Regex("^[0-9a-f]{64}$")
     private val RULE_ID_RE = Regex("^r_[0-9a-f]{16}$")
@@ -153,38 +170,234 @@ object McpRunAuthorization {
         return seal.split(',').contains(filePin)
     }
 
-    // ── Registry (handle -> grant), process memory ──────────────────────────
+    fun drainDeadline(signedDeadlineMs: Long, acceptedAt: Long): Long =
+        maxOf(signedDeadlineMs, acceptedAt.coerceAtMost(Long.MAX_VALUE - DRAIN_WINDOW_MS) + DRAIN_WINDOW_MS)
 
-    private val grants = HashMap<String, Grant>()
+    sealed interface StartGrant {
+        /** A late original intent leaves the grant available for the next wake scan. */
+        object Deferred : StartGrant
 
-    /** Drops grants past deadline + slack (their run can't start any more). */
-    @Synchronized
-    fun prune(nowMs: Long) {
-        val it = grants.entries.iterator()
-        while (it.hasNext()) if (nowMs - it.next().value.deadlineMs > GRANT_SLACK_MS) it.remove()
+        data class Taken(val grant: Grant?) : StartGrant
     }
 
-    /** False (nothing registered) when the grant is malformed, the handle is taken, or the registry is full. */
-    @Synchronized
-    fun register(handle: String, grant: Grant, nowMs: Long): Boolean {
-        if (!McpRunTickets.isValidHandle(handle) || !isValid(grant)) return false
-        prune(nowMs)
-        if (grants.containsKey(handle) || grants.size >= MAX_GRANTS) return false
-        grants[handle] = grant
-        return true
+    private val store = GrantStore(AndroidGrantKeys)
+
+    fun register(runsDir: File, ticket: McpRunTickets.Ticket, grant: Grant, nowMs: Long): Boolean =
+        store.register(runsDir, ticket, grant, nowMs)
+
+    fun readPersisted(runsDir: File, ticket: McpRunTickets.Ticket): Grant? =
+        store.readPersisted(runsDir, ticket)
+
+    fun takeForStart(runsDir: File, ticket: McpRunTickets.Ticket, redelivery: Boolean, nowMs: Long): StartGrant =
+        store.takeForStart(runsDir, ticket, redelivery, nowMs)
+
+    fun remove(runsDir: File, handle: String): Boolean = store.remove(runsDir, handle)
+
+    fun revoke(runsDir: File, principal: String?): Boolean = store.revoke(runsDir, principal)
+
+    internal interface GrantKeys {
+        fun aliases(): List<String>
+        fun create(alias: String): SecretKey
+        fun get(alias: String): SecretKey?
+        fun delete(alias: String)
     }
 
-    /** The grant for [handle], removed (single use); null when none. */
-    @Synchronized
-    fun take(handle: String): Grant? = grants.remove(handle)
+    private object AndroidGrantKeys : GrantKeys {
+        private const val PROVIDER = "AndroidKeyStore"
 
-    @Synchronized
-    fun remove(handle: String) {
-        grants.remove(handle)
+        private fun keyStore() = KeyStore.getInstance(PROVIDER).apply { load(null) }
+
+        override fun aliases(): List<String> = keyStore().aliases().toList()
+
+        override fun create(alias: String): SecretKey =
+            KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, PROVIDER).apply {
+                init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN).build())
+            }.generateKey()
+
+        override fun get(alias: String): SecretKey? = keyStore().getKey(alias, null) as? SecretKey
+
+        override fun delete(alias: String) = keyStore().deleteEntry(alias)
     }
 
-    @Synchronized
-    internal fun clearForTests() {
-        grants.clear()
+    /** Open without following symlinks or blocking on a path swapped for a FIFO. */
+    private fun readSidecar(file: File): ByteArray? {
+        val flags = OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK or OsConstants.O_CLOEXEC
+        val fd = Os.open(file.path, flags, 0)
+        try {
+            if (!OsConstants.S_ISREG(Os.fstat(fd).st_mode)) return null
+            val buffer = ByteArray(MAX_SIDECAR_BYTES + 1)
+            var used = 0
+            while (used < buffer.size) {
+                val count = Os.read(fd, buffer, used, buffer.size - used)
+                if (count <= 0) break
+                used += count
+            }
+            return buffer.copyOf(used)
+        } finally {
+            Os.close(fd)
+        }
+    }
+
+    internal class GrantStore(
+        private val keys: GrantKeys,
+        private val readFile: (File) -> ByteArray? = ::readSidecar,
+    ) {
+        private data class Registered(val ticket: McpRunTickets.Ticket, val grant: Grant)
+
+        private val grants = HashMap<String, Registered>()
+
+        private fun sidecar(dir: File, handle: String) = File(dir, "$handle.grant.json")
+
+        private fun alias(t: McpRunTickets.Ticket) = "$KEY_PREFIX${t.principal}_${t.handle}_${t.drainDeadlineMs}"
+
+        private fun grantAliases() = keys.aliases().filter { it.startsWith(KEY_PREFIX) }
+
+        private fun aliasHandle(alias: String) = alias.removePrefix(KEY_PREFIX).substringAfter('_', "").substringBeforeLast('_', "")
+
+        private fun matches(ticket: McpRunTickets.Ticket, grant: Grant): Boolean =
+            McpRunTickets.isValidTicket(ticket) && ticket.state == McpRunTickets.STATE_ACCEPTED &&
+                grant.agentId == ticket.agentId && grant.principal == ticket.principal &&
+                isValid(grant) && ticket.drainDeadlineMs == drainDeadline(grant.deadlineMs, ticket.acceptedAt)
+
+        private fun payload(ticket: McpRunTickets.Ticket, grant: Grant): String = JSONObject()
+            .put("handle", ticket.handle)
+            .put("requestId", ticket.requestId ?: JSONObject.NULL)
+            .put("acceptedAt", ticket.acceptedAt)
+            .put("drainDeadlineMs", ticket.drainDeadlineMs)
+            .put("agentId", grant.agentId)
+            .put("principal", grant.principal)
+            .put("deadlineMs", grant.deadlineMs)
+            .put("bind", grant.bind)
+            .put("ruleId", grant.ruleId ?: JSONObject.NULL)
+            .put("target", grant.target ?: JSONObject.NULL)
+            .put("policyPin", grant.policyPin ?: JSONObject.NULL)
+            .toString()
+
+        private fun mac(key: SecretKey, payload: String): ByteArray = Mac.getInstance("HmacSHA256").run {
+            init(key)
+            doFinal((KEY_PREFIX + payload).toByteArray(Charsets.UTF_8))
+        }
+
+        private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
+
+        @Synchronized
+        fun register(dir: File, ticket: McpRunTickets.Ticket, grant: Grant, nowMs: Long): Boolean {
+            if (!matches(ticket, grant) || nowMs > grant.deadlineMs) return false
+            val handle = ticket.handle
+            return try {
+                val aliases = grantAliases()
+                val live = aliases.filter { name ->
+                    val deadlineMs = name.substringAfterLast('_').toLongOrNull()
+                    if (deadlineMs != null && nowMs <= deadlineMs) {
+                        true
+                    } else {
+                        discard(dir, name)
+                        false
+                    }
+                }
+                if (live.size >= MAX_GRANTS || live.any { aliasHandle(it) == handle }) return false
+                val name = alias(ticket)
+                try {
+                    val data = payload(ticket, grant)
+                    val signature = hex(mac(keys.create(name), data))
+                    val encoded = JSONObject().put("data", data).put("mac", signature).toString()
+                    ClosePawRunResults.writePrivateAtomic(sidecar(dir, handle), encoded)
+                    grants[handle] = Registered(ticket, grant)
+                    true
+                } catch (e: Exception) {
+                    runCatching { discard(dir, name) }
+                    false
+                }
+            } catch (e: Exception) {
+                false
+            }
+        }
+
+        @Synchronized
+        fun readPersisted(dir: File, ticket: McpRunTickets.Ticket): Grant? {
+            if (!McpRunTickets.isValidTicket(ticket) || ticket.state != McpRunTickets.STATE_ACCEPTED ||
+                ticket.drainDeadlineMs == null) return null
+            return try {
+                val key = keys.get(alias(ticket)) ?: return null
+                val bytes = readFile(sidecar(dir, ticket.handle)) ?: return null
+                if (bytes.size > MAX_SIDECAR_BYTES) return null
+                val encoded = JSONObject(bytes.toString(Charsets.UTF_8))
+                val data = encoded.getString("data")
+                val expected = hex(mac(key, data)).toByteArray(Charsets.US_ASCII)
+                if (!MessageDigest.isEqual(expected, encoded.getString("mac").toByteArray(Charsets.US_ASCII))) return null
+                val body = JSONObject(data)
+                val grant = Grant(
+                    agentId = body.getString("agentId"),
+                    principal = body.getString("principal"),
+                    deadlineMs = body.getLong("deadlineMs"),
+                    bind = body.getString("bind"),
+                    ruleId = body.opt("ruleId") as? String,
+                    target = body.opt("target") as? String,
+                    policyPin = body.opt("policyPin") as? String,
+                )
+                if (matches(ticket, grant) && data == payload(ticket, grant)) grant else null
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        @Synchronized
+        fun takeForStart(dir: File, ticket: McpRunTickets.Ticket, redelivery: Boolean, nowMs: Long): StartGrant {
+            val cached = grants[ticket.handle]?.takeIf { it.ticket == ticket }?.grant
+            if (!redelivery && cached != null && nowMs <= cached.deadlineMs) {
+                return StartGrant.Taken(cached.takeIf { consume(dir, ticket) })
+            }
+            val persisted = readPersisted(dir, ticket)
+            val drain = ticket.drainDeadlineMs
+            if (persisted != null && drain != null && !redelivery && cached != null && nowMs <= drain) {
+                return StartGrant.Deferred
+            }
+            val effective = if (drain == null) null else persisted?.copy(deadlineMs = drain)
+            return StartGrant.Taken(effective?.takeIf { consume(dir, ticket) })
+        }
+
+        private fun consume(dir: File, ticket: McpRunTickets.Ticket): Boolean = try {
+            discard(dir, alias(ticket))
+            true
+        } catch (e: Exception) {
+            false
+        }
+
+        @Synchronized
+        fun remove(dir: File, handle: String): Boolean {
+            if (!McpRunTickets.isValidHandle(handle)) return false
+            grants.remove(handle)
+            return try {
+                for (name in grantAliases()) {
+                    if (aliasHandle(name) == handle) keys.delete(name)
+                }
+                sidecar(dir, handle).delete()
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+
+        @Synchronized
+        fun revoke(dir: File, principal: String?): Boolean {
+            if (principal != null && !McpRunTickets.isValidPrincipal(principal)) return false
+            grants.entries.removeAll { principal == null || it.value.grant.principal == principal }
+            return try {
+                for (name in grantAliases()) {
+                    if (principal == null || name.startsWith("$KEY_PREFIX${principal}_")) discard(dir, name)
+                }
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+
+        private fun discard(dir: File, name: String) {
+            keys.delete(name)
+            val handle = aliasHandle(name)
+            if (!McpRunTickets.isValidHandle(handle)) return
+            grants.remove(handle)
+            sidecar(dir, handle).delete()
+        }
     }
 }
