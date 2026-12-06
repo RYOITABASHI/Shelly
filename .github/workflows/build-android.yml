@@ -1120,6 +1120,7 @@ jobs:
           chmod +x gradlew
           ./gradlew :terminal-emulator:externalNativeBuildRelease assembleRelease -x lintVitalAnalyzeRelease --no-build-cache
         env:
+          GRADLE_USER_HOME: ${{ runner.temp }}/shelly-release-gradle-cold
           GRADLE_OPTS: '-Dorg.gradle.jvmargs="-Xmx10g -XX:MaxMetaspaceSize=2g"'
           # Only release-only mode signs inside Gradle; every other mode gets
           # empty values so the passwords never reach the Gradle daemon.
