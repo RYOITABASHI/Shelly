@@ -989,14 +989,9 @@ class ShellyTerminalView(
     // ESC, so disabling this mapping is net-positive UX: hide-keyboard
     // just hides the keyboard like everywhere else in Android.
     override fun shouldBackButtonBeMappedToEscape(): Boolean = false
-    // Leave char-based input OFF so TerminalView picks the
-    // TYPE_CLASS_TEXT | NO_SUGGESTIONS branch. This keeps the IME's
-    // composing path alive — Japanese / CJK users can see the in-progress
-    // conversion inline on the PTY row before hitting Enter to confirm,
-    // matching what desktop terminals like iTerm2 and the recent Claude
-    // Code inline-input update do. ASCII symbols still commit immediately
-    // because the IME does not compose them.
-    override fun shouldEnforceCharBasedInput(): Boolean = false
+    // Ask the IME to deliver ordinary typing as committed text. A normal text
+    // editor can keep even ASCII input in a composing run until submission.
+    override fun shouldEnforceCharBasedInput(): Boolean = true
     override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
     override fun isTerminalViewSelected(): Boolean =
         terminalView.hasFocus() || TerminalImeHostView.isActiveTerminal(terminalView)
