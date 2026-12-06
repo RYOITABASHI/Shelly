@@ -16,6 +16,7 @@
 
 ## History
 
+- 2026-12-06: ハヤト（Shelly開発、メインの棚卸し連絡を受けて）が「同梱 Codex CLI ピン（0.167.0）の正本 0.173.0 への promote 要否レビュー」を P2 に登録。供給形態が異なる（deb 系統 vs tarball）ため自動追随はせず、レビューゲート付きが意図的設計。
 - 2026-12-05: Codex (`feat/llm-box-bundle2`, executor v78) added an in-app manual PlanSpec Local LLM agent, slot pinning and cache audit, and origin-bound staged-key application. The post-merge Android acceptance remains open (see P1 below).
 
 - 2026-12-03: Codex recorded the native prepare rule ownership decision and the remaining MCP ingress bundles 2h-2 and 2h-3 under P1.
@@ -3283,6 +3284,14 @@ TS/Kotlin単一ソース化（案の後段）は今回スコープ外——2フ�
 → sync: なし（README/公開ドキュメントに影響する変更ではない。将来この項目に着手する際は本 entry を更新すること）。
 
 ---
+
+## 同梱 Codex CLI ピンの promote 要否レビュー (P2)
+
+- **現状**: Shelly の同梱ピン（`.ci-versions/codex.txt`、`codex-termux-deb.json`、`codex-image-canary.json` の verified）は **0.167.0**（Termux deb 系統）。
+- **正本**: 全アプリ棚卸し（2026-12-06、メイン）の正本台帳 `~/workspace/tools/cli-pin-ledger.md` では Codex の正本は **0.173.0**（tarball 形態）で、首脳会議アプリ build-43 の受入で PASS 実証済み（同梱 0.134.0 の gpt-5.5 要求 400 欠陥を解消した版）。
+- **Why not now**: 供給形態が別（deb vs tarball）で、promote はレビューゲート付きが意図的設計。0.167.0 で既知の実害は観測されていない。急ぎではないが、版数差が開いたまま放置すると正本側で解消済みの欠陥（モデル要求まわり）を Shelly 側だけ踏むリスクが残る。
+- **レビューで決めること**: (1) 0.173.0 の deb 系統での入手可否と再現性、(2) 0.167.0 → 0.173.0 の変更差分が Shelly の利用形態（端末上 Codex exec）に与える影響、(3) promote するなら canary 検証（codex-image-canary）の通過を条件にするか。
+- **promote した場合の追随**: ピン値を変えたら正本台帳（cli-pin-ledger.md）へも反映する（日次スイープ cli-pin-drift-sweep が突合する）。
 
 ## 🟡 現状サマリ (2026-07-04、v7.0.0 build 1720 実機 security smoke)
 
