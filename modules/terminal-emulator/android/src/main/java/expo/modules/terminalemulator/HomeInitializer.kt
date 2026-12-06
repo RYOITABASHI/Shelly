@@ -1592,7 +1592,15 @@ patchCodex(libDir);
         synchronized(initializationLock, block)
 
     fun initialize(context: Context): File {
-        synchronized(initializationLock) {
+        return synchronized(initializationLock) {
+            initializeLocked(context)
+        }
+    }
+
+    // Keep this non-inline so the monitor's catch-all covers only the call.
+    // A catch-all around the full body makes D8 process exception edges
+    // throughout the generated shell setup.
+    private fun initializeLocked(context: Context): File {
         val home = getHomeDir(context)
         // A2 (payload freshness): first, before anything else in this function
         // can throw. See syncMcpServerScript.
@@ -2099,6 +2107,65 @@ patchCodex(libDir);
 
             val sb = StringBuilder()
 
+            Bashrc.appendTo(sb, home, libDir, agentEscalationDir)
+
+            bashrc.writeText(sb.toString())
+            versionFile.writeText(BASHRC_VERSION.toString())
+        }
+
+        // Create .profile
+        // v250: only bash may source ~/.bashrc. Codex runs commands (and `!`
+        // user-shell commands, always as a login shell) through /bin/sh (mksh),
+        // which reads ~/.profile; the legacy unconditional `. ~/.bashrc` made
+        // mksh execute bash-only syntax. Rewrite the file only when it is still
+        // exactly the legacy Shelly default, so user edits are never clobbered.
+        val profile = File(home, ".profile")
+        try {
+            val legacyProfile = "[ -f ~/.bashrc ] && . ~/.bashrc\n"
+            if (!profile.exists() || profile.readText() == legacyProfile) {
+                profile.writeText(SHELLY_PROFILE)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("HomeInitializer", ".profile seed failed: ${e.message}")
+        }
+
+        // Create .vimrc — bug #151 related issue A. The bundled Termux vim
+        // binary hardcodes a runtime path Shelly doesn't ship, so every vim
+        // launch prints "E1187: Failed to source defaults.vim" (non-fatal,
+        // but noisy). vim only tries to source defaults.vim when no ~/.vimrc
+        // exists, so a minimal vimrc satisfies that check and silences the
+        // warning at zero APK bundling cost. Only written when absent so we
+        // never clobber a user's own vim customizations.
+        // 2026-07-16 on-device follow-up: the original version also set
+        // `syntax on`, which hits the SAME missing-runtime root cause one
+        // layer deeper — vim tries to load
+        // $VIMRUNTIME/syntax/syntax.vim (hardcoded to the same
+        // /data/data/com.termux/... path) and fails with a harder E484
+        // error instead of the softer E1187 warning this file was meant to
+        // silence. Dropped `syntax on` — no vim runtime files are bundled,
+        // so syntax highlighting genuinely isn't available yet (tracked as
+        // a separate, larger follow-up); `set nocompatible` alone is
+        // sufficient to give vim a non-empty vimrc and skip defaults.vim.
+        val vimrc = File(home, ".vimrc")
+        if (!vimrc.exists()) {
+            vimrc.writeText("set nocompatible\n")
+        }
+
+        return home
+    }
+
+
+    // Keep bashrc generation in its own class and emit each section in order.
+    private object Bashrc {
+        fun appendTo(sb: StringBuilder, home: File, libDir: String, agentEscalationDir: File) {
+            appendEnvironmentAndShims(sb, home, libDir, agentEscalationDir)
+            appendToolWrappers(sb, libDir)
+            appendAiClis(sb, libDir)
+            appendCodexRemote(sb, libDir)
+            appendSessionSetup(sb, libDir)
+        }
+
+        private fun appendEnvironmentAndShims(sb: StringBuilder, home: File, libDir: String, agentEscalationDir: File) {
             // v250: bash-only file. Codex runs commands with the passwd shell
             // (/bin/sh = mksh on Android) as a login shell, which reads
             // ~/.profile -> ~/.bashrc; mksh then trips over bash syntax
@@ -3257,6 +3324,9 @@ patchCodex(libDir);
             sb.appendLine("  SHELLY_CALLER_PID=\$\$ _run \"\$SHELLY_LIB_DIR/libbash.so\" \"\$HOME/.shelly/shelly-helper.sh\" \"\$@\"")
             sb.appendLine("}")
             sb.appendLine("hash -r 2>/dev/null || true")
+        }
+
+        private fun appendToolWrappers(sb: StringBuilder, libDir: String) {
             // v138: PATH-level Codex wrapper. The bash `codex()` function
             // below is preferred in normal interactive shells, but restored
             // sessions and some direct command launches can bypass functions
@@ -4076,7 +4146,9 @@ patchCodex(libDir);
             sb.appendLine("  fi")
             sb.appendLine("}")
             sb.appendLine()
+        }
 
+        private fun appendAiClis(sb: StringBuilder, libDir: String) {
             // AI CLI tools — use updated JS CLIs ($HOME/.shelly-cli) if available, else bundled
             sb.appendLine("# AI CLI tools (Shelly-managed runtime)")
             sb.appendLine("__shelly_cli_dir=\"\$HOME/.shelly-cli\"")
@@ -4565,6 +4637,9 @@ patchCodex(libDir);
             sb.appendLine("  __shelly_paste_tui_end")
             sb.appendLine("  return \$__rc")
             sb.appendLine("}")
+        }
+
+        private fun appendCodexRemote(sb: StringBuilder, libDir: String) {
             // v252: `shelly codex pair` — host Codex remote control for the
             // ChatGPT app (Experimental, on-device unverified). Runs the
             // official `codex remote-control --no-daemon` foreground host
@@ -5253,6 +5328,9 @@ patchCodex(libDir);
             sb.appendLine("  rm -f \"\$__state\" \"\$__state.sock\" 2>/dev/null")
             sb.appendLine("  echo \"[shelly] Stopped the background Codex remote-control host (pid \$__pid).\"")
             sb.appendLine("}")
+        }
+
+        private fun appendSessionSetup(sb: StringBuilder, libDir: String) {
             // v265/v266: "Keep ChatGPT connected" (autostart). The ON switch is
             // NOT a shell-writable file: CodexRemoteAutostart.kt keeps it in
             // SharedPreferences with an HMAC from an Android Keystore key, and
@@ -5940,53 +6018,8 @@ patchCodex(libDir);
             sb.appendLine("  esac")
             sb.appendLine("fi")
             sb.appendLine("unset __shelly_front_agent")
-
-            bashrc.writeText(sb.toString())
-            versionFile.writeText(BASHRC_VERSION.toString())
-        }
-
-        // Create .profile
-        // v250: only bash may source ~/.bashrc. Codex runs commands (and `!`
-        // user-shell commands, always as a login shell) through /bin/sh (mksh),
-        // which reads ~/.profile; the legacy unconditional `. ~/.bashrc` made
-        // mksh execute bash-only syntax. Rewrite the file only when it is still
-        // exactly the legacy Shelly default, so user edits are never clobbered.
-        val profile = File(home, ".profile")
-        try {
-            val legacyProfile = "[ -f ~/.bashrc ] && . ~/.bashrc\n"
-            if (!profile.exists() || profile.readText() == legacyProfile) {
-                profile.writeText(SHELLY_PROFILE)
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("HomeInitializer", ".profile seed failed: ${e.message}")
-        }
-
-        // Create .vimrc — bug #151 related issue A. The bundled Termux vim
-        // binary hardcodes a runtime path Shelly doesn't ship, so every vim
-        // launch prints "E1187: Failed to source defaults.vim" (non-fatal,
-        // but noisy). vim only tries to source defaults.vim when no ~/.vimrc
-        // exists, so a minimal vimrc satisfies that check and silences the
-        // warning at zero APK bundling cost. Only written when absent so we
-        // never clobber a user's own vim customizations.
-        // 2026-07-16 on-device follow-up: the original version also set
-        // `syntax on`, which hits the SAME missing-runtime root cause one
-        // layer deeper — vim tries to load
-        // $VIMRUNTIME/syntax/syntax.vim (hardcoded to the same
-        // /data/data/com.termux/... path) and fails with a harder E484
-        // error instead of the softer E1187 warning this file was meant to
-        // silence. Dropped `syntax on` — no vim runtime files are bundled,
-        // so syntax highlighting genuinely isn't available yet (tracked as
-        // a separate, larger follow-up); `set nocompatible` alone is
-        // sufficient to give vim a non-empty vimrc and skip defaults.vim.
-        val vimrc = File(home, ".vimrc")
-        if (!vimrc.exists()) {
-            vimrc.writeText("set nocompatible\n")
-        }
-
-        return home
         }
     }
-
 
     /**
      * Issue #149: Codex resolves its Code Mode host as

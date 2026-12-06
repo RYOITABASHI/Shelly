@@ -140,7 +140,9 @@ describe('front agent .bashrc snippet (v284)', () => {
     expect(start).toBeGreaterThan(lines.indexOf('PROMPT_COMMAND=__shelly_prompt_command'));
     expect(start).toBeGreaterThan(lines.indexOf('  touch "$HOME/.shelly_motd_shown"'));
     expect(end).toBeGreaterThan(start);
-    expect(homeKt).toMatch(/sb\.appendLine\("unset __shelly_front_agent"\)\r?\n\r?\n\s*bashrc\.writeText\(sb\.toString\(\)\)/);
+    expect(homeKt).toMatch(/appendSessionSetup\(sb, libDir\)\s*\}/);
+    expect(homeKt).toMatch(/sb\.appendLine\("unset __shelly_front_agent"\)\s*\}\s*\}/);
+    expect(homeKt).toMatch(/Bashrc\.appendTo\(sb, home, libDir, agentEscalationDir\)\s*bashrc\.writeText\(sb\.toString\(\)\)/);
     expect(block.length).toBeGreaterThan(5);
   });
 
