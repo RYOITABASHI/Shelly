@@ -124,7 +124,7 @@ describe('A2: ~/.shelly-mcp-server.js equals the APK asset after initialize()', 
     const sync = initBody.indexOf('syncMcpServerScript(context, home)');
     expect(sync).toBeGreaterThan(0);
     const before = initBody.slice(0, sync).split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//'));
-    expect(before).toEqual(['fun initialize(context: Context): File {', 'val home = getHomeDir(context)']);
+    expect(before).toEqual(['fun initialize(context: Context): File {', 'synchronized(initializationLock) {', 'val home = getHomeDir(context)']);
   });
 
   it('compares bytes with the asset and verifies by read-back (no gate, no trust in the copy)', () => {
