@@ -2,11 +2,15 @@ package expo.modules.terminalemulator
 
 import expo.modules.terminalemulator.McpRunAuthorization.Facts
 import expo.modules.terminalemulator.McpRunAuthorization.Grant
-import org.junit.After
+import java.io.File
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -44,8 +48,28 @@ class McpRunAuthorizationTest {
         matched: String? = ruleId,
     ) = Facts(now, enabled, currentBind, halted, tainted, policyDenied, declaresActions, policyPin, policyVerified, typedOps, matched)
 
-    @After
-    fun clear() = McpRunAuthorization.clearForTests()
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    internal class TestKeys : McpRunAuthorization.GrantKeys {
+        private val keys = mutableMapOf<String, SecretKey>()
+        var rejectDeletion = false
+        override fun aliases(): List<String> = keys.keys.toList()
+        override fun create(alias: String): SecretKey =
+            KeyGenerator.getInstance("HmacSHA256").generateKey().also { keys[alias] = it }
+        override fun get(alias: String): SecretKey? = keys[alias]
+        override fun delete(alias: String) {
+            check(!rejectDeletion)
+            keys.remove(alias)
+        }
+    }
+
+    private val keys = TestKeys()
+    private fun store() = McpRunAuthorization.GrantStore(keys, File::readBytes)
+
+    private fun ticket(handle: String = this.handle, principal: String = p1, acceptedAt: Long = t0) =
+        McpRunTickets.newTicket(handle, principal, "request-1", "daily", acceptedAt)!!
+            .copy(drainDeadlineMs = acceptedAt + 1_800_000L)
 
     @Test
     fun actionConsentRequiresTheExactVerifiedPolicySnapshotAtStart() {
@@ -169,21 +193,104 @@ class McpRunAuthorizationTest {
     }
 
     @Test
-    fun registryIsSingleUseAndBounded() {
-        assertTrue(McpRunAuthorization.register(handle, tapGrant(), t0))
-        assertFalse(McpRunAuthorization.register(handle, tapGrant(), t0)) // handle taken
-        assertEquals(tapGrant(), McpRunAuthorization.take(handle))
-        assertNull(McpRunAuthorization.take(handle)) // used once
-        assertFalse(McpRunAuthorization.register("not-a-handle", tapGrant(), t0))
-        assertFalse(McpRunAuthorization.register(handle, tapGrant().copy(bind = "x"), t0))
-        // Full of live grants: refused (fail closed), nothing evicted.
+    fun persistenceRehydratesAndRechecksCurrentAuthorization() {
+        val dir = temp.root
+        val t = ticket()
+        assertTrue(store().register(dir, t, ruleGrant(), t0))
+        val start = store().takeForStart(dir, t, false, deadline + 1) as McpRunAuthorization.StartGrant.Taken
+        assertEquals(ruleGrant().copy(deadlineMs = t0 + 1_800_000L), start.grant)
+        val current = facts(now = deadline + 1)
+        assertNull(McpRunAuthorization.refusal(start.grant, "daily", p1, current))
+        assertEquals(McpRunTickets.REASON_TARGET_CHANGED, McpRunAuthorization.refusal(start.grant, "daily", p1, current.copy(currentBind = "b".repeat(64))))
+        assertEquals(McpRunTickets.REASON_REFUSED, McpRunAuthorization.refusal(start.grant, "daily", p1, current.copy(policyPin = "d".repeat(64))))
+        assertEquals(McpRunTickets.REASON_REVOKED, McpRunAuthorization.refusal(start.grant, "daily", p1, current.copy(matchedRuleId = null)))
+        assertEquals(McpRunTickets.REASON_HALTED, McpRunAuthorization.refusal(start.grant, "daily", p1, current.copy(halted = true)))
+        assertEquals(McpRunTickets.REASON_EXPIRED, McpRunAuthorization.refusal(start.grant, "daily", p1, current.copy(nowMs = t0 + 1_800_001L)))
+    }
+
+    @Test
+    fun aLateOriginalIntentDoesNotConsumeTheGrantWhileRedeliveryCanStart() {
+        val dir = temp.root
+        val t = ticket()
+        val store = store()
+        assertTrue(store.register(dir, t, tapGrant(), t0))
+        assertSame(McpRunAuthorization.StartGrant.Deferred, store.takeForStart(dir, t, false, deadline + 1))
+        val start = store.takeForStart(dir, t, true, deadline + 1) as McpRunAuthorization.StartGrant.Taken
+        assertEquals(tapGrant().copy(deadlineMs = t0 + 1_800_000L), start.grant)
+    }
+
+    @Test
+    fun anAttendedStartKeepsTheSignedDeadline() {
+        val dir = temp.root
+        val t = ticket()
+        val store = store()
+        assertTrue(store.register(dir, t, tapGrant(), t0))
+        val start = store.takeForStart(dir, t, false, deadline) as McpRunAuthorization.StartGrant.Taken
+        assertEquals(tapGrant(), start.grant)
+    }
+
+    @Test
+    fun aSidecarCannotBeForgedOrUsedWithAnotherTicket() {
+        val dir = temp.root
+        val t = ticket()
+        assertTrue(store().register(dir, t, ruleGrant(), t0))
+        val reader = store()
+        assertEquals(ruleGrant(), reader.readPersisted(dir, t))
+        assertNull(reader.readPersisted(dir, t.copy(principal = p2)))
+        assertNull(reader.readPersisted(dir, t.copy(agentId = "another")))
+        assertNull(reader.readPersisted(dir, t.copy(requestId = "request-2")))
+        assertNull(reader.readPersisted(dir, t.copy(acceptedAt = t0 + 1)))
+        assertNull(reader.readPersisted(dir, t.copy(drainDeadlineMs = t0 + 1_800_001L)))
+        val sidecar = File(dir, "$handle.grant.json")
+        sidecar.writeText(sidecar.readText().replace(ruleId, "r_ffffffffffffffff"))
+        assertNull(reader.readPersisted(dir, t))
+    }
+
+    @Test
+    fun deletingOrRestoringFilesCannotUndoConsumptionOrRevocation() {
+        val dir = temp.root
+        val t = ticket()
+        val sidecar = File(dir, "$handle.grant.json")
+        assertTrue(store().register(dir, t, ruleGrant(), t0))
+        val saved = sidecar.readText()
+        assertFalse(store().register(dir, t, tapGrant(), t0))
+        val start = store().takeForStart(dir, t, true, t0) as McpRunAuthorization.StartGrant.Taken
+        assertEquals(ruleGrant().copy(deadlineMs = t0 + 1_800_000L), start.grant)
+        assertFalse(sidecar.exists())
+        sidecar.writeText(saved)
+        assertNull(store().readPersisted(dir, t))
+        assertTrue(store().register(dir, t, ruleGrant(), t0))
+        val latest = sidecar.readText()
+        assertTrue(sidecar.delete())
+        assertTrue(store().revoke(dir, p1))
+        sidecar.writeText(latest)
+        assertNull(store().readPersisted(dir, t))
+    }
+    @Test
+    fun aKeyThatCannotBeConsumedCannotAuthorizeTheRun() {
+        val dir = temp.root
+        val t = ticket()
+        val store = store()
+        assertTrue(store.register(dir, t, tapGrant(), t0))
+        keys.rejectDeletion = true
+        val attended = store.takeForStart(dir, t, false, t0) as McpRunAuthorization.StartGrant.Taken
+        assertNull(attended.grant)
+        val redelivered = store().takeForStart(dir, t, true, t0) as McpRunAuthorization.StartGrant.Taken
+        assertNull(redelivered.grant)
+        assertFalse(store.revoke(dir, p1))
+    }
+
+    @Test
+    fun registrationIsBoundedAndPrunesSpentWindows() {
+        val dir = temp.root
+        val store = store()
         for (n in 0 until McpRunAuthorization.MAX_GRANTS) {
-            assertTrue(McpRunAuthorization.register("mr_" + "%032x".format(n), tapGrant(), t0))
+            val t = ticket(handle = "mr_" + "%032x".format(n))
+            assertTrue(store.register(dir, t, tapGrant(), t0))
         }
-        assertFalse(McpRunAuthorization.register(handle, tapGrant(), t0))
-        assertSame(null, McpRunAuthorization.take(handle))
-        // Past deadline + slack the old grants are pruned and room returns.
-        assertTrue(McpRunAuthorization.register(handle, tapGrant().copy(deadlineMs = t0 + 500_000), deadline + McpRunAuthorization.GRANT_SLACK_MS + 1))
-        assertNull(McpRunAuthorization.take("mr_" + "%032x".format(0)))
+        assertFalse(store.register(dir, ticket(), tapGrant(), t0))
+        val later = t0 + 1_800_001L
+        assertTrue(store.register(dir, ticket(acceptedAt = later), tapGrant().copy(deadlineMs = later + 100_000L), later))
+        assertNull(store.readPersisted(dir, ticket(handle = "mr_" + "0".repeat(32))))
     }
 }

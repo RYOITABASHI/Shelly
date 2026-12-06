@@ -281,17 +281,21 @@ describe('headless consumer wiring (structural)', () => {
     const service = kt('TerminalSessionService.kt');
     const module = kt('TerminalEmulatorModule.kt');
     const tickets = kt('McpRunTickets.kt');
-    expect(service).toMatch(/McpRunTickets\.markRunning\(applicationContext, mcpRunHandle, agentId, mcpPrincipal\) \{\s*if \(IngressHaltCoordinator\.halted\(applicationContext\)\) McpRunTickets\.REASON_HALTED\s*else McpRunLauncher\.authorizeStart\(applicationContext, mcpRunHandle, agentId, mcpPrincipal\) \{ mcpActionsPreapproved = it \}\s*\}/);
-    expect(tickets).toMatch(/fun markRunning\(context: Context, handle: String, agentId: String, principal: String\?, authorize: \(\) -> String\?\): Boolean/);
+    expect(service).toMatch(/McpRunTickets\.markRunning\(applicationContext, mcpRunHandle, agentId, mcpPrincipal\) \{ ticket ->\s*if \(IngressHaltCoordinator\.halted\(applicationContext\)\) McpRunTickets\.REASON_HALTED\s*else McpRunLauncher\.authorizeStart\(applicationContext, ticket, mcpRedelivery\) \{ mcpActionsPreapproved = it \}\s*\}/);
     const mark = tickets.slice(tickets.indexOf('fun markRunning('), tickets.indexOf('fun markEndedWithoutRun('));
-    expect(mark.indexOf('authorize()')).toBeGreaterThan(mark.indexOf('mayStart('));
-    expect(mark.indexOf('authorize()')).toBeLessThan(mark.indexOf('withRunning('));
-    // The launcher checks and registers the grant inside acceptForMcp (ticket lock), before the intent.
-    const launch = launcher.slice(launcher.indexOf('fun launch('), launcher.indexOf('fun authorizeStart('));
-    expect(launch).toMatch(/acceptForMcp\([^)]*\) \{[\s\S]*?authorizeNowDetail\([\s\S]*?McpRunAuthorization\.register\(handle, grant[\s\S]*?beforeWrite\(\)/);
+    const startCheck = mark.search(/\bauthorize\(/);
+    expect(startCheck).toBeGreaterThan(mark.indexOf('mayStart('));
+    expect(startCheck).toBeLessThan(mark.indexOf('withRunning('));
+    // Recheck and persist the grant before the original service delivery.
+    const launch = launcher.slice(launcher.indexOf('fun launch('), launcher.indexOf('fun redeliver('));
+    expect(launch).toMatch(/acceptForMcp\([^)]*, grant\) \{[\s\S]*?authorizeNowDetail\([\s\S]*?beforeWrite\(\)/);
+    expect(launch).toMatch(/is McpRunTickets\.Accept\.Written -> \{\s*if \(send\(/);
+    const accept = tickets.slice(tickets.indexOf('fun acceptForMcp('), tickets.indexOf('fun markRunning('));
+    expect(accept).toContain('McpRunAuthorization.register(');
+    expect(launcher).toContain('McpRunAuthorization.takeForStart(');
     // The start-time check is the same decision (one order, McpRunAuthorization.denial).
-    expect(launcher).toMatch(/private fun authorizeNow\([^)]*\): String\? =\s*authorizeNowDetail\(context, grant, agentId, principal\)\?\.reason/);
-    expect(launcher).toMatch(/McpRunAuthorization\.denial\(grant, agentId, principal, currentFacts\(context, grant\)\)/);
+    expect(launcher).toContain('authorizeNowDetail(context, grant, ticket.agentId, ticket.principal, now)?.reason');
+    expect(launcher).toContain('McpRunAuthorization.denial(grant, agentId, principal, currentFacts(context, grant, now))');
     // Every grant: typed ops ON; an agent with actions: the very policy file RN
     // evaluated (pin); a rule-based grant of such an agent: a sealed policy.
     const auth = kt('McpRunAuthorization.kt');
@@ -300,10 +304,38 @@ describe('headless consumer wiring (structural)', () => {
     expect(auth).toContain('fun refusal(grant: Grant?, agentId: String, principal: String?, f: Facts): String? = denial(grant, agentId, principal, f)?.reason');
     expect(launcher).toMatch(/AgentPolicySeal\.read\(context\)[\s\S]*?McpRunAuthorization\.isSealed\(/);
     expect(module).toMatch(/policyPin = authorization\["policyPin"\],/);
-    expect(launch.indexOf('McpRunAuthorization.register')).toBeLessThan(launch.indexOf('startForegroundService'));
     expect(consumer).toMatch(/McpRunLauncher\.launch\(app, x\.agentId, handle, request\.principal, x\.requestId, grant, onLaunchDenied = \{ launcherDenied = it \}\)/);
     expect(module).toMatch(/McpRunLauncher\.launch\(context, agentId, runHandle, principal, requestId, grant\)/);
     expect(module).toMatch(/AsyncFunction\("runAgentForMcp"\) \{ agentId: String, runHandle: String, principal: String, requestId: String\?, deadlineMs: Double\?, approvedBind: String\?, ruleId: String\?, authorization: Map<String, String\?> ->/);
+  });
+
+  it('requests wake-drain from the tick, consumer start and service lifecycle', () => {
+    const service = kt('TerminalSessionService.kt');
+    const onCreate = service.slice(service.indexOf('override fun onCreate()'), service.indexOf('private fun registerUserPresentReceiver()'));
+    const receiver = service.slice(service.indexOf('private fun registerMcpRunWakeReceiver()'), service.indexOf('override fun onStartCommand('));
+    const onDestroy = service.slice(service.indexOf('override fun onDestroy()'), service.indexOf('override fun onBind('));
+    expect(kt('ResidencyLedger.kt')).toContain('McpRunGuarantor.scan(app)');
+    expect(consumer.slice(consumer.indexOf('fun start()'), consumer.indexOf('fun stop('))).toContain('McpRunGuarantor.scanInBackground(app)');
+    expect(onCreate).toContain('registerMcpRunWakeReceiver()');
+    expect(onCreate).toContain('McpRunGuarantor.scanInBackground(applicationContext)');
+    expect(receiver).toContain('Intent.ACTION_SCREEN_ON');
+    expect(receiver).toContain('Intent.ACTION_USER_PRESENT');
+    expect(receiver).toContain('McpRunGuarantor.scanInBackground(context)');
+    expect(onDestroy).toMatch(/mcpRunWakeReceiver\?\.let \{ runCatching \{ unregisterReceiver\(it\)/);
+    const guarantor = kt('McpRunGuarantor.kt');
+    expect(guarantor).toContain('McpRunTickets.drainCandidates');
+    expect(guarantor).toContain('McpRunLauncher.redeliver');
+    expect(guarantor).not.toMatch(/acceptForMcp|McpRunAuthorization|approve|register\(/);
+  });
+
+  it('recovery keeps only committed accepted launches available to wake-drain', () => {
+    const coordinator = kt('IngressHaltCoordinator.kt');
+    expect(coordinator).toMatch(/code == "interrupted" && row\.state == State\.TICKETED/);
+    expect(coordinator).toMatch(/row\.ticket != null && recovered == null &&\s*!McpRunTickets\.closeUnstartedTicket\(context, row\.ticket, code == STOP_ALL\)/);
+    const tickets = kt('McpRunTickets.kt');
+    const recover = tickets.slice(tickets.indexOf('fun recoverAcceptedTicket('), tickets.indexOf('fun closeUnstartedTicket('));
+    expect(recover).toContain('ticket.principal != principal || ticket.state != STATE_ACCEPTED');
+    expect(recover).toContain('McpRunAuthorization.readPersisted(dir, ticket)');
   });
 
   it('the supervisor owns exactly one consumer and replaces it on a new key', () => {

@@ -2937,10 +2937,10 @@ const RUN_STATES = ['accepted', 'running', 'succeeded', 'failed', 'skipped', 'ca
 const RUN_TERMINAL_STATES = new Set(['succeeded', 'failed', 'skipped', 'cancelled', 'lost']);
 // McpRunTickets.REASONS
 const RUN_REASONS = new Set(['crashed', 'halted', 'busy', 'disabled', 'backoff', 'refused', 'error', 'unavailable', 'stale', 'launch_failed', 'revoked', 'expired', 'target_changed', 'unauthorized']);
-const RUN_TICKET_KEYS = new Set(['v', 'handle', 'principal', 'requestId', 'agentId', 'state', 'reason', 'acceptedAt', 'startedAt', 'finishedAt', 'exitCode', 'runLog', 'outputFile']);
+const RUN_TICKET_KEYS = new Set(['v', 'handle', 'principal', 'requestId', 'agentId', 'state', 'reason', 'acceptedAt', 'drainDeadlineMs', 'startedAt', 'finishedAt', 'exitCode', 'runLog', 'outputFile']);
 const RUN_LOG_KEYS = new Set(['timestamp', 'status', 'outputPreview', 'errorMessage', 'savedPath']);
 const RUN_TICKET_MAX_BYTES = 16 * 1024; // McpRunTickets.MAX_TICKET_CHARS
-const RUN_ACCEPTED_STALE_MS = 2 * 60 * 1000;
+const RUN_LEGACY_ACCEPTED_WINDOW_MS = 2 * 60 * 1000; // McpRunTickets fallback for tickets without a drain deadline
 const RUN_RUNNING_STALE_MS = 35 * 60 * 1000;
 // S5 (McpRunTickets.RUNNING_PROGRESS_STALL_MS / RUNNING_HARD_STALE_MS): a
 // running ticket past RUN_RUNNING_STALE_MS reads lost only when its agent's
@@ -3030,12 +3030,13 @@ function decodeRunTicket(text, handle) {
     return null;
   }
   if (!isPlainObject(o) || Object.keys(o).some((k) => !RUN_TICKET_KEYS.has(k)) || o.v !== 1) return null;
-  const { principal, requestId, agentId, state, reason, acceptedAt, startedAt, finishedAt, exitCode, runLog, outputFile } = o;
+  const { principal, requestId, agentId, state, reason, acceptedAt, drainDeadlineMs, startedAt, finishedAt, exitCode, runLog, outputFile } = o;
   if (o.handle !== handle || !RUN_HANDLE_RE.test(handle)) return null;
   if (typeof principal !== 'string' || !RUN_PRINCIPAL_RE.test(principal)) return null;
   if (typeof agentId !== 'string' || !RUN_AGENT_ID_RE.test(agentId)) return null;
   if (typeof state !== 'string' || !RUN_STATES.includes(state)) return null;
   if (!isRunNum(acceptedAt)) return null;
+  if (drainDeadlineMs !== undefined && (!isRunNum(drainDeadlineMs) || drainDeadlineMs < acceptedAt)) return null;
   if (requestId !== undefined && (typeof requestId !== 'string' || !RUN_REQUEST_ID_RE.test(requestId))) return null;
   if (reason !== undefined && (typeof reason !== 'string' || !RUN_REASONS.has(reason))) return null;
   if (startedAt !== undefined && !isRunNum(startedAt)) return null;
@@ -3043,6 +3044,7 @@ function decodeRunTicket(text, handle) {
   if (exitCode !== undefined && (typeof exitCode !== 'number' || !Number.isSafeInteger(exitCode) || exitCode < -2147483648 || exitCode > 2147483647)) return null;
   if (outputFile !== undefined && outputFile !== `${handle}.out`) return null;
   const t = { handle, principal, agentId, state, acceptedAt };
+  if (drainDeadlineMs !== undefined) t.drainDeadlineMs = drainDeadlineMs;
   if (requestId !== undefined) t.requestId = requestId;
   if (reason !== undefined) t.reason = reason;
   if (startedAt !== undefined) t.startedAt = startedAt;
@@ -3061,20 +3063,20 @@ function decodeRunTicket(text, handle) {
 }
 
 /**
- * McpRunTickets.applyStale, without persisting it (this process only reads).
+ * Read-only mirror of McpRunTickets.applyStale. Native persists and audits expiry.
  * `lastProgressMs`: mtime (ms) of the agent's progress.jsonl, or undefined.
  */
 function applyRunStale(t, nowMs, lastProgressMs) {
-  let stale = false;
   if (t.state === 'accepted') {
-    stale = nowMs - t.acceptedAt > RUN_ACCEPTED_STALE_MS;
-  } else if (t.state === 'running') {
-    const started = t.startedAt === undefined ? t.acceptedAt : t.startedAt;
-    const elapsed = nowMs - started;
-    const progressing = typeof lastProgressMs === 'number' && Number.isFinite(lastProgressMs) &&
-      lastProgressMs >= started && nowMs - lastProgressMs < RUN_PROGRESS_STALL_MS;
-    stale = elapsed > RUN_RUNNING_HARD_STALE_MS || (elapsed > RUN_RUNNING_STALE_MS && !progressing);
+    const deadline = t.drainDeadlineMs ?? Math.min(Number.MAX_SAFE_INTEGER, t.acceptedAt + RUN_LEGACY_ACCEPTED_WINDOW_MS);
+    return nowMs > deadline ? { ...t, state: 'failed', reason: 'expired', finishedAt: nowMs } : t;
   }
+  if (t.state !== 'running') return t;
+  const started = t.startedAt === undefined ? t.acceptedAt : t.startedAt;
+  const elapsed = nowMs - started;
+  const progressing = typeof lastProgressMs === 'number' && Number.isFinite(lastProgressMs) &&
+    lastProgressMs >= started && nowMs - lastProgressMs < RUN_PROGRESS_STALL_MS;
+  const stale = elapsed > RUN_RUNNING_HARD_STALE_MS || (elapsed > RUN_RUNNING_STALE_MS && !progressing);
   return stale ? { ...t, state: 'lost', reason: 'stale', finishedAt: nowMs } : t;
 }
 

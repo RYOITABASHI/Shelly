@@ -7,7 +7,6 @@ import android.system.OsConstants
 import android.util.Log
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileNotFoundException
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -22,14 +21,13 @@ import org.json.JSONObject
  *
  *   accepted -> running -> succeeded | failed | skipped | cancelled | lost
  *
- * `accepted` is written by TerminalEmulatorModule.runAgentForMcp BEFORE the
- * intent is sent, so a lost intent shows up as `lost` (the stale rule) and
- * never as a silent hole. TerminalSessionService moves it to `running` and to
- * a terminal state.
+ * The launcher writes `accepted` before sending the intent. The guarantor
+ * can re-deliver it through the drain deadline, after which an accepted ticket
+ * becomes `failed` / `expired`. TerminalSessionService owns running tickets.
  *
  * Integrity: the files are same-uid writable like everything under $HOME. A
- * forged ticket can only make `get_run_result` lie to the MCP client, which is
- * why every result is labelled untrusted there. Nothing here grants anything.
+ * forged ticket cannot authorize a start. Results are labelled untrusted in
+ * `get_run_result`; authorization is checked separately at service start.
  *
  * The pure half (codec, transitions, stale rule, run-log choice, outcome
  * mapping, pruning) has no Android dependency and is unit-tested by
@@ -63,11 +61,11 @@ object McpRunTickets {
     const val REASON_LAUNCH_FAILED = "launch_failed"
     /** The MCP token was regenerated while the run was live (cancelLive). */
     const val REASON_REVOKED = "revoked"
-    /** Refused at start (McpRunAuthorization): the signed deadline passed before the service started it. */
+    /** The ticket passed its drain deadline before the service started it. */
     const val REASON_EXPIRED = "expired"
     /** Refused at start: the agent was edited after the approval (binding differs). */
     const val REASON_TARGET_CHANGED = "target_changed"
-    /** Refused at start: no launch grant for this handle (never registered, used, or process restarted). */
+    /** Refused at start: no valid, unspent launch grant for this handle. */
     const val REASON_UNAUTHORIZED = "unauthorized"
     val REASONS: Set<String> = setOf(
         REASON_CRASHED, REASON_HALTED, REASON_BUSY, REASON_DISABLED, REASON_BACKOFF,
@@ -78,7 +76,13 @@ object McpRunTickets {
     /** Native exit codes for a run refused before it started (AgentRuntime). */
     val SKIP_EXIT_CODES: Set<Int> = setOf(129, 130)
 
-    const val ACCEPTED_STALE_MS = 2L * 60L * 1000L
+    /** Fallback for pre-drain tickets, which have no persisted grant to re-deliver. */
+    const val LEGACY_ACCEPTED_WINDOW_MS = 2L * 60L * 1000L
+    const val DRAIN_GRACE_MS = 30_000L
+    private const val TEMP_FILE_GRACE_MS = 120_000L
+    private const val MAX_SAFE_JSON_INTEGER = 9_007_199_254_740_991L
+    /** Internal result: the original intent missed its wait budget; a drain can still start. */
+    internal const val DEFER_ATTENDED_EXPIRED = "defer_attended_expired"
     const val RUNNING_STALE_MS = 35L * 60L * 1000L
     /** S5: past [RUNNING_STALE_MS] a running ticket is lost only when its agent's
      *  progress stream has not changed for this long (the hang tier-1 threshold,
@@ -102,7 +106,7 @@ object McpRunTickets {
     private val REQUEST_ID_RE = Regex("^[A-Za-z0-9_-]{8,64}$")
     private val TICKET_KEYS = setOf(
         "v", "handle", "principal", "requestId", "agentId", "state", "reason", "acceptedAt",
-        "startedAt", "finishedAt", "exitCode", "runLog", "outputFile",
+        "startedAt", "finishedAt", "exitCode", "runLog", "outputFile", "drainDeadlineMs",
     )
     private val RUN_LOG_KEYS = setOf("timestamp", "status", "outputPreview", "errorMessage", "savedPath")
 
@@ -134,13 +138,15 @@ object McpRunTickets {
         val exitCode: Int?,
         val runLog: RunLogSummary?,
         val outputFile: String?,
+        val drainDeadlineMs: Long? = null,
     )
 
     fun isValidTicket(t: Ticket): Boolean =
         isValidHandle(t.handle) && isValidPrincipal(t.principal) && isValidRequestId(t.requestId) &&
             isValidAgentId(t.agentId) && t.state in ALL_STATES && (t.reason == null || t.reason in REASONS) &&
             t.acceptedAt >= 0 && (t.startedAt == null || t.startedAt >= 0) && (t.finishedAt == null || t.finishedAt >= 0) &&
-            (t.outputFile == null || t.outputFile == outputFileName(t.handle))
+            (t.outputFile == null || t.outputFile == outputFileName(t.handle)) &&
+            (t.drainDeadlineMs == null || t.drainDeadlineMs in t.acceptedAt..MAX_SAFE_JSON_INTEGER)
 
     fun outputFileName(handle: String): String = "$handle.out"
 
@@ -159,6 +165,7 @@ object McpRunTickets {
             .put("agentId", t.agentId)
             .put("state", t.state)
             .put("acceptedAt", t.acceptedAt)
+        if (t.drainDeadlineMs != null) o.put("drainDeadlineMs", t.drainDeadlineMs)
         if (t.requestId != null) o.put("requestId", t.requestId)
         if (t.reason != null) o.put("reason", t.reason)
         if (t.startedAt != null) o.put("startedAt", t.startedAt)
@@ -229,6 +236,7 @@ object McpRunTickets {
                 exitCode = exit?.toInt(),
                 runLog = runLog,
                 outputFile = optStringStrict(o, "outputFile"),
+                drainDeadlineMs = optLongStrict(o, "drainDeadlineMs"),
             )
             return if (isValidTicket(t)) t else null
         } catch (e: Exception) {
@@ -280,8 +288,8 @@ object McpRunTickets {
     }
 
     /**
-     * The stale rule: `accepted` for longer than [ACCEPTED_STALE_MS] (the intent
-     * never reached the service) becomes `lost`. `running` becomes `lost` past
+     * An `accepted` ticket becomes `failed` / `expired` past its drain deadline.
+     * A `running` ticket becomes `lost` past
      * [RUNNING_STALE_MS] (past the ~30 min native wall clock) only when the run
      * is not progressing — [lastProgressMs] (mtime of the agent's
      * logs/<id>/progress.jsonl, null when unknown) is missing, older than the
@@ -292,7 +300,9 @@ object McpRunTickets {
      */
     fun applyStale(t: Ticket, now: Long, lastProgressMs: Long? = null): Ticket {
         val stale = when (t.state) {
-            STATE_ACCEPTED -> now - t.acceptedAt > ACCEPTED_STALE_MS
+            STATE_ACCEPTED -> {
+                return if (now > acceptedDeadline(t)) t.copy(state = STATE_FAILED, reason = REASON_EXPIRED, finishedAt = now) else t
+            }
             STATE_RUNNING -> {
                 val started = t.startedAt ?: t.acceptedAt
                 val elapsed = now - started
@@ -303,6 +313,35 @@ object McpRunTickets {
             else -> false
         }
         return if (stale) t.copy(state = STATE_LOST, reason = REASON_STALE, finishedAt = now) else t
+    }
+
+    internal fun acceptedDeadline(t: Ticket): Long =
+        t.drainDeadlineMs ?: (t.acceptedAt.coerceAtMost(Long.MAX_VALUE - LEGACY_ACCEPTED_WINDOW_MS) + LEGACY_ACCEPTED_WINDOW_MS)
+
+    /** Persist expiry before audit. Call with the current on-disk ticket under the ticket lock. */
+    internal fun observeStale(
+        t: Ticket,
+        now: Long,
+        lastProgressMs: Long?,
+        persistExpiry: (Ticket) -> Unit,
+        auditExpiry: (Ticket) -> Unit,
+    ): Ticket {
+        val current = applyStale(t, now, lastProgressMs)
+        if (t.state == STATE_ACCEPTED && current.state == STATE_FAILED) {
+            persistExpiry(current)
+            auditExpiry(t)
+        }
+        return current
+    }
+
+    internal fun selectDrainCandidates(
+        tickets: List<Ticket>,
+        now: Long,
+        hasPersistedGrant: (Ticket) -> Boolean,
+    ): List<Ticket> = tickets.filter {
+        it.state == STATE_ACCEPTED && it.drainDeadlineMs != null &&
+            now - it.acceptedAt > DRAIN_GRACE_MS && now <= it.drainDeadlineMs &&
+            hasPersistedGrant(it)
     }
 
     /**
@@ -420,13 +459,15 @@ object McpRunTickets {
 
     /**
      * lib/mcp-typed-ops.ts findIdempotentTicket: same principal and requestId,
-     * accepted within [REQUEST_ID_WINDOW_MS] (and not more than a minute in the
-     * future); the newest such ticket.
+     * accepted within [REQUEST_ID_WINDOW_MS] or still waiting to start, and
+     * no more than a minute in the future. The newest such ticket wins.
      */
     fun findIdempotent(tickets: List<Ticket>, principal: String, requestId: String, now: Long): Ticket? =
         tickets.filter {
             it.principal == principal && it.requestId == requestId &&
-                now - it.acceptedAt <= REQUEST_ID_WINDOW_MS && it.acceptedAt - now <= 60_000L
+                (now - it.acceptedAt <= REQUEST_ID_WINDOW_MS ||
+                    (it.state == STATE_ACCEPTED && now <= acceptedDeadline(it))) &&
+                it.acceptedAt - now <= 60_000L
         }.maxByOrNull { it.acceptedAt }
 
     /** lib/mcp-typed-ops.ts liveRunCount, on tickets with the stale rule applied. */
@@ -435,12 +476,13 @@ object McpRunTickets {
 
     sealed class Accept {
         /** The accepted ticket was written; send the intent. */
-        object Written : Accept()
+        data class Written(val ticket: Ticket) : Accept()
         /** [ticket] already holds this principal's requestId: return it, launch nothing. */
         data class Existing(val ticket: Ticket) : Accept()
         object Busy : Accept()
         /** [beforeWrite] said no; nothing was written. */
         object Refused : Accept()
+        object GrantNotRegistered : Accept()
         object Failed : Accept()
     }
 
@@ -541,21 +583,27 @@ object McpRunTickets {
             isRegularFile(file)
         }
         if (!regular) return null
-        val stream = try {
-            FileInputStream(file)
-        } catch (e: FileNotFoundException) {
-            if (failOnStatError && lstatIfPresent(file) == null) return null
+        val flags = OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK or OsConstants.O_CLOEXEC
+        val fd = try {
+            Os.open(file.path, flags, 0)
+        } catch (e: ErrnoException) {
+            if (e.errno == OsConstants.ENOENT || e.errno == OsConstants.ELOOP) return null
             throw e
         }
-        stream.use { input ->
+        try {
+            // The path can change between lstat and open. Scans hold the ticket
+            // lock, so a replacement FIFO must neither block nor be read.
+            if (!OsConstants.S_ISREG(Os.fstat(fd).st_mode)) return null
             val buf = ByteArray(maxBytes)
             var n = 0
             while (n < maxBytes) {
-                val r = input.read(buf, n, maxBytes - n)
-                if (r < 0) break
+                val r = Os.read(fd, buf, n, maxBytes - n)
+                if (r <= 0) break
                 n += r
             }
             return buf.copyOf(n)
+        } finally {
+            Os.close(fd)
         }
     }
 
@@ -616,23 +664,37 @@ object McpRunTickets {
         }
     }
 
-    /** [applyStale] with the run's progress (running tickets only). */
-    private fun staleView(runsDir: File, t: Ticket, now: Long): Ticket =
-        applyStale(t, now, if (t.state == STATE_RUNNING) progressMtimeMs(runsDir, t.agentId) else null)
+    /** Applies running staleness and persists newly observed accepted expiry under the ticket lock. */
+    private fun staleView(context: Context, dir: File, t: Ticket, now: Long): Ticket =
+        observeStale(
+            t, now, if (t.state == STATE_RUNNING) progressMtimeMs(dir, t.agentId) else null,
+            persistExpiry = { writeAcceptedOutcome(dir, it) },
+            auditExpiry = {
+                if (!IngressAuditWriter.appendRunTicketExpiryLine(context, now, it)) {
+                    Log.w(TAG, "run ticket expiry audit line not written")
+                }
+            },
+        )
 
     private fun writeTicket(dir: File, t: Ticket) {
         ClosePawRunResults.writePrivateAtomic(ticketFile(dir, t.handle), encode(t))
     }
 
+    private fun writeAcceptedOutcome(dir: File, t: Ticket) {
+        if (!McpRunAuthorization.remove(dir, t.handle)) throw java.io.IOException("run grant could not be invalidated")
+        writeTicket(dir, t)
+    }
+
     /** [incoming]: the ticket about to be written, counted so the cap holds after the write. */
-    private fun prune(dir: File, now: Long, incoming: PruneEntry?) {
+    private fun prune(context: Context, dir: File, now: Long, incoming: PruneEntry) {
         val files = dir.listFiles() ?: return
-        val entries = ArrayList<PruneEntry>()
-        if (incoming != null) entries.add(incoming)
+        val entries = arrayListOf(incoming)
         val known = HashSet<String>()
         for (f in files) {
             val name = f.name
             if (!name.endsWith(".json")) continue
+            // Grant files are removed by authorization (including orphan cleanup).
+            if (name.endsWith(".grant.json")) continue
             val handle = name.removeSuffix(".json")
             val t = if (isValidHandle(handle)) readTicketFile(dir, handle) else null
             if (t == null) {
@@ -641,10 +703,11 @@ object McpRunTickets {
                 continue
             }
             known.add(handle)
-            entries.add(PruneEntry(handle, t.principal, staleView(dir, t, now).state, t.acceptedAt))
+            entries.add(PruneEntry(handle, t.principal, staleView(context, dir, t, now).state, t.acceptedAt))
         }
-        val drop = handlesToPrune(entries, now) - setOfNotNull(incoming?.handle)
+        val drop = handlesToPrune(entries, now) - incoming.handle
         for (h in drop) {
+            if (!McpRunAuthorization.remove(dir, h)) continue
             ticketFile(dir, h).delete()
             File(dir, outputFileName(h)).delete()
         }
@@ -654,37 +717,13 @@ object McpRunTickets {
             if (name.endsWith(".json")) continue
             val base = name.substringBefore('.')
             if (base in known && base !in drop && name == outputFileName(base)) continue
-            if (name.endsWith(".tmp") && now - f.lastModified() <= ACCEPTED_STALE_MS) continue
+            if (name.endsWith(".tmp") && now - f.lastModified() <= TEMP_FILE_GRACE_MS) continue
             f.delete()
         }
     }
 
-    /**
-     * Writes the `accepted` ticket. False (nothing sent) when an argument is
-     * invalid, the handle is already used, or the write fails.
-     */
-    @Synchronized
-    fun writeAccepted(context: Context, handle: String, principal: String, requestId: String?, agentId: String): Boolean {
-        val now = System.currentTimeMillis()
-        val t = newTicket(handle, principal, requestId, agentId, now) ?: return false
-        return try {
-            val dir = ensureRunsDir(context)
-            runCatching { prune(dir, now, PruneEntry(t.handle, t.principal, t.state, t.acceptedAt)) }.onFailure { Log.w(TAG, "prune failed type=${it.javaClass.simpleName}") }
-            val f = ticketFile(dir, handle)
-            if (lexists(f) || lexists(File(dir, outputFileName(handle)))) {
-                Log.w(TAG, "run handle already used")
-                return false
-            }
-            writeTicket(dir, t)
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "accepted ticket write failed type=${e.javaClass.simpleName}")
-            false
-        }
-    }
-
-    /** Every decodable ticket of [principal] in [dir] (raw, stale rule not applied). */
-    private fun ticketsOf(dir: File, principal: String): List<Ticket> {
+    /** Decodable tickets in [dir], optionally filtered by principal, before applying expiry. */
+    private fun ticketsOf(dir: File, principal: String? = null, skipReadFailures: Boolean = false): List<Ticket> {
         if (!lexists(dir)) return emptyList()
         val files = dir.listFiles() ?: throw java.io.IOException("runs not listable")
         val out = ArrayList<Ticket>()
@@ -693,17 +732,23 @@ object McpRunTickets {
             if (!name.endsWith(".json")) continue
             val handle = name.removeSuffix(".json")
             if (!isValidHandle(handle)) continue
-            val t = readTicketFile(dir, handle) ?: continue
-            if (t.principal == principal) out.add(t)
+            val t = try {
+                readTicketFile(dir, handle)
+            } catch (e: Exception) {
+                if (!skipReadFailures) throw e
+                Log.w(TAG, "run ticket scan read failed type=${e.javaClass.simpleName}")
+                null
+            } ?: continue
+            if (principal == null || t.principal == principal) out.add(t)
         }
         return out
     }
 
     /**
-     * Read only: [principal]'s ticket for [requestId] inside the window (stale
-     * rule applied), or null — also on any read error (the launch then goes
-     * through [acceptForMcp], which checks again under this lock). For the
-     * headless consumer's "repeated requestId returns the existing run" step.
+     * Finds [principal]'s ticket for [requestId] inside the idempotency window
+     * or while accepted. Persists accepted expiry before matching. On read
+     * error the launch goes through [acceptForMcp], which checks again under
+     * this lock.
      */
     @Synchronized
     fun findIdempotentForMcp(context: Context, principal: String, requestId: String): Ticket? = try {
@@ -712,7 +757,9 @@ object McpRunTickets {
         } else {
             val now = System.currentTimeMillis()
             val dir = runsDir(context)
-            findIdempotent(ticketsOf(dir, principal), principal, requestId, now)?.let { staleView(dir, it, now) }
+            val matching = ticketsOf(dir, principal).filter { it.requestId == requestId }
+                .map { staleView(context, dir, it, now) }
+            findIdempotent(matching, principal, requestId, now)
         }
     } catch (e: Exception) {
         Log.w(TAG, "findIdempotentForMcp failed type=${e.javaClass.simpleName}")
@@ -735,6 +782,7 @@ object McpRunTickets {
         principal: String,
         requestId: String?,
         agentId: String,
+        grant: McpRunAuthorization.Grant,
         beforeWrite: () -> Boolean,
     ): Accept {
         return try {
@@ -743,14 +791,27 @@ object McpRunTickets {
             }
             val now = System.currentTimeMillis()
             val dir = runsDir(context)
-            val mine = ticketsOf(dir, principal)
+            val mine = ticketsOf(dir, principal).map { staleView(context, dir, it, now) }
             if (requestId != null) {
-                findIdempotent(mine, principal, requestId, now)?.let { return Accept.Existing(staleView(dir, it, now)) }
+                findIdempotent(mine, principal, requestId, now)?.let { return Accept.Existing(it) }
             }
-            val progressOf: (Ticket) -> Long? = { if (it.state == STATE_RUNNING) progressMtimeMs(dir, it.agentId) else null }
-            if (liveCount(mine, principal, now, progressOf) >= MAX_LIVE_RUNS_PER_PRINCIPAL) return Accept.Busy
+            if (mine.count { !isTerminal(it.state) } >= MAX_LIVE_RUNS_PER_PRINCIPAL) return Accept.Busy
+            val t = newTicket(handle, principal, requestId, agentId, now)
+                ?.copy(drainDeadlineMs = McpRunAuthorization.drainDeadline(grant.deadlineMs, now))
+                ?.takeIf(::isValidTicket) ?: return Accept.Failed
             if (!beforeWrite()) return Accept.Refused
-            if (writeAccepted(context, handle, principal, requestId, agentId)) Accept.Written else Accept.Failed
+            val outDir = ensureRunsDir(context)
+            runCatching { prune(context, outDir, now, PruneEntry(t.handle, t.principal, t.state, t.acceptedAt)) }
+                .onFailure { Log.w(TAG, "prune failed type=${it.javaClass.simpleName}") }
+            if (lexists(ticketFile(outDir, handle)) || lexists(File(outDir, outputFileName(handle)))) return Accept.Failed
+            if (!McpRunAuthorization.register(outDir, t, grant, System.currentTimeMillis())) return Accept.GrantNotRegistered
+            try {
+                writeTicket(outDir, t)
+            } catch (e: Exception) {
+                if (!McpRunAuthorization.remove(outDir, handle)) Log.w(TAG, "uncommitted run grant cleanup failed")
+                throw e
+            }
+            Accept.Written(t)
         } catch (e: Exception) {
             Log.w(TAG, "acceptForMcp failed type=${e.javaClass.simpleName}")
             Accept.Failed
@@ -760,17 +821,18 @@ object McpRunTickets {
     /**
      * Moves an `accepted` ticket to `running`. False when there is no such
      * ticket, it is for another agent or principal, it is not `accepted`
-     * (already ran, or ended as lost / cancelled), it is stale, [authorize]
+     * (already ran, or ended), its deadline passed, [authorize]
      * refuses, or the write fails: the caller then does NOT run the agent.
      *
      * [authorize] (McpRunLauncher.authorizeStart) runs under this object's
      * lock — the same lock as [cancelLive] (token revoke) — right before the
      * transition: the launch grant (signed deadline, approved binding, rule)
      * re-checked against the current state. A refusal (a ticket reason) ends
-     * the ticket `skipped` with that reason. Never throws.
+     * the ticket `skipped` with that reason. An attended delivery outside its
+     * wait budget can defer to a later drain. Never throws.
      */
     @Synchronized
-    fun markRunning(context: Context, handle: String, agentId: String, principal: String?, authorize: () -> String?): Boolean {
+    fun markRunning(context: Context, handle: String, agentId: String, principal: String?, authorize: (Ticket) -> String?): Boolean {
         try {
             if (!isValidHandle(handle)) return false
             val dir = ensureRunsDir(context)
@@ -779,18 +841,23 @@ object McpRunTickets {
                 return false
             }
             val now = System.currentTimeMillis()
-            if (!mayStart(t, agentId, principal, now)) {
+            if (t.agentId != agentId || t.principal != principal || t.state != STATE_ACCEPTED) return false
+            val current = staleView(context, dir, t, now)
+            if (!mayStart(current, agentId, principal, now)) {
                 Log.w(TAG, "markRunning: ticket does not allow this run (state=${t.state})")
                 return false
             }
-            val refused = try { authorize() } catch (e: Exception) { REASON_UNAUTHORIZED }
+            val refused = try { authorize(t) } catch (e: Exception) { REASON_UNAUTHORIZED }
+            val decidedAt = System.currentTimeMillis()
+            if (staleView(context, dir, t, decidedAt).state != STATE_ACCEPTED) return false
+            if (refused == DEFER_ATTENDED_EXPIRED) return false
             if (refused != null) {
                 Log.w(TAG, "markRunning: launch authorization no longer holds ($refused)")
                 val reason = if (refused in REASONS) refused else REASON_UNAUTHORIZED
-                withFinished(t, STATE_SKIPPED, reason, null, null, null, System.currentTimeMillis())?.let { writeTicket(dir, it) }
+                withFinished(t, STATE_SKIPPED, reason, null, null, null, decidedAt)?.let { writeAcceptedOutcome(dir, it) }
                 return false
             }
-            val next = withRunning(t, now) ?: return false
+            val next = withRunning(t, decidedAt) ?: return false
             writeTicket(dir, next)
             return true
         } catch (e: Exception) {
@@ -798,6 +865,27 @@ object McpRunTickets {
             return false
         }
     }
+
+    /** Return overdue accepted tickets with a verified persisted grant. Intent delivery happens outside the lock. */
+    @Synchronized
+    fun drainCandidates(context: Context): List<Ticket> = try {
+        val dir = runsDir(context)
+        val now = System.currentTimeMillis()
+        val accepted = ticketsOf(dir, skipReadFailures = true).filter { it.state == STATE_ACCEPTED }
+            .mapNotNull { ticket ->
+                runCatching { staleView(context, dir, ticket, now) }
+                    .onFailure { Log.w(TAG, "run ticket expiry failed type=${it.javaClass.simpleName}") }
+                    .getOrNull()
+            }
+        selectDrainCandidates(accepted, now) { McpRunAuthorization.readPersisted(dir, it) != null }
+    } catch (e: Exception) {
+        Log.w(TAG, "run ticket drain scan failed type=${e.javaClass.simpleName}")
+        emptyList()
+    }
+
+    /** A concurrent service start or terminal outcome wins over an intent delivery failure. */
+    fun markLaunchFailed(context: Context, handle: String, agentId: String, principal: String?) =
+        markEndedWithoutRun(context, handle, agentId, principal, STATE_FAILED, REASON_LAUNCH_FAILED)
 
     /** Ends an `accepted` ticket of this agent and principal that never ran (e.g. STOP-ALL). Never throws. */
     @Synchronized
@@ -807,8 +895,11 @@ object McpRunTickets {
             val dir = ensureRunsDir(context)
             val t = readTicketFile(dir, handle) ?: return
             if (t.agentId != agentId || principal == null || t.principal != principal || t.state != STATE_ACCEPTED) return
-            val next = withFinished(t, state, reason, null, null, null, System.currentTimeMillis()) ?: return
-            writeTicket(dir, next)
+            val now = System.currentTimeMillis()
+            // STOP-ALL owns the existing skipped/halted path.
+            val current = if (reason == REASON_HALTED) t else staleView(context, dir, t, now)
+            val next = withFinished(current, state, reason, null, null, null, now) ?: return
+            writeAcceptedOutcome(dir, next)
         } catch (e: Exception) {
             Log.w(TAG, "ticket end failed type=${e.javaClass.simpleName}")
         }
@@ -875,7 +966,7 @@ object McpRunTickets {
                     Log.w(TAG, "markFinished: ticket is ${t.state}")
                     return
                 }
-            writeTicket(dir, next)
+            if (t.state == STATE_ACCEPTED) writeAcceptedOutcome(dir, next) else writeTicket(dir, next)
             Log.i(TAG, "run ticket finished state=${next.state} reason=${next.reason ?: "-"}")
         } catch (e: Exception) {
             Log.w(TAG, "markFinished failed type=${e.javaClass.simpleName}")
@@ -894,8 +985,8 @@ object McpRunTickets {
                 null
             } else {
                 val now = System.currentTimeMillis()
-                val s = staleView(dir, t, now)
-                if (s != t) runCatching { writeTicket(ensureRunsDir(context), s) }
+                val s = staleView(context, dir, t, now)
+                if (t.state == STATE_RUNNING && s != t) runCatching { writeTicket(ensureRunsDir(context), s) }
                 encode(s)
             }
         }
@@ -905,7 +996,7 @@ object McpRunTickets {
     }
 
     /**
-     * Every ticket of [principal] (stale rule applied, not persisted) as a JSON
+     * Every ticket of [principal] (accepted expiry persisted, running staleness applied) as a JSON
      * array of ticket objects, for the bridge's requestId lookup and busy count.
      * Null when [principal] is invalid or the directory can't be read. Never throws.
      */
@@ -926,7 +1017,7 @@ object McpRunTickets {
                     if (!isValidHandle(handle)) continue
                     val t = readTicketFile(dir, handle) ?: continue
                     if (t.principal != principal) continue
-                    arr.put(JSONObject(encode(staleView(dir, t, now))))
+                    arr.put(JSONObject(encode(staleView(context, dir, t, now))))
                 }
             }
             arr.toString()
@@ -946,6 +1037,7 @@ object McpRunTickets {
         try {
             if (principal != null && !isValidPrincipal(principal)) return -1
             val dir = runsDir(context)
+            if (!McpRunAuthorization.revoke(dir, principal)) return -1
             if (lstatIfPresent(dir) == null) return 0
             val files = dir.listFiles() ?: return -1
             val now = System.currentTimeMillis()
@@ -957,8 +1049,10 @@ object McpRunTickets {
                 val handle = name.removeSuffix(".json")
                 if (!isValidHandle(handle)) continue
                 val t = readTicketFile(dir, handle, failOnStatError = true) ?: continue
-                val next = withCancelled(t, principal, now, if (t.state == STATE_RUNNING) progressMtimeMs(dir, t.agentId) else null) ?: continue
+                if (principal != null && t.principal != principal) continue
                 try {
+                    val current = staleView(context, dir, t, now)
+                    val next = withFinished(current, STATE_CANCELLED, REASON_REVOKED, null, null, null, now) ?: continue
                     writeTicket(dir, next)
                     n++
                 } catch (e: Exception) {
@@ -1020,8 +1114,7 @@ object McpRunTickets {
     // not a run: `runs/ls_<32 hex>.json` next to the run tickets. Every run
     // reader (get_run_result, liveCount / busy, the stale rule, MONITOR, the
     // restart reconcile, the token cancel) only takes `mr_` handles, so a
-    // submission is never counted as a live run, never goes `lost` after 2
-    // minutes and is never cancelled by an MCP token change. Its own states:
+    // submission has its own expiry, retention and state transitions:
     //
     //   pending_approval -> approved | denied_by_user | expired
     //   approved (at once: a rule or the approve-all switch; or after the tap)
@@ -1037,6 +1130,19 @@ object McpRunTickets {
     // none older than INBOX_MAX_AGE_MS).
 
     const val SUBMISSION_VERSION = 1
+
+    /** A recovered ingress journal may report an accepted ticket whose grant was committed. */
+    @Synchronized
+    internal fun recoverAcceptedTicket(context: Context, handle: String, principal: String): Ticket? {
+        if (!isValidHandle(handle)) return null
+        val dir = runsDir(context)
+        if (!lexists(dir)) return null
+        val ticket = readTicketFile(dir, handle, failOnStatError = true) ?: return null
+        if (ticket.principal != principal || ticket.state != STATE_ACCEPTED) return null
+        val current = staleView(context, dir, ticket, System.currentTimeMillis())
+        return current.takeIf { current != ticket || McpRunAuthorization.readPersisted(dir, ticket) != null }
+    }
+
     @Synchronized
     internal fun closeUnstartedTicket(context: Context, handle: String, halted: Boolean): Boolean {
         if (!isValidHandle(handle)) return false
@@ -1046,7 +1152,7 @@ object McpRunTickets {
         if (ticket.state != STATE_ACCEPTED) return true
         val next = withFinished(ticket, if (halted) STATE_SKIPPED else STATE_LOST,
             if (halted) REASON_HALTED else REASON_CRASHED, null, null, null, System.currentTimeMillis()) ?: return false
-        writeTicket(dir, next)
+        writeAcceptedOutcome(dir, next)
         return true
     }
 
@@ -1062,7 +1168,7 @@ object McpRunTickets {
                 val ticket = readTicketFile(dir, handle, failOnStatError = true) ?: continue
                 if (ticket.state != STATE_ACCEPTED) continue
                 val next = withFinished(ticket, STATE_SKIPPED, REASON_HALTED, null, null, null, System.currentTimeMillis())
-                if (next == null) ok = false else writeTicket(dir, next)
+                if (next == null) ok = false else writeAcceptedOutcome(dir, next)
             } catch (e: Exception) {
                 ok = false
             }

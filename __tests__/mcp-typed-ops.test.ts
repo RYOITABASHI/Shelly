@@ -253,6 +253,18 @@ describe('ticket mapping, truncation and redaction', () => {
     expect(findIdempotentTicket(tickets, OTHER_PRINCIPAL, 'req-old-aaaa', now)).toBeNull();
     expect(liveRunCount(tickets, TEST_PRINCIPAL)).toBe(2);
   });
+
+  it('keeps a live accepted ticket idempotent past the ordinary request ID window', () => {
+    const acceptedAt = 1_000_000;
+    const drainDeadlineMs = acceptedAt + 30 * 60_000;
+    const raw = { v: 1, ...ticket({ state: 'accepted', requestId: 'req-aaaaaaaa', acceptedAt }), drainDeadlineMs };
+    const parsed = parseRunTicket(raw)!;
+    expect(parsed.drainDeadlineMs).toBe(drainDeadlineMs);
+    expect(parseRunTicket({ ...raw, drainDeadlineMs: acceptedAt - 1 })).toBeNull();
+    expect(findIdempotentTicket([parsed], TEST_PRINCIPAL, 'req-aaaaaaaa', drainDeadlineMs)).toBe(parsed);
+    expect(findIdempotentTicket([parsed], TEST_PRINCIPAL, 'req-aaaaaaaa', drainDeadlineMs + 1)).toBeNull();
+    expect(liveRunCount([parsed], TEST_PRINCIPAL)).toBe(1);
+  });
 });
 
 // ── Deny order through the bridge ─────────────────────────────────────────

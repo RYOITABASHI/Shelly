@@ -10,10 +10,9 @@ import android.util.Log
  * TerminalEmulatorModule.runAgentForMcp (foreground path, PR 5) and the
  * headless McpTypedOpConsumer (PR 6). Invariants (plan (c) "How a run is
  * started"), kept in exactly this one place:
- *  - the `accepted` ticket is written BEFORE the intent is sent (a lost intent
- *    shows up as `lost`, never as a silent hole), through
- *    McpRunTickets.acceptForMcp — the single requestId create-if-absent and
- *    busy check both paths share;
+ *  - McpRunTickets.acceptForMcp checks requestId and capacity, then writes the
+ *    grant and the `accepted` ticket before the intent is sent. McpRunGuarantor
+ *    can retry a deferred delivery;
  *  - the intent carries EXTRA_MCP_RUN_HANDLE / EXTRA_MCP_PRINCIPAL and NO
  *    EXTRA_RUN_ORIGIN (so the run is origin "event", proactive) and NO
  *    EXTRA_TAINTED (the run is ingress-tainted by AgentRuntime's
@@ -56,77 +55,94 @@ object McpRunLauncher {
         onLaunchDenied: (String) -> Unit = {},
         beforeWrite: () -> Boolean = { true },
     ): Result {
-        val accept = McpRunTickets.acceptForMcp(context, handle, principal, requestId, agentId) {
-            // Under the ticket lock: the grant must hold now, then it is kept
-            // for the start-time check, then the caller's last re-check.
+        val accept = McpRunTickets.acceptForMcp(context, handle, principal, requestId, agentId, grant) {
+            // Recheck the original grant under the ticket lock before accepting.
             val denied = authorizeNowDetail(context, grant, agentId, principal)
             if (denied != null) {
                 Log.w(TAG, "MCP run: launch authorization does not hold (${denied.reason}/${denied.detail})")
                 onLaunchDenied("auth_${denied.detail}")
                 false
-            } else if (!McpRunAuthorization.register(handle, grant, System.currentTimeMillis())) {
-                Log.w(TAG, "MCP run: launch grant not registered")
-                onLaunchDenied("grant_not_registered")
-                false
-            } else if (!beforeWrite()) {
-                McpRunAuthorization.remove(handle)
-                false
             } else {
-                true
+                beforeWrite()
             }
         }
-        when (accept) {
-            is McpRunTickets.Accept.Existing -> return Result.Existing(accept.ticket)
-            McpRunTickets.Accept.Busy -> return Result.Busy
-            McpRunTickets.Accept.Refused -> {
-                McpRunAuthorization.remove(handle)
-                return Result.Refused
+        return when (accept) {
+            is McpRunTickets.Accept.Existing -> Result.Existing(accept.ticket)
+            McpRunTickets.Accept.Busy -> Result.Busy
+            McpRunTickets.Accept.Refused -> Result.Refused
+            McpRunTickets.Accept.GrantNotRegistered -> {
+                onLaunchDenied("grant_not_registered")
+                Result.Refused
             }
             McpRunTickets.Accept.Failed -> {
-                McpRunAuthorization.remove(handle)
                 onLaunchDenied("ticket_write_failed")
-                return Result.Failed
+                Result.Failed
             }
-            McpRunTickets.Accept.Written -> Unit
+            is McpRunTickets.Accept.Written -> {
+                if (send(context, accept.ticket, redelivery = false)) Result.Started else {
+                    onLaunchDenied("service_start_failed")
+                    Result.Failed
+                }
+            }
         }
+    }
+
+    internal fun redeliver(context: Context, ticket: McpRunTickets.Ticket) {
+        send(context, ticket, redelivery = true)
+    }
+
+    private fun send(context: Context, ticket: McpRunTickets.Ticket, redelivery: Boolean): Boolean {
         val intent = Intent(context, TerminalSessionService::class.java).apply {
             action = TerminalSessionService.ACTION_RUN_AGENT
-            putExtra(TerminalSessionService.EXTRA_AGENT_ID, agentId)
-            putExtra(TerminalSessionService.EXTRA_MCP_RUN_HANDLE, handle)
-            putExtra(TerminalSessionService.EXTRA_MCP_PRINCIPAL, principal)
+            putExtra(TerminalSessionService.EXTRA_AGENT_ID, ticket.agentId)
+            putExtra(TerminalSessionService.EXTRA_MCP_RUN_HANDLE, ticket.handle)
+            putExtra(TerminalSessionService.EXTRA_MCP_PRINCIPAL, ticket.principal)
+            if (redelivery) putExtra(TerminalSessionService.EXTRA_MCP_REDELIVERY, true)
             // Deliberately no EXTRA_RUN_ORIGIN and no EXTRA_TAINTED (see the class doc).
         }
+        val ageMs = (System.currentTimeMillis() - ticket.acceptedAt).coerceAtLeast(0L)
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
                 context.startService(intent)
             }
-            Result.Started
+            val event = if (redelivery) "re-drained" else "intent sent"
+            Log.i(TAG, "MCP run: $event handle=${ticket.handle} age=${ageMs}ms")
+            true
         } catch (e: Exception) {
             Log.w(TAG, "MCP run: service start failed type=${e.javaClass.simpleName}")
-            onLaunchDenied("service_start_failed")
-            McpRunAuthorization.remove(handle)
-            McpRunTickets.markEndedWithoutRun(
-                context, handle, agentId, principal,
-                McpRunTickets.STATE_FAILED, McpRunTickets.REASON_LAUNCH_FAILED,
-            )
-            Result.Failed
+            McpRunTickets.markLaunchFailed(context, ticket.handle, ticket.agentId, ticket.principal)
+            false
         }
     }
 
     /**
-     * The service's start-time check (McpRunTickets.markRunning's authorize,
-     * under the ticket lock): takes the grant registered for [handle] (single
-     * use) and decides it against the current state. Null = may start; else
-     * the ticket reason. Never throws.
+     * Called under the ticket lock immediately before marking the run started.
+     * Both grant paths use the same decision against current facts. An original
+     * delivery past its signed deadline can leave the ticket for the guarantor.
      */
-    fun authorizeStart(context: Context, handle: String, agentId: String, principal: String?, onAuthorized: (Boolean) -> Unit = {}): String? = try {
-        val grant = McpRunAuthorization.take(handle)
-        if (grant == null) McpRunAuthorization.REASON_UNAUTHORIZED else {
-            val refusal = authorizeNow(context, grant, agentId, principal)
-            if (refusal == null) onAuthorized(grant.ruleId != null && actionRule(context, grant.principal, "agent:$agentId", grant.bind)?.id == grant.ruleId)
-            refusal
+    fun authorizeStart(
+        context: Context,
+        ticket: McpRunTickets.Ticket,
+        redelivery: Boolean,
+        onAuthorized: (Boolean) -> Unit = {},
+    ): String? = try {
+        val now = System.currentTimeMillis()
+        when (val start = McpRunAuthorization.takeForStart(
+            McpRunTickets.runsDir(context), ticket, redelivery, now,
+        )) {
+            McpRunAuthorization.StartGrant.Deferred -> McpRunTickets.DEFER_ATTENDED_EXPIRED
+            is McpRunAuthorization.StartGrant.Taken -> {
+                val grant = start.grant
+                if (grant == null) McpRunAuthorization.REASON_UNAUTHORIZED else {
+                    val refusal = authorizeNowDetail(context, grant, ticket.agentId, ticket.principal, now)?.reason
+                    if (refusal == null) {
+                        onAuthorized(grant.ruleId != null && actionRule(context, grant.principal, "agent:${ticket.agentId}", grant.bind)?.id == grant.ruleId)
+                    }
+                    refusal
+                }
+            }
         }
     } catch (e: Exception) {
         McpRunAuthorization.REASON_UNAUTHORIZED
@@ -143,18 +159,20 @@ object McpRunLauncher {
         return rule
     }
 
-    private fun authorizeNow(context: Context, grant: McpRunAuthorization.Grant, agentId: String, principal: String?): String? =
-        authorizeNowDetail(context, grant, agentId, principal)?.reason
-
-    private fun authorizeNowDetail(context: Context, grant: McpRunAuthorization.Grant, agentId: String, principal: String?): McpRunAuthorization.Denial? = try {
-        McpRunAuthorization.denial(grant, agentId, principal, currentFacts(context, grant))
+    private fun authorizeNowDetail(
+        context: Context,
+        grant: McpRunAuthorization.Grant,
+        agentId: String,
+        principal: String?,
+        now: Long = System.currentTimeMillis(),
+    ): McpRunAuthorization.Denial? = try {
+        McpRunAuthorization.denial(grant, agentId, principal, currentFacts(context, grant, now))
     } catch (e: Exception) {
         McpRunAuthorization.Denial(McpRunAuthorization.REASON_UNAUTHORIZED, "facts_unreadable")
     }
 
     /** The facts [McpRunAuthorization.refusal] needs, each read failing closed. */
-    private fun currentFacts(context: Context, grant: McpRunAuthorization.Grant): McpRunAuthorization.Facts {
-        val now = System.currentTimeMillis()
+    private fun currentFacts(context: Context, grant: McpRunAuthorization.Grant, now: Long): McpRunAuthorization.Facts {
         val agentsDir = McpTypedOpConsumer.agentsDir(context)
         val agent = McpTypedOpConsumer.resolveAgentOnDisk(agentsDir, grant.agentId)
         val bind = agent?.let { a -> try { McpAgentBinding.bindingHash(a) } catch (e: Exception) { null } }

@@ -311,6 +311,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
                 h.postDelayed(this, RESCAN_MS)
             }
         }, RESCAN_MS)
+        McpRunGuarantor.scanInBackground(app)
         Log.i(TAG, "started")
     }
 

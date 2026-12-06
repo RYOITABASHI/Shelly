@@ -412,7 +412,10 @@ internal object IngressHaltCoordinator {
     }
 
     private fun settle(context: Context, row: Record, code: String): Boolean {
-        if (row.ticket != null && !McpRunTickets.closeUnstartedTicket(context, row.ticket, code == STOP_ALL)) return false
+        val recovered = row.ticket?.takeIf { code == "interrupted" && row.state == State.TICKETED }
+            ?.let { McpRunTickets.recoverAcceptedTicket(context, it, row.principal) }
+        if (row.ticket != null && recovered == null &&
+            !McpRunTickets.closeUnstartedTicket(context, row.ticket, code == STOP_ALL)) return false
         val result = result(context, row.id)
         if (resultExists(context, row.id) && !validResult(result)) {
             // A process can die after O_EXCL and before its result is complete.
@@ -421,6 +424,9 @@ internal object IngressHaltCoordinator {
         }
         if (resultExists(context, row.id)) {
             if (!IngressAuditWriter.appendTypedLifecycle(context, row.id, row.principal, "terminal_preserved")) return false
+        } else if (recovered != null) {
+            if (!IngressAuditWriter.appendTypedLifecycle(context, row.id, row.principal, "terminal_preserved")) return false
+            publish(context, row.id, McpTypedOpDecision.existingResult(recovered, recovered.agentId))
         } else {
             val presentationPath = slot.owner?.takeIf { it.id == row.id }?.path
             if (!IngressAuditWriter.appendTypedLifecycle(context, row.id, row.principal, code, presentationPath)) return false

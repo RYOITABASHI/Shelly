@@ -374,6 +374,7 @@ object ResidencyLedger {
                 runCatching { barrier.get(TICK_WAIT_MS, TimeUnit.MILLISECONDS) }
                 if (anyWanted(app)) armAt(app, System.currentTimeMillis() + ResidencyLedgerCore.TICK_MS)
                 if (shouldReconcileOnTick(app)) ManagedServiceSupervisor.reconcileInBackground(app, "tick")
+                McpRunGuarantor.scan(app)
             } catch (e: Throwable) {
                 Log.w(TAG, "residency tick failed type=${e.javaClass.simpleName}")
             } finally {
