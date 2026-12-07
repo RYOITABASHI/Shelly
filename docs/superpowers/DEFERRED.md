@@ -16,6 +16,7 @@
 
 ## History
 
+- 2026-12-08: Codex recorded the owner's option Z decision closing MCP ingress bundles 2h-2 and 2h-3 and retaining the `update_pipeline_config` foreground handoff as a deliberate exception.
 - 2026-12-06: ハヤト（Shelly開発、メインの棚卸し連絡を受けて）が「同梱 Codex CLI ピン（0.167.0）の正本 0.173.0 への promote 要否レビュー」を P2 に登録。供給形態が異なる（deb 系統 vs tarball）ため自動追随はせず、レビューゲート付きが意図的設計。
 - 2026-12-05: Codex (`feat/llm-box-bundle2`, executor v78) added an in-app manual PlanSpec Local LLM agent, slot pinning and cache audit, and origin-bound staged-key application. The post-merge Android acceptance remains open (see P1 below).
 
@@ -4433,10 +4434,11 @@ coreutils: /sdcard/Download/patch-codex.sh: Permission denied
 
 ### MCP ingress front-independence
 
-- **Units 1–2 remain open.** Native approval and completion are wired for `stage_install` and `update_delivery_script`. `update_pipeline_config` still uses RN for config validation, sealed Web Search re-consent, agent rebuilds and opt-in rebinding. Keep those flows available until native completion preserves those checks and outcomes.
-- **Bundle 2h-1 — prepare rule ownership.** Native prepare is the canonical home for validation, Web Search materiality and snapshot construction so `update_pipeline_config` can eventually prepare with RN absent. The existing TypeScript prepare remains the live RN implementation and the reference pinned by the shared Jest and JVM rule table. Confirm parity in CI before switching callers to native results.
-- **Bundle 2h-2** remains open for native presentation with the re-consent list, execution sealing, atomic swap and connection to the approval machine. **Bundle 2h-3** remains open for choosing and connecting the rebuild execution path, opt-in rebinding and its audit outcomes.
-- **Verification.** Run the Kotlin compile and JVM tests in CI, then verify unlocked and full-screen presentations, installer confirmation, prompt loss and synchronous STOP-ALL on device with RN absent.
+- **Units 1–2 disposition.** `stage_install` and `update_delivery_script` complete natively. `update_pipeline_config` retains its foreground handoff to RN as a documented, deliberate exception with the same standing as the raw `run_command` and `write_file` ops.
+- **Bundle 2h-1 — native prepare shipped (PR #271).** Native prepare owns validation, Web Search materiality and snapshot construction, with parity covered by the shared Jest and JVM rule table.
+- **Bundles 2h-2 and 2h-3 — CLOSED BY DECISION (option Z, owner, 2026-12-08).** The post-swap continuation (agent rebuild and Web Search opt-in rebind) and `pipelineConfigWriteQueue` live in RN. The queue cannot be acquired in the cold or background case. RN timers pause in the background, and a cold open revokes pending MCP requests before the poller starts. A native swap therefore cannot be followed by the exact RN continuation. Moving rebuild native first would require reimplementing the agent materialization stack in Kotlin, including the roughly 5,500-line `generateRunScript`, with a permanent parity burden. A headless route cannot observe live Zustand state when RN is ahead of disk. This is a low-frequency maintenance operation whose foreground handoff is the approval UX the owner designed (Decision 2, 2026-11-29).
+- **Evidence.** Two Codex stop reports dated 2026-12-08 (`codex-stop-report.md` and `codex-r2-stop-report.md`) and the scope investigation `scope.md` on `research/2h3-rebuild-scope`.
+- **Verification.** Run the Kotlin compile and JVM tests in CI. On device with RN absent, verify unlocked and full-screen native approval presentations, installer confirmation, prompt loss and synchronous STOP-ALL for the native paths. Verify `update_pipeline_config` through the retained foreground approval flow, including Web Search re-consent when required, agent rebuild and opt-in rebind.
 - **Unit 3** covers the raw `run_command` and `write_file` presentation switch, as scoped by the owner.
 
 
