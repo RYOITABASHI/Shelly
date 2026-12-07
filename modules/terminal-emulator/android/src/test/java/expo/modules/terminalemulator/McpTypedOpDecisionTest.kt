@@ -35,12 +35,14 @@ class McpTypedOpDecisionTest {
         var live: Boolean = false,
         var approved: String? = null,
         var approveAll: Boolean = false,
+        var backoffActive: Boolean = false,
     ) : McpTypedOpDecision.Steps {
         val calls = ArrayList<String>()
         override fun typedOpsOn(): Boolean { calls.add("typedOps"); return typedOps }
         override fun epochCurrent(): Boolean { calls.add("epoch"); return epoch }
         override fun resolveAgent(agentId: String): JSONObject? { calls.add("agent"); return agent }
         override fun halted(): Boolean { calls.add("halted"); return halted }
+        override fun backoffActive(agentId: String): Boolean = backoffActive
         override fun tainted(agentId: String): Boolean { calls.add("tainted"); return tainted }
         override fun actionRule(principal: String, target: String, bind: String): String? = approved
         override fun step7(agent: JSONObject): Decision { calls.add("step7"); return step7 }
@@ -83,6 +85,33 @@ class McpTypedOpDecisionTest {
     fun switchOffKeepsTheNoMatchPath() {
         assertEquals("not_attended", refusalCode(McpTypedOpDecision.decide(request(), FakeSteps(rule = null, live = false), now)))
         assertTrue(McpTypedOpDecision.decide(request(), FakeSteps(rule = null, live = true), now) is Outcome.Handoff)
+    }
+
+    @Test
+    fun infraBackoffRefusesBeforeLaunchOrApprovalHandoff() {
+        val cases = listOf(
+            FakeSteps(backoffActive = true),
+            FakeSteps(rule = null, live = true, backoffActive = true),
+            FakeSteps(rule = null, live = false, backoffActive = true),
+            FakeSteps(rule = null, approveAll = true, backoffActive = true),
+        )
+        for (s in cases) {
+            val result = McpTypedOpDecision.decide(request(), s, now)
+            assertEquals("backoff_active", refusalCode(result))
+            assertEquals("daily", (result as Outcome.Refuse).agentId)
+            assertEquals(NativeAgentFailureCounts.BACKOFF_REASON, result.refusal.message)
+        }
+    }
+
+    @Test
+    fun haltAndExistingTicketTakePrecedenceOverInfraBackoff() {
+        val s = FakeSteps(backoffActive = true, halted = true)
+        assertEquals("halted", refusalCode(McpTypedOpDecision.decide(request(), s, now)))
+        val ticket = McpRunTickets.newTicket("mr_" + "a".repeat(32), principal, "request-1", "daily", now)!!
+        s.halted = false
+        s.existing = ticket
+        val args = JSONObject().put("agentId", "daily").put("requestId", "request-1")
+        assertEquals(Outcome.Existing("daily", ticket), McpTypedOpDecision.decide(request(args), s, now))
     }
 
     @Test

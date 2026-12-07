@@ -288,9 +288,10 @@ describe('headless consumer wiring (structural)', () => {
     expect(startCheck).toBeLessThan(mark.indexOf('withRunning('));
     // Recheck and persist the grant before the original service delivery.
     const launch = launcher.slice(launcher.indexOf('fun launch('), launcher.indexOf('fun redeliver('));
-    expect(launch).toMatch(/acceptForMcp\([^)]*, grant\) \{[\s\S]*?authorizeNowDetail\([\s\S]*?beforeWrite\(\)/);
+    expect(launch).toMatch(/acceptForMcp\([\s\S]*?beforeTicket = \{[\s\S]*?authorizeNowDetail\(context, grant, agentId, principal, accepting = true\)[\s\S]*?beforeWrite = beforeWrite/);
     expect(launch).toMatch(/is McpRunTickets\.Accept\.Written -> \{\s*if \(send\(/);
     const accept = tickets.slice(tickets.indexOf('fun acceptForMcp('), tickets.indexOf('fun markRunning('));
+    expect(accept).toMatch(/if \(!beforeTicket\(\)\) return Accept\.Refused[\s\S]*?newTicket\([\s\S]*?if \(!beforeWrite\(\)\) return Accept\.Refused[\s\S]*?McpRunAuthorization\.register\(/);
     expect(accept).toContain('McpRunAuthorization.register(');
     expect(launcher).toContain('McpRunAuthorization.takeForStart(');
     // The start-time check is the same decision (one order, McpRunAuthorization.denial).
