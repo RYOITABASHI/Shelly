@@ -47,7 +47,7 @@ class IngressAuditWriterTest {
             ts, "mcp_typed_op_refused", "mcp_run_agent", "daily", p, McpTypedOpDecision.BACKOFF_ACTIVE.code,
         )
         val record = JSONObject(requireNotNull(line))
-        assertEquals(setOf("ts", "kind", "event", "agentId", "principal", "code"), record.keySet())
+        assertEquals(setOf("ts", "kind", "event", "agentId", "principal", "code"), record.keys().asSequence().toSet())
         assertEquals("mcp_typed_op_refused", record.getString("kind"))
         assertEquals("mcp_run_agent", record.getString("event"))
         assertEquals("backoff_active", record.getString("code"))
