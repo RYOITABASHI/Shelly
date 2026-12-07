@@ -15,10 +15,16 @@ const client = readFileSync(
 );
 
 describe("native terminal IME source contracts", () => {
-  it("requests character-based input with a valid text input type", () => {
-    expect(client).toContain("shouldEnforceCharBasedInput(): Boolean = true");
+  it("keeps the IME composing path so conversion candidates stay available", () => {
+    // Char-based enforcement makes TerminalView advertise a
+    // visible-password input type, and Gboard then suppresses the
+    // conversion candidate strip (verified on device, build 3361).
+    expect(client).toContain("shouldEnforceCharBasedInput(): Boolean = false");
+  });
+
+  it("advertises a composing text input type, not a password variation", () => {
     expect(terminal).toMatch(
-      /if \(mClient\.shouldEnforceCharBasedInput\(\)\) \{\s*outAttrs\.inputType = InputType\.TYPE_CLASS_TEXT\s*\| InputType\.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD\s*\| InputType\.TYPE_TEXT_FLAG_NO_SUGGESTIONS;/,
+      /\} else \{\s*\/\/ TYPE_CLASS_TEXT enables IME composing[\s\S]*?outAttrs\.inputType = InputType\.TYPE_CLASS_TEXT \| InputType\.TYPE_TEXT_FLAG_NO_SUGGESTIONS;/,
     );
   });
 

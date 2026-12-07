@@ -989,9 +989,18 @@ class ShellyTerminalView(
     // ESC, so disabling this mapping is net-positive UX: hide-keyboard
     // just hides the keyboard like everywhere else in Android.
     override fun shouldBackButtonBeMappedToEscape(): Boolean = false
-    // Ask the IME to deliver ordinary typing as committed text. A normal text
-    // editor can keep even ASCII input in a composing run until submission.
-    override fun shouldEnforceCharBasedInput(): Boolean = true
+    // Keep char-based input OFF so TerminalView picks the
+    // TYPE_CLASS_TEXT | NO_SUGGESTIONS branch and the IME composing path
+    // stays alive: Gboard shows its conversion candidate strip and CJK
+    // users confirm a conversion before it is committed to the PTY.
+    // The char-based branch sets TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+    // which makes Gboard treat the field as a password box and suppress
+    // the candidate strip entirely (round-1 fix for the tap-to-flush
+    // symptom, reverted after on-device verification on build 3361).
+    // The tap-to-flush / Enter-loss defects are fixed in the connection
+    // itself: commitText("\n") and sendKeyEvent(ENTER) flush the
+    // composing run via finishComposingText() before sending CR.
+    override fun shouldEnforceCharBasedInput(): Boolean = false
     override fun shouldUseCtrlSpaceWorkaround(): Boolean = false
     override fun isTerminalViewSelected(): Boolean =
         terminalView.hasFocus() || TerminalImeHostView.isActiveTerminal(terminalView)
