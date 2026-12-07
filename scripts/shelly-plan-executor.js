@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=81
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=82
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -333,7 +333,8 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // v81: broaden AIDB extraction (alt list keys, depth-3 array discovery,
 // string items, URL-bearing prose) and deepen the failure audit to
 // structure-only shape fields (result keys, block classes, array paths).
-const EXECUTOR_SCRIPT_VERSION = 81;
+// v82: support stateless AIDB handshakes and locate failures by stage.
+const EXECUTOR_SCRIPT_VERSION = 82;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -10507,7 +10508,7 @@ function aidbResearchQuery(plan, step) {
   return Array.from(query).slice(0, 120).join('').trim();
 }
 
-async function searchAidbArticles(query, apiKey, timeoutMs, shape) {
+async function searchAidbArticles(query, apiKey, timeoutMs, shape, progress) {
   if (timeoutMs <= 0) throw new Error('timeout');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 30_000));
@@ -10522,18 +10523,23 @@ async function searchAidbArticles(query, apiKey, timeoutMs, shape) {
         clientInfo: { name: 'shelly-plan-executor', version: String(EXECUTOR_SCRIPT_VERSION) },
       },
     }, headers, controller.signal, shape, apiKey);
-    if (typeof sessionId !== 'string' || !/^[\x21-\x7e]+$/.test(sessionId)
-        || typeof init.protocolVersion !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) {
+    progress.stage = 'session';
+    if (typeof sessionId === 'string' && /^[\x21-\x7e]+$/.test(sessionId)) {
+      headers['Mcp-Session-Id'] = sessionId;
+    }
+    progress.stage = 'protocol';
+    if (typeof init.protocolVersion !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) {
       throw new Error('invalid_response');
     }
-    headers['Mcp-Session-Id'] = sessionId;
     headers['Mcp-Protocol-Version'] = init.protocolVersion;
+    progress.stage = 'tools_call';
     await aidbMcpPost({ method: 'notifications/initialized' }, headers, controller.signal, shape, apiKey);
     const { result } = await aidbMcpPost({
       id: 2,
       method: 'tools/call',
       params: { name: 'search_articles', arguments: { query } },
     }, headers, controller.signal, shape, apiKey);
+    progress.stage = 'parse';
     return parseAidbArticles(result, apiKey, shape);
   } finally {
     clearTimeout(timer);
@@ -15053,9 +15059,11 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
     const audit = { source: 'aidb', querySummary: { chars: Array.from(query).length }, hits: 0, titles: [] };
     const payloadShape = { contentType: 'unknown', topLevelKeys: [], firstItemKeys: [],
       resultKeys: [], contentBlocks: [], arrays: [] };
+    /** @type {{stage: 'initialize' | 'session' | 'protocol' | 'tools_call' | 'parse'}} */
+    const progress = { stage: 'initialize' };
     const timeoutMs = longformDeadlineMs - Date.now() - cliRunLimits().minRunMs;
     try {
-      const articles = await searchAidbArticles(query, config.AIDB_API_KEY, timeoutMs, payloadShape);
+      const articles = await searchAidbArticles(query, config.AIDB_API_KEY, timeoutMs, payloadShape, progress);
       if (!articles.length) {
         poolAudit(outcome.record.index, 'aidb_research', audit);
         return;
@@ -15080,6 +15088,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
     } catch (error) {
       const reasons = ['timeout', 'http_error', 'transport_error', 'invalid_response', 'rpc_error', 'tool_error', 'internal_error'];
       audit.failure = reasons.includes(error?.message) ? error.message : 'internal_error';
+      audit.stage = progress.stage;
       audit.payloadShape = payloadShape;
     }
     poolAudit(outcome.record.index, 'aidb_research', audit);
