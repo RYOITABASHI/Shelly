@@ -89,6 +89,17 @@ describe('the dialog and the "always allow" tap', () => {
     expect(h.launches).toHaveLength(1);
   });
 
+  it('reports native backoff if the INFRA threshold is reached while approval is open', async () => {
+    addAgent('a1');
+    const { pending, request } = await startWithDialog({ agentId: 'a1' });
+    const reason = 'native failure backoff active after 3 consecutive errors; open Shelly to reconcile credentials and review this agent';
+    h.launchAnswer = reason;
+    useMcpApprovalStore.getState().respond(request.id, 'once');
+
+    expect(await pending).toMatchObject({ ok: false, code: 'backoff_active', error: reason });
+    expect(h.tickets.size).toBe(0);
+  });
+
   it("'always' writes exactly one rule and launches exactly once; the next call needs no dialog", async () => {
     addAgent('a1');
     const { pending, request } = await startWithDialog({ agentId: 'a1' });

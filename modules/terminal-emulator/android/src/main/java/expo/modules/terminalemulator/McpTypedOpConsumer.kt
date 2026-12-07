@@ -631,6 +631,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
                 delete(claimed)
             }
             McpRunLauncher.Result.Busy -> refuse(request, claimed, McpTypedOpDecision.BUSY, x.agentId, false)
+            McpRunLauncher.Result.BackoffRefused -> refuse(request, claimed, McpTypedOpDecision.BACKOFF_ACTIVE, x.agentId, false)
             McpRunLauncher.Result.Refused -> refuse(
                 request, claimed, refusal ?: McpTypedOpDecision.LAUNCH_FAILED, x.agentId, taint,
                 McpTypedOpDecision.launchFailureDetail(x.approveAll, x.step7Undecidable, refusal != null, launcherDenied),
@@ -1709,6 +1710,9 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         override fun resolveAgent(agentId: String): JSONObject? = resolveAgentOnDisk(agentsDir, agentId)
 
         override fun halted(): Boolean = haltedOnDisk(agentsDir)
+
+        override fun backoffActive(agentId: String): Boolean =
+            NativeAgentFailureCounts.isBackoffActive(HomeInitializer.getHomeDir(app), agentId)
 
         override fun tainted(agentId: String): Boolean = AgentIngressTaint.runTaintReason(app, agentId) != null
 

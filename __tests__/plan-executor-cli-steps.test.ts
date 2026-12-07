@@ -214,6 +214,39 @@ function delay(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+it('repeated refused scheduled fires never trip the failure backoff or the circuit breaker', async () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { consecutiveFailures, shouldTripCircuitBreaker } = require('@/lib/agent-circuit-breaker');
+  const home = makeHome();
+  const { driver, recordDir } = makeDriver();
+  writeDriverConfig(recordDir, {});
+  const steps: Step[] = [{ instruction: 'review with Codex', tool: { type: 'cli', cli: 'codex' } }, { instruction: 'finalize' }];
+  // Refused scheduled CLI steps must never request a provider.
+  const planFile = writePlan(home, 0, steps);
+  for (let i = 0; i < 4; i += 1) {
+    const result = await runExecutor(planFile, home, driver, recordDir, { unattended: true, origin: 'schedule' });
+    expect(result.status).toBe(0);
+    await delay(1100); // run logs are keyed by epoch second
+  }
+  const logs = fs.readdirSync(logDir(home)).filter((n) => /^\d+\.json$/.test(n)).sort()
+    .map((n) => JSON.parse(fs.readFileSync(path.join(logDir(home), n), 'utf8')));
+  expect(logs.length).toBeGreaterThanOrEqual(4);
+  expect(logs.every((l) => l.status === 'skipped')).toBe(true);
+  // RN (lib/agent-circuit-breaker.ts, A4 auto-disable): no streak.
+  expect(consecutiveFailures(logs)).toBe(0);
+  expect(shouldTripCircuitBreaker(logs)).toBe(false);
+  // Native (AgentRuntime.kt runPlanAgent): a run failure is only exit != 0
+  // or an unattended exit 0 whose latest run log is "error" — pin that the
+  // PlanSpec path still keys on exactly those, so 'skipped' + exit 0 never
+  // reaches the RUN failure counter.
+  const kotlin = fs.readFileSync(path.join(root, 'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/AgentRuntime.kt'), 'utf8');
+  const planAgent = kotlin.slice(kotlin.indexOf('private fun runPlanAgent('), kotlin.indexOf('private fun ensureLocalLlmServerBeforePlanExecutor'));
+  expect(planAgent).toContain('val softFailure = unattended && exitCode == 0 && latestRunLogStatus(homeDir, agentId) == "error"');
+  expect(planAgent).toContain('if (exitCode == 0 && !softFailure) {');
+  expect(planAgent).toContain('resetNativeFailureCounts(homeDir, agentId)');
+  expect(planAgent).toContain('recordNativeRunFailure(homeDir, agentId, unattended)');
+}, 60000);
+
 describe('shelly-plan-executor.js CLI steps (v19)', () => {
   let server: http.Server;
   let port = 0;
@@ -412,37 +445,6 @@ describe('shelly-plan-executor.js CLI steps (v19)', () => {
     expect(events.some((e) => e.kind === 'tail' && e.stepIndex === 1 && /runs only with Run now/.test(e.tail))).toBe(true);
     expect(events.filter((e) => e.kind === 'branch_state' && e.state === 'SKIPPED').map((e) => e.stepIndex).sort()).toEqual([0, 1, 2]);
     expect(readAudit(home).some((e) => e.event === 'cli_branch_refused' && e.stepIndex === 1)).toBe(true);
-  }, 60000);
-
-  it('repeated refused scheduled fires never trip the failure backoff or the circuit breaker', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { consecutiveFailures, shouldTripCircuitBreaker } = require('@/lib/agent-circuit-breaker');
-    const home = makeHome();
-    const { driver, recordDir } = makeDriver();
-    writeDriverConfig(recordDir, {});
-    const steps: Step[] = [{ instruction: 'review with Codex', tool: { type: 'cli', cli: 'codex' } }, { instruction: 'finalize' }];
-    const planFile = writePlan(home, port, steps);
-    for (let i = 0; i < 4; i += 1) {
-      const result = await runExecutor(planFile, home, driver, recordDir, { unattended: true, origin: 'schedule' });
-      expect(result.status).toBe(0);
-      await delay(1100); // run logs are keyed by epoch second
-    }
-    const logs = fs.readdirSync(logDir(home)).filter((n) => /^\d+\.json$/.test(n)).sort()
-      .map((n) => JSON.parse(fs.readFileSync(path.join(logDir(home), n), 'utf8')));
-    expect(logs.length).toBeGreaterThanOrEqual(4);
-    expect(logs.every((l) => l.status === 'skipped')).toBe(true);
-    // RN (lib/agent-circuit-breaker.ts, A4 auto-disable): no streak.
-    expect(consecutiveFailures(logs)).toBe(0);
-    expect(shouldTripCircuitBreaker(logs)).toBe(false);
-    // Native (AgentRuntime.kt runPlanAgent): a hard failure is only exit != 0
-    // or an unattended exit 0 whose latest run log is "error" — pin that the
-    // PlanSpec path still keys on exactly those, so 'skipped' + exit 0 never
-    // reaches recordNativeHardFailure / NATIVE_FAILURE_BACKOFF_THRESHOLD.
-    const kotlin = fs.readFileSync(path.join(root, 'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/AgentRuntime.kt'), 'utf8');
-    const planAgent = kotlin.slice(kotlin.indexOf('private fun runPlanAgent('), kotlin.indexOf('private fun ensureLocalLlmServerBeforePlanExecutor'));
-    expect(planAgent).toContain('val softFailure = unattended && exitCode == 0 && latestRunLogStatus(homeDir, agentId) == "error"');
-    expect(planAgent).toContain('if (exitCode == 0 && !softFailure) {');
-    expect(planAgent).toContain('resetNativeFailureCount(homeDir, agentId)');
   }, 60000);
 
   describe('SIGTERM (STOP-ALL) stops CLI drivers TERM -> grace -> KILL and removes their temp files', () => {

@@ -1241,7 +1241,8 @@ class TerminalEmulatorModule : Module() {
         // BEFORE the intent (a lost intent then shows up as `lost`), then sends
         // RUN_AGENT with the MCP extras and NO EXTRA_RUN_ORIGIN / EXTRA_TAINTED,
         // so the service maps it to origin "event" and taints it with reason
-        // "mcp". Resolves true when the intent was sent. [deadlineMs] (epoch ms,
+        // "mcp". Resolves true when the intent was sent or returns the native
+        // backoff message when that check refused it. [deadlineMs] (epoch ms,
         // the signed receivedAt + 100 s; null = refused), [approvedBind] (the
         // binding the tap / rule approved) and [ruleId] (the always-allow rule
         // of a run without a tap; null = a tap) form the launch grant: checked
@@ -1276,9 +1277,20 @@ class TerminalEmulatorModule : Module() {
                     if (!IngressHaltCoordinator.begin(context, callId, IngressHaltCoordinator.State.TICKETED, "run_agent", runHandle)) {
                         false
                     } else {
-                        McpRunLauncher.launch(context, agentId, runHandle, principal, requestId, grant) {
+                        val launch = McpRunLauncher.launch(context, agentId, runHandle, principal, requestId, grant) {
                             System.currentTimeMillis().toDouble() <= deadlineMs
-                        } == McpRunLauncher.Result.Started
+                        }
+                        when (launch) {
+                            McpRunLauncher.Result.Started -> true
+                            McpRunLauncher.Result.BackoffRefused -> {
+                                val refusal = McpTypedOpDecision.BACKOFF_ACTIVE
+                                if (!IngressAuditWriter.appendNativeMcpLine(context, "mcp_typed_op_refused", agentId, principal, refusal.code)) {
+                                    Log.w("TerminalEmulator", "run_agent backoff refusal audit line not written")
+                                }
+                                refusal.message
+                            }
+                            else -> false
+                        }
                     }
                 }
             }

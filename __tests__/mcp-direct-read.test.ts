@@ -42,7 +42,7 @@ async function writeSnapshot(token: string, body = bridge.buildSnapshotBody(AGEN
 
 function make(runGit: jest.Mock = jest.fn(async (): Promise<unknown> => ({ ok: true, data: 'On branch main\n' }))) {
   const fallback = jest.fn(async () => ({ ok: true, data: 'from-queue' }));
-  const callTool = mcp.createDirectReadCallTool({ queueDir: dir, token: TOKEN, fallback, runGit });
+  const callTool = mcp.createDirectReadCallTool({ queueDir: dir, token: TOKEN, fallback, runGit, homeDir: dir });
   return { callTool, fallback, runGit };
 }
 
@@ -57,9 +57,32 @@ describe('MCP direct reads', () => {
   it('answers list_agents / list_repos from a verified snapshot without the queue', async () => {
     await writeSnapshot(TOKEN);
     const { callTool, fallback } = make();
-    expect(await callTool('list_agents', {})).toEqual({ ok: true, data: AGENTS });
+    expect(await callTool('list_agents', {})).toEqual({
+      ok: true,
+      data: [{ ...AGENTS[0], nativeInfraFailureCount: 0, nativeRunFailureCount: 0, backoffActive: false }],
+    });
     expect(await callTool('list_repos', {})).toEqual({ ok: true, data: [REPO] });
     expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it('reads live INFRA and RUN counts and flags only INFRA at the threshold', async () => {
+    const agents = [AGENTS[0], { ...AGENTS[0], id: 'run-only' }];
+    await writeSnapshot(TOKEN, bridge.buildSnapshotBody(agents, []));
+    const agentsDir = path.join(dir, '.shelly', 'agents');
+    fs.mkdirSync(agentsDir, { recursive: true });
+    fs.writeFileSync(path.join(agentsDir, '.native-failure-count-a1'), '3');
+    fs.writeFileSync(path.join(agentsDir, '.native-run-failure-count-a1'), '2');
+    fs.writeFileSync(path.join(agentsDir, '.native-failure-count-run-only'), '2');
+    fs.writeFileSync(path.join(agentsDir, '.native-run-failure-count-run-only'), '7');
+
+    const { callTool } = make();
+    expect(await callTool('list_agents', {})).toEqual({
+      ok: true,
+      data: [
+        { ...agents[0], nativeInfraFailureCount: 3, nativeRunFailureCount: 2, backoffActive: true },
+        { ...agents[1], nativeInfraFailureCount: 2, nativeRunFailureCount: 7, backoffActive: false },
+      ],
+    });
   });
 
   it('runs git_status itself, only for a repo in the snapshot', async () => {
@@ -132,7 +155,7 @@ describe('MCP direct reads', () => {
     };
     const makeAt = (nowMs: number) => {
       const fallback = jest.fn(async () => ({ ok: true, data: 'from-queue' }));
-      const callTool = mcp.createDirectReadCallTool({ queueDir: dir, token: TOKEN, fallback, now: () => nowMs });
+      const callTool = mcp.createDirectReadCallTool({ queueDir: dir, token: TOKEN, fallback, now: () => nowMs, homeDir: dir });
       return { callTool, fallback };
     };
 
@@ -140,8 +163,42 @@ describe('MCP direct reads', () => {
       await writeSnapshot(TOKEN, bridge.buildSnapshotBody(AGENTS, [REPO], DEVICE));
       const { callTool, fallback } = makeAt(Date.parse(CAPTURED) + 30_000);
       const res = await callTool('device_status', {});
-      expect(res).toEqual({ ok: true, data: { ...DEVICE, ageMs: 30_000, stale: false, bundle: null, payloads: expect.any(Object) } });
+      expect(res).toEqual({ ok: true, data: {
+        ...DEVICE, ageMs: 30_000, stale: false, bundle: null, payloads: expect.any(Object),
+        backoffActiveCount: 0, nativeRunFailureCount: 0,
+      } });
       expect(fallback).not.toHaveBeenCalled();
+    });
+
+    it('counts agents with active INFRA backoff and sums RUN failures separately', async () => {
+      const agents = [AGENTS[0], { ...AGENTS[0], id: 'run-only' }];
+      await writeSnapshot(TOKEN, bridge.buildSnapshotBody(agents, [], DEVICE));
+      const agentsDir = path.join(dir, '.shelly', 'agents');
+      fs.mkdirSync(agentsDir, { recursive: true });
+      fs.writeFileSync(path.join(agentsDir, '.native-failure-count-a1'), '3');
+      fs.writeFileSync(path.join(agentsDir, '.native-run-failure-count-a1'), '2');
+      fs.writeFileSync(path.join(agentsDir, '.native-run-failure-count-run-only'), '7');
+      fs.writeFileSync(path.join(agentsDir, '.native-run-failure-count-removed'), '8');
+
+      const { callTool, fallback } = makeAt(Date.parse(CAPTURED));
+      expect(await callTool('device_status', {})).toMatchObject({
+        ok: true, data: { backoffActiveCount: 1, nativeRunFailureCount: 9 },
+      });
+      expect(fallback).not.toHaveBeenCalled();
+    });
+
+    it('aggregates a queued device reading without a snapshot or a second queue request', async () => {
+      const agentsDir = path.join(dir, '.shelly', 'agents');
+      fs.mkdirSync(agentsDir, { recursive: true });
+      fs.writeFileSync(path.join(agentsDir, '.native-failure-count-a1'), '3');
+      fs.writeFileSync(path.join(agentsDir, '.native-run-failure-count-a1'), '4');
+      const fallback = jest.fn(async () => ({ ok: true, data: DEVICE, agentIds: ['a1'] }));
+      const callTool = mcp.createDirectReadCallTool({ queueDir: dir, token: TOKEN, fallback, homeDir: dir });
+
+      expect(await callTool('device_status', {})).toEqual({
+        ok: true, data: { ...DEVICE, backoffActiveCount: 1, nativeRunFailureCount: 4, payloads: expect.any(Object) },
+      });
+      expect(fallback).toHaveBeenCalledTimes(1);
     });
 
     const STALE_AGE = bridge.DEVICE_STALE_AFTER_MS + 1;
@@ -167,7 +224,10 @@ describe('MCP direct reads', () => {
       });
       expect(await callTool('device_status', {})).toEqual({
         ok: true,
-        data: { ...DEVICE, ageMs: STALE_AGE, stale: true, live: false, refreshError: 'bridge unavailable', bundle: null, payloads: expect.any(Object) },
+        data: {
+          ...DEVICE, ageMs: STALE_AGE, stale: true, live: false, refreshError: 'bridge unavailable',
+          bundle: null, payloads: expect.any(Object), backoffActiveCount: 0, nativeRunFailureCount: 0,
+        },
       });
       expect(fallback).toHaveBeenCalledTimes(1);
     });
@@ -178,7 +238,10 @@ describe('MCP direct reads', () => {
       const { callTool, fallback } = makeAt(STALE_NOW);
       expect(await callTool('device_status', {})).toEqual({
         ok: true,
-        data: { ...DEVICE, ageMs: STALE_AGE, stale: true, live: false, refreshError: 'bridge not live', bundle: null, payloads: expect.any(Object) },
+        data: {
+          ...DEVICE, ageMs: STALE_AGE, stale: true, live: false, refreshError: 'bridge not live',
+          bundle: null, payloads: expect.any(Object), backoffActiveCount: 0, nativeRunFailureCount: 0,
+        },
       });
       expect(fallback).not.toHaveBeenCalled();
     });

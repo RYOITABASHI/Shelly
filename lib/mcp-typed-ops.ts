@@ -28,6 +28,7 @@ export const TYPED_OP_ERROR_CODES = [
   'invalid_params',
   'unknown_agent',
   'halted',
+  'backoff_active',
   'tainted',
   'policy_denied',
   'not_attended',

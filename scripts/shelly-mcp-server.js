@@ -319,7 +319,7 @@ const TOOLS = [
   },
   {
     name: 'list_agents',
-    description: 'Lists the Shelly agents registered on this device.',
+    description: 'Lists the Shelly agents registered on this device, with nativeInfraFailureCount, nativeRunFailureCount and backoffActive (infrastructure backoff).',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -331,7 +331,8 @@ const TOOLS = [
     name: 'device_status',
     description: 'Battery, thermal status, memory and storage totals, Shelly\'s version and uptimes, as last captured by the app. '
       + 'capturedAt / ageMs / stale say how old the reading is (it is refreshed while Shelly is open, not while it is in the background). '
-      + 'Also reports payload provenance: payloads (hash of the installed MCP server script vs the running one, extract marker version, app version, native lib presence) and bundle (build fingerprint of the app\'s JS bundle; null on a bundle that predates it).',
+      + 'Also reports payload provenance: payloads (hash of the installed MCP server script vs the running one, extract marker version, app version, native lib presence) and bundle (build fingerprint of the app\'s JS bundle; null on a bundle that predates it). '
+      + 'backoffActiveCount reports how many registered agents are in infrastructure backoff. nativeRunFailureCount totals the current run failure counters across all registered agents.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -968,7 +969,8 @@ function createFileQueueCallTool(queueDir, bridgeKey) {
 // bridge heartbeat before enqueueing and use a shorter timeout than approval
 // tools. Reads that need no live UI state can be answered here:
 //   list_agents / list_repos — from snapshot.json, which the RN bridge
-//     rewrites whenever the agent list or the Sidebar repos change;
+//     rewrites whenever the agent list or the Sidebar repos change.
+//     list_agents reads the current native failure counts from disk;
 //   git_status — git run by this process, only for a repo in that snapshot;
 //   device_status — the snapshot's `device` section, which RN captures from
 //     native Android APIs (DeviceStatusBridge.mcpDeviceStatus) on server
@@ -985,7 +987,8 @@ function createFileQueueCallTool(queueDir, bridgeKey) {
 //     vc, app-info.json's version, codex_tui / codex_exec presence) so a stale
 //     payload on the device is visible in one read-only call, and `bundle`
 //     (the JS bundle's build-embedded fingerprint, passed through from the
-//     snapshot; null = a bundle older than the fingerprint).
+//     snapshot; null = a bundle older than the fingerprint). Agent failure
+//     totals are read from disk when serving the response.
 // The snapshot carries an HMAC keyed by the bearer token, so a file planted
 // in the queue dir by anything that doesn't hold the token is ignored and
 // the call falls back to the queue (the old behaviour). run_command and
@@ -1022,6 +1025,60 @@ const DEVICE_STALE_AFTER_MS = 15 * 60_000;
 const DEVICE_FUTURE_SKEW_MS = 5 * 60_000;
 const DEVICE_SECTIONS = ['battery', 'thermal', 'memory', 'storage', 'app', 'uptime', 'bundle'];
 const DEVICE_UNAVAILABLE = 'device status unavailable: the app has not captured a valid reading yet (open Shelly once with the MCP server on)';
+
+// Match the INFRA threshold and counter files used by the native runner.
+const NATIVE_FAILURE_BACKOFF_THRESHOLD = 3;
+
+function readNativeFailureCount(homeDir, fileName, io) {
+  const opened = openAgentLogFile(homeDir, ['.shelly', 'agents'], fileName, io);
+  if (opened.fd === undefined) return 0;
+  try {
+    // The writer stores an Int. Leave room for a sign and surrounding whitespace.
+    const maxBytes = 32;
+    if (opened.size > maxBytes) return 0;
+    const bytes = readAtMost(opened.fd, 0, maxBytes + 1);
+    if (bytes.length > maxBytes) return 0;
+    const raw = bytes.toString('utf8').trim();
+    if (!/^\+?\d+$/.test(raw)) return 0;
+    const count = Number(raw);
+    return count <= 2_147_483_647 ? count : 0;
+  } catch {
+    return 0;
+  } finally {
+    try { fs.closeSync(opened.fd); } catch { /* ignore */ }
+  }
+}
+
+function agentFailureCounts(homeDir, agentId, io) {
+  const valid = typeof agentId === 'string' && AUDIT_AGENT_ID_RE.test(agentId);
+  const nativeInfraFailureCount = valid ? readNativeFailureCount(homeDir, `.native-failure-count-${agentId}`, io) : 0;
+  const nativeRunFailureCount = valid ? readNativeFailureCount(homeDir, `.native-run-failure-count-${agentId}`, io) : 0;
+  return {
+    nativeInfraFailureCount,
+    nativeRunFailureCount,
+    backoffActive: nativeInfraFailureCount >= NATIVE_FAILURE_BACKOFF_THRESHOLD,
+  };
+}
+
+function withAgentFailureCounts(res, homeDir, io) {
+  if (res?.ok !== true || !Array.isArray(res.data)) return res;
+  return {
+    ...res,
+    data: res.data.map((agent) => isPlainObject(agent) ? { ...agent, ...agentFailureCounts(homeDir, agent.id, io) } : agent),
+  };
+}
+
+function aggregateAgentFailures(homeDir, agentIds, io) {
+  if (!Array.isArray(agentIds)) return { backoffActiveCount: null, nativeRunFailureCount: null };
+  let backoffActiveCount = 0;
+  let nativeRunFailureCount = 0;
+  for (const agentId of new Set(agentIds)) {
+    const counts = agentFailureCounts(homeDir, agentId, io);
+    if (counts.backoffActive) backoffActiveCount += 1;
+    nativeRunFailureCount += counts.nativeRunFailureCount;
+  }
+  return { backoffActiveCount, nativeRunFailureCount };
+}
 
 /**
  * The device_status answer from a snapshot's `device` section, or an error
@@ -1301,12 +1358,6 @@ function payloadProvenance({ homeDir, libDir, runningScriptSha256 = RUNNING_SCRI
   return out;
 }
 
-/** Adds `payloads` to an ok device_status answer whose data is an object. */
-function withPayloads(res, homeDir, libDir) {
-  if (!res || res.ok !== true || !isPlainObject(res.data)) return res;
-  return { ...res, data: { ...res.data, payloads: payloadProvenance({ homeDir, libDir }) } };
-}
-
 function defaultPayloadLibDir(homeDir) {
   return gitLibDir() || path.join(path.dirname(homeDir), 'termux-libs');
 }
@@ -1537,7 +1588,19 @@ function resolveTerminalSession(snap, args) {
  * or git can't be spawned from here.
  */
 function createDirectReadCallTool({ queueDir, token, fallback, runGit = defaultRunGit, runLogcat = defaultRunLogcat, log = () => {}, now = () => Date.now(), homeDir = path.dirname(queueDir), libDir = defaultPayloadLibDir(homeDir), logIo = DEFAULT_LOG_IO }) {
-  const withProvenance = (res) => withPayloads(res, homeDir, libDir);
+  function withDeviceDetails(res, snapshotAgentIds) {
+    if (res?.ok !== true || !isPlainObject(res.data)) return res;
+    // A queued refresh can carry newer registration IDs in its internal envelope.
+    const { agentIds, ...result } = res;
+    return {
+      ...result,
+      data: {
+        ...res.data,
+        ...aggregateAgentFailures(homeDir, agentIds ?? snapshotAgentIds, logIo),
+        payloads: payloadProvenance({ homeDir, libDir }),
+      },
+    };
+  }
   /** read_logs / get_settings / read_terminal_output while the RN bridge is paused (phase B-1). */
   async function backgroundRead(toolName, args, ingress) {
     if (toolName === 'read_logs') {
@@ -1617,28 +1680,30 @@ function createDirectReadCallTool({ queueDir, token, fallback, runGit = defaultR
     const snap = readVerifiedSnapshot(queueDir, token);
     if (!snap) {
       const queued = await fallback(toolName, args, ingress);
-      return toolName === 'device_status' ? withProvenance(queued) : queued;
+      if (toolName === 'list_agents') return withAgentFailureCounts(queued, homeDir, logIo);
+      return toolName === 'device_status' ? withDeviceDetails(queued) : queued;
     }
-    if (toolName === 'list_agents') return { ok: true, data: snap.agents };
+    if (toolName === 'list_agents') return withAgentFailureCounts({ ok: true, data: snap.agents }, homeDir, logIo);
     if (toolName === 'list_repos') return { ok: true, data: snap.repoPaths };
     if (toolName === 'device_status') {
       const nowMs = now();
       const reading = deviceStatusFromSnapshot(snap.device, nowMs);
       if (!reading.ok) return reading;
-      if (!reading.data.stale) return withProvenance(reading);
+      const agentIds = snap.agents.map((agent) => agent?.id);
+      if (!reading.data.stale) return withDeviceDetails(reading, agentIds);
 
       let refreshError = 'bridge not live';
       if (rnLiveFromHeartbeat(queueDir, nowMs) !== false) {
         refreshError = 'live refresh failed';
         try {
           const live = await fallback(toolName, args, ingress, { timeoutMs: DEVICE_LIVE_REFRESH_TIMEOUT_MS });
-          if (live?.ok === true) return withProvenance(live);
+          if (live?.ok === true) return withDeviceDetails(live, agentIds);
           refreshError = live?.error || refreshError;
         } catch (e) {
           refreshError = e?.message || refreshError;
         }
       }
-      return withProvenance({ ok: true, data: { ...reading.data, live: false, refreshError } });
+      return withDeviceDetails({ ok: true, data: { ...reading.data, live: false, refreshError } }, agentIds);
     }
     if (toolName === 'read_agent_audit') return readAgentAudit(homeDir, snap.agents, args || {}, logIo);
     if (toolName === 'read_article_history') return readArticleHistory(homeDir, args || {}, logIo);

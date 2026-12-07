@@ -595,7 +595,8 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   launcherSubmissionDecide?(id: string, decision: string): Promise<string>;
   /** MCP `run_agent` launch (McpRunTickets.kt). Writes the `accepted` ticket, then
    *  starts the run with origin "event" and ingress taint "mcp". runHandle is
-   *  `mr_` + 32 hex; principal is 32 hex. Resolves true when the run was sent. */
+   *  `mr_` + 32 hex; principal is 32 hex. Resolves true when the run was sent
+   *  or returns the native backoff message when that check refuses the run. */
   /** deadlineMs: epoch ms after which native neither writes the ticket nor starts the run
    *  (null = refused). approvedBind: the agent binding the tap / rule approved; ruleId: the
    *  always-allow rule that authorized the run without a tap (null = a dialog tap). Native
@@ -611,7 +612,7 @@ declare class TerminalEmulatorModuleType extends NativeModule {
     approvedBind: string,
     ruleId: string | null,
     authorization: { callId: string; policyPin: string | null },
-  ): Promise<boolean>;
+  ): Promise<boolean | string>;
   /** Ticket JSON {v, handle, principal, requestId?, agentId, state, reason?, acceptedAt,
    *  startedAt?, finishedAt?, exitCode?, runLog?, outputFile?}, or null. Untrusted data. */
   readMcpRunTicket?(runHandle: string): Promise<string | null>;

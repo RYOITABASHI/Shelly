@@ -770,10 +770,11 @@ object McpRunTickets {
      * The single create-if-absent both MCP launch paths use (RN's
      * runAgentForMcp and the headless McpTypedOpConsumer), under this object's
      * lock: a ticket of [principal] with [requestId] inside the window wins
-     * (Existing, nothing written), then the busy limit, then [beforeWrite]
-     * (the caller's last re-check + audit line; false = Refused), then the
-     * `accepted` ticket is written. A client retrying after a timeout can land
-     * on either path and still gets one run.
+     * (Existing, nothing written), then the busy limit and [beforeTicket]
+     * (the launcher's state checks). Once the ticket validates, [beforeWrite]
+     * runs the caller's last recheck and audit before the ticket is written.
+     * Either callback can return false to refuse. A client retrying after a
+     * timeout can land on either path and still gets one run.
      */
     @Synchronized
     fun acceptForMcp(
@@ -783,6 +784,7 @@ object McpRunTickets {
         requestId: String?,
         agentId: String,
         grant: McpRunAuthorization.Grant,
+        beforeTicket: () -> Boolean,
         beforeWrite: () -> Boolean,
     ): Accept {
         return try {
@@ -796,6 +798,7 @@ object McpRunTickets {
                 findIdempotent(mine, principal, requestId, now)?.let { return Accept.Existing(it) }
             }
             if (mine.count { !isTerminal(it.state) } >= MAX_LIVE_RUNS_PER_PRINCIPAL) return Accept.Busy
+            if (!beforeTicket()) return Accept.Refused
             val t = newTicket(handle, principal, requestId, agentId, now)
                 ?.copy(drainDeadlineMs = McpRunAuthorization.drainDeadline(grant.deadlineMs, now))
                 ?.takeIf(::isValidTicket) ?: return Accept.Failed

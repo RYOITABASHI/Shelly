@@ -111,11 +111,18 @@ object McpRunAuthorization {
             (g.policyPin == null || g.policyPin == POLICY_ABSENT || BIND_RE.matches(g.policyPin))
 
     /**
-     * Why a launch may not start: [reason] is the ticket reason
-     * (McpRunTickets.REASONS, what the client sees), [detail] the exact check
-     * that failed, for the audit line only (`^[a-z_]{1,40}$`).
+     * Why a launch may not start. [reason] is a ticket reason or the
+     * acceptance-only backoff code. [detail] identifies the exact failed
+     * check for the audit line (`^[a-z_]{1,40}$`).
      */
     data class Denial(val reason: String, val detail: String)
+
+    /** Recheck backoff at acceptance only, after the normal grant checks. */
+    internal fun acceptDenial(grant: Grant, agentId: String, principal: String?, f: Facts, homeDir: File): Denial? {
+        denial(grant, agentId, principal, f)?.let { return it }
+        val backoff = McpTypedOpDecision.BACKOFF_ACTIVE
+        return if (NativeAgentFailureCounts.isBackoffActive(homeDir, agentId)) Denial(backoff.code, backoff.code) else null
+    }
 
     /**
      * Null when the run may start now; otherwise the ticket reason. Order:

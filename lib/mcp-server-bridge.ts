@@ -701,7 +701,7 @@ type StreamFeedErrorCode = StreamFeedStoreFailureCode
   | 'disabled' | 'revoked' | 'denied' | 'not_attended' | 'timeout' | 'native_error' | 'target_changed';
 
 /** `code` (typed ops only) is shown by the server as `Error: [<code>] <message>`. */
-type ToolResult = { ok: true; data: unknown } | { ok: false; error: string; code?: TypedOpErrorCode | 'digest_changed' | 'read_failed' | DeliveryScriptErrorCode | PipelineConfigErrorCode | ServiceControlErrorCode | PipelineRefireErrorCode | StreamFeedErrorCode };
+type ToolResult = { ok: true; data: unknown; agentIds?: string[] } | { ok: false; error: string; code?: TypedOpErrorCode | 'digest_changed' | 'read_failed' | DeliveryScriptErrorCode | PipelineConfigErrorCode | ServiceControlErrorCode | PipelineRefireErrorCode | StreamFeedErrorCode };
 
 const DEFAULT_APPROVAL_TIMEOUT_MS = 90_000;
 let approvalTimeoutMs = DEFAULT_APPROVAL_TIMEOUT_MS;
@@ -930,11 +930,16 @@ async function callTool(
       return { ok: true, data: useSidebarStore.getState().repoPaths };
     }
     case 'device_status': {
-      // Reached only when the server had no verified snapshot (it answers
-      // from the snapshot otherwise): capture a fresh reading right now.
+      // Capture a fresh reading for a missing or stale snapshot. The server
+      // uses the registration IDs in this envelope to read and total the current
+      // failure counters on disk, and only returns the totals to the caller.
       const device = await captureDeviceSection();
       if (!device) return { ok: false, error: 'device status is not available from this build of Shelly' };
-      return { ok: true, data: { ...device, ageMs: 0, stale: false } };
+      return {
+        ok: true,
+        data: { ...device, ageMs: 0, stale: false },
+        agentIds: useAgentStore.getState().agents.map((agent) => agent.id),
+      };
     }
     case 'read_logs': {
       if (!diagnosticsEnabled()) return { ok: false, error: `read_logs ${DIAGNOSTICS_DISABLED_ERROR}` };
@@ -2874,7 +2879,9 @@ async function launchRunAgent(
       // ticket and checks them again when the service actually starts the run.
       const nativeDeadline = Number.isFinite(deadlineMs) ? deadlineMs : null;
       const ruleId = authorization.via === 'rule' ? authorization.ruleId : null;
-      sent = (await TerminalEmulator.runAgentForMcp(agentId, handle, ingress.principal, requestId, nativeDeadline, approvedBind, ruleId, { callId, policyPin: denyNow.policyPin })) === true;
+      const launch = await TerminalEmulator.runAgentForMcp(agentId, handle, ingress.principal, requestId, nativeDeadline, approvedBind, ruleId, { callId, policyPin: denyNow.policyPin });
+      if (typeof launch === 'string') return refuse({ code: 'backoff_active', message: launch });
+      sent = launch === true;
     } catch (e) {
       logError('MCPBridge', 'run_agent launch failed', e);
     }
