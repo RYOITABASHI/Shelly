@@ -608,7 +608,8 @@ object AgentRuntime {
     // v76: parse AIDB SSE and text payloads, and search with a short topic query.
     // v78: remote local-LLM slot pinning, queued dispatch and cache observations.
     // v79: route legacy surface-created Local LLM draft paths into agent-output.
-    private const val CURRENT_EXECUTOR_VERSION = 81
+    // v82: support stateless AIDB handshakes and locate failures by stage.
+    private const val CURRENT_EXECUTOR_VERSION = 82
     private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "dm-reply", "api-call", "social-post", "browser-pane", "__suppressed__")
     // docs/superpowers/DEFERRED.md "PlanSpec executor 経由の無人スケジュール実行に
     // local LLM autostart が無い": matches both lib/agent-executor.ts's
