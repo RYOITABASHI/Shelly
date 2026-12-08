@@ -34,6 +34,7 @@ object McpRunLauncher {
         object Started : Result()
         data class Existing(val ticket: McpRunTickets.Ticket) : Result()
         object Busy : Result()
+        object BackoffRefused : Result()
         /** The caller's beforeWrite refused; nothing written, nothing sent. */
         object Refused : Result()
         object Failed : Result()
@@ -55,21 +56,27 @@ object McpRunLauncher {
         onLaunchDenied: (String) -> Unit = {},
         beforeWrite: () -> Boolean = { true },
     ): Result {
-        val accept = McpRunTickets.acceptForMcp(context, handle, principal, requestId, agentId, grant) {
-            // Recheck the original grant under the ticket lock before accepting.
-            val denied = authorizeNowDetail(context, grant, agentId, principal)
-            if (denied != null) {
-                Log.w(TAG, "MCP run: launch authorization does not hold (${denied.reason}/${denied.detail})")
-                onLaunchDenied("auth_${denied.detail}")
-                false
-            } else {
-                beforeWrite()
-            }
-        }
+        var backoffRefused = false
+        val accept = McpRunTickets.acceptForMcp(
+            context, handle, principal, requestId, agentId, grant,
+            beforeTicket = {
+                // Recheck the original grant and backoff under the ticket lock.
+                val denied = authorizeNowDetail(context, grant, agentId, principal, accepting = true)
+                if (denied != null) {
+                    backoffRefused = denied.reason == McpTypedOpDecision.BACKOFF_ACTIVE.code
+                    if (!backoffRefused) {
+                        Log.w(TAG, "MCP run: launch authorization does not hold (${denied.reason}/${denied.detail})")
+                        onLaunchDenied("auth_${denied.detail}")
+                    }
+                }
+                denied == null
+            },
+            beforeWrite = beforeWrite,
+        )
         return when (accept) {
             is McpRunTickets.Accept.Existing -> Result.Existing(accept.ticket)
             McpRunTickets.Accept.Busy -> Result.Busy
-            McpRunTickets.Accept.Refused -> Result.Refused
+            McpRunTickets.Accept.Refused -> if (backoffRefused) Result.BackoffRefused else Result.Refused
             McpRunTickets.Accept.GrantNotRegistered -> {
                 onLaunchDenied("grant_not_registered")
                 Result.Refused
@@ -165,8 +172,15 @@ object McpRunLauncher {
         agentId: String,
         principal: String?,
         now: Long = System.currentTimeMillis(),
+        accepting: Boolean = false,
     ): McpRunAuthorization.Denial? = try {
-        McpRunAuthorization.denial(grant, agentId, principal, currentFacts(context, grant, now))
+        if (accepting) {
+            McpRunAuthorization.acceptDenial(
+                grant, agentId, principal, currentFacts(context, grant, now), HomeInitializer.getHomeDir(context),
+            )
+        } else {
+            McpRunAuthorization.denial(grant, agentId, principal, currentFacts(context, grant, now))
+        }
     } catch (e: Exception) {
         McpRunAuthorization.Denial(McpRunAuthorization.REASON_UNAUTHORIZED, "facts_unreadable")
     }

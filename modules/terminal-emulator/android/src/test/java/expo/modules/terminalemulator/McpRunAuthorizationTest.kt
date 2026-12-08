@@ -88,6 +88,22 @@ class McpRunAuthorizationTest {
     }
 
     @Test
+    fun acceptanceRefusesOnlyAtTheInfraThreshold() {
+        val home = temp.newFolder()
+        val agents = File(home, ".shelly/agents").apply { mkdirs() }
+        val infra = File(agents, ".native-failure-count-daily")
+        File(agents, ".native-run-failure-count-daily").writeText("12")
+        for (grant in listOf(tapGrant(), ruleGrant())) {
+            infra.writeText("2")
+            assertNull(McpRunAuthorization.acceptDenial(grant, "daily", p1, facts(), home))
+            infra.writeText("3")
+            assertEquals("backoff_active", McpRunAuthorization.acceptDenial(grant, "daily", p1, facts(), home)?.reason)
+            assertEquals(McpRunTickets.REASON_HALTED, McpRunAuthorization.acceptDenial(grant, "daily", p1, facts(halted = true), home)?.reason)
+            assertNull(McpRunAuthorization.refusal(grant, "daily", p1, facts()))
+        }
+    }
+
+    @Test
     fun delayedPastTheSignedDeadlineNeverStarts() {
         assertEquals(McpRunTickets.REASON_EXPIRED, McpRunAuthorization.refusal(tapGrant(), "daily", p1, facts(now = deadline + 1)))
         assertEquals(McpRunTickets.REASON_EXPIRED, McpRunAuthorization.refusal(ruleGrant(), "daily", p1, facts(now = deadline + 60_000)))

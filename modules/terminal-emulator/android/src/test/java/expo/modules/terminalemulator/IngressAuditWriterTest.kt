@@ -42,6 +42,20 @@ class IngressAuditWriterTest {
     }
 
     @Test
+    fun nativeRunBackoffUsesTheExistingRefusalFields() {
+        val line = IngressAuditWriter.buildNativeMcpLine(
+            ts, "mcp_typed_op_refused", "mcp_run_agent", "daily", p, McpTypedOpDecision.BACKOFF_ACTIVE.code,
+        )
+        val record = JSONObject(requireNotNull(line))
+        assertEquals(setOf("ts", "kind", "event", "agentId", "principal", "code"), record.keys().asSequence().toSet())
+        assertEquals("mcp_typed_op_refused", record.getString("kind"))
+        assertEquals("mcp_run_agent", record.getString("event"))
+        assertEquals("backoff_active", record.getString("code"))
+        assertEquals("daily", record.getString("agentId"))
+        assertEquals(p, record.getString("principal"))
+    }
+
+    @Test
     fun preservesValidMcpCallId() {
         val callId = "31dc0c9c-0fa2-41ba-af38-5f50cee6b420"
         val kind = "mcp_update_delivery_script"

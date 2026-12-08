@@ -965,7 +965,10 @@ describe('one run per occurrence (Codex review round 1)', () => {
     const rt = fsx.readFileSync(pathx.join(KTDIR, 'AgentRuntime.kt'), 'utf8');
     const inner = rt.slice(rt.indexOf('private fun runAgentInner('));
     const clear = inner.indexOf('clearStaleChainLock(appContext, homeDir, agentId)');
-    expect(clear).toBeGreaterThan(inner.indexOf('readNativeFailureCount(homeDir, agentId) >= NATIVE_FAILURE_BACKOFF_THRESHOLD'));
+    const backoff = inner.indexOf('if (checkBackoff && NativeAgentFailureCounts.isBackoffActive(homeDir, agentId))');
+    expect(inner).toContain('val checkBackoff = unattended || ingressRunReason == AgentIngressTaint.RUN_REASON_MCP');
+    expect(backoff).toBeGreaterThanOrEqual(0);
+    expect(clear).toBeGreaterThan(backoff);
     expect(clear).toBeLessThan(inner.indexOf('if (localPlanSha256 != null || shouldRunPlanExecutor(homeDir, agentId))'));
     const fn = rt.slice(rt.indexOf('private fun clearStaleChainLock('));
     const body = fn.slice(0, fn.indexOf('\n    }\n'));

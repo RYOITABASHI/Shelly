@@ -38,7 +38,7 @@ export const h = {
   tickets: new Map<string, Ticket>(),
   outputs: new Map<string, string>(),
   launches: [] as { agentId: string; handle: string; principal: string; requestId: string | null }[],
-  launchAnswer: true,
+  launchAnswer: true as boolean | string,
   launchDeadlines: [] as (number | null)[],
   /** What each native launch was told authorized it (approved binding, rule id or null = tap). */
   launchAuth: [] as { bind: string; ruleId: string | null; policyPin: string | null }[],
@@ -177,7 +177,7 @@ export const nativeMock = {
       h.launchDeadlines.push(deadlineMs);
       h.launchAuth.push({ bind: approvedBind, ruleId, policyPin });
       h.launches.push({ agentId, handle, principal, requestId });
-      if (!h.launchAnswer) return false;
+      if (h.launchAnswer !== true) return h.launchAnswer;
       const t: Ticket = { v: 1, handle, principal, agentId, state: 'accepted', acceptedAt: Date.now() };
       if (requestId) t.requestId = requestId;
       h.tickets.set(handle, t);

@@ -176,6 +176,7 @@ object McpTypedOpDecision {
     val REVOKED = Refusal("revoked", "cancelled: the MCP token is no longer valid")
     val UNKNOWN_AGENT = Refusal("unknown_agent", "no enabled agent with that id (see list_agents)")
     val HALTED = Refusal("halted", "all agents are stopped (STOP-ALL is on)")
+    val BACKOFF_ACTIVE = Refusal("backoff_active", NativeAgentFailureCounts.BACKOFF_REASON)
     val TAINTED = Refusal("tainted", "this agent was created or changed over MCP (or the ingress-mark store is unreadable); it is not started over MCP")
     val POLICY_DENIED = Refusal("policy_denied", "refused by your agent safety rules (deny) for this agent's actions")
     val NOT_ATTENDED = Refusal("not_attended", "Shelly is not in the foreground on the phone and no always-allow rule matches; nobody can approve this now")
@@ -283,6 +284,7 @@ object McpTypedOpDecision {
         /** `~/.shelly/agents/<id>.json` with a matching id and `enabled: true`, else null. */
         fun resolveAgent(agentId: String): JSONObject?
         fun halted(): Boolean
+        fun backoffActive(agentId: String): Boolean = false
         fun tainted(agentId: String): Boolean
         fun actionRule(principal: String, target: String, bind: String): String? = null
         fun step7(agent: JSONObject): McpTypedOpPolicy.Decision
@@ -438,7 +440,20 @@ object McpTypedOpDecision {
             },
         )
         // APPROVE_ALL always answers, so null never reaches here; fail closed if it did.
-        return IngressDecision.evaluate(IngressDecision.OP_RUN_AGENT, hooks) ?: Outcome.Refuse(NOT_ATTENDED, args?.agentId)
+        val outcome = IngressDecision.evaluate(IngressDecision.OP_RUN_AGENT, hooks) ?: Outcome.Refuse(NOT_ATTENDED, args?.agentId)
+        // Preserve earlier denials and existing tickets. A blocked new run
+        // does not need a handoff or a tap, even if no rule matched it.
+        val freshAgentId = when (outcome) {
+            is Outcome.Execute -> outcome.agentId
+            is Outcome.Handoff -> outcome.agentId
+            is Outcome.Existing -> null
+            is Outcome.Refuse -> outcome.agentId.takeIf { outcome.refusal == NOT_ATTENDED }
+        }
+        return if (freshAgentId != null && s.backoffActive(freshAgentId)) {
+            Outcome.Refuse(BACKOFF_ACTIVE, freshAgentId)
+        } else {
+            outcome
+        }
     }
 
     // ── Result files (exactly the RN bridge's JSON.stringify(ToolResult)) ──
