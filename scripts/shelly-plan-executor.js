@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=82
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=83
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -334,7 +334,8 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // string items, URL-bearing prose) and deepen the failure audit to
 // structure-only shape fields (result keys, block classes, array paths).
 // v82: support stateless AIDB handshakes and locate failures by stage.
-const EXECUTOR_SCRIPT_VERSION = 82;
+// v83: retry one AIDB transport failure and reduce searches to one keyword.
+const EXECUTOR_SCRIPT_VERSION = 83;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -10505,7 +10506,11 @@ function aidbResearchQuery(plan, step) {
     .find((value) => typeof value === 'string' && value.trim());
   const prompt = typeof step.prompt === 'string' && step.prompt.trim() ? step.prompt : step.instruction;
   const query = topic?.trim() || String(prompt ?? '').split(/\r\n|[\r\n]/).map((line) => line.trim()).find(Boolean) || '';
-  return Array.from(query).slice(0, 120).join('').trim();
+  const trimmed = Array.from(query).slice(0, 120).join('').trim();
+  const tokens = trimmed.split(/[\s\u3000]+/u);
+  if (tokens.length <= 1) return trimmed;
+  return tokens.reduce((longest, token) =>
+    Array.from(token).length > Array.from(longest).length ? token : longest);
 }
 
 async function searchAidbArticles(query, apiKey, timeoutMs, shape, progress) {
@@ -10513,34 +10518,42 @@ async function searchAidbArticles(query, apiKey, timeoutMs, shape, progress) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 30_000));
   try {
-    const headers = { Authorization: `Bearer ${apiKey}` };
-    const { result: init, sessionId } = await aidbMcpPost({
-      id: 1,
-      method: 'initialize',
-      params: {
-        protocolVersion: '2025-06-18',
-        capabilities: {},
-        clientInfo: { name: 'shelly-plan-executor', version: String(EXECUTOR_SCRIPT_VERSION) },
-      },
-    }, headers, controller.signal, shape, apiKey);
-    progress.stage = 'session';
-    if (typeof sessionId === 'string' && /^[\x21-\x7e]+$/.test(sessionId)) {
-      headers['Mcp-Session-Id'] = sessionId;
+    while (true) {
+      progress.stage = 'initialize';
+      try {
+        const headers = { Authorization: `Bearer ${apiKey}` };
+        const { result: init, sessionId } = await aidbMcpPost({
+          id: 1,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'shelly-plan-executor', version: String(EXECUTOR_SCRIPT_VERSION) },
+          },
+        }, headers, controller.signal, shape, apiKey);
+        progress.stage = 'session';
+        if (typeof sessionId === 'string' && /^[\x21-\x7e]+$/.test(sessionId)) {
+          headers['Mcp-Session-Id'] = sessionId;
+        }
+        progress.stage = 'protocol';
+        if (typeof init.protocolVersion !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) {
+          throw new Error('invalid_response');
+        }
+        headers['Mcp-Protocol-Version'] = init.protocolVersion;
+        progress.stage = 'tools_call';
+        await aidbMcpPost({ method: 'notifications/initialized' }, headers, controller.signal, shape, apiKey);
+        const { result } = await aidbMcpPost({
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'search_articles', arguments: { query } },
+        }, headers, controller.signal, shape, apiKey);
+        progress.stage = 'parse';
+        return parseAidbArticles(result, apiKey, shape);
+      } catch (error) {
+        if (error?.message !== 'transport_error' || progress.attempts === 2) throw error;
+        progress.attempts = 2;
+      }
     }
-    progress.stage = 'protocol';
-    if (typeof init.protocolVersion !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) {
-      throw new Error('invalid_response');
-    }
-    headers['Mcp-Protocol-Version'] = init.protocolVersion;
-    progress.stage = 'tools_call';
-    await aidbMcpPost({ method: 'notifications/initialized' }, headers, controller.signal, shape, apiKey);
-    const { result } = await aidbMcpPost({
-      id: 2,
-      method: 'tools/call',
-      params: { name: 'search_articles', arguments: { query } },
-    }, headers, controller.signal, shape, apiKey);
-    progress.stage = 'parse';
-    return parseAidbArticles(result, apiKey, shape);
   } finally {
     clearTimeout(timer);
   }
@@ -15059,13 +15072,13 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
     const audit = { source: 'aidb', querySummary: { chars: Array.from(query).length }, hits: 0, titles: [] };
     const payloadShape = { contentType: 'unknown', topLevelKeys: [], firstItemKeys: [],
       resultKeys: [], contentBlocks: [], arrays: [] };
-    /** @type {{stage: 'initialize' | 'session' | 'protocol' | 'tools_call' | 'parse'}} */
-    const progress = { stage: 'initialize' };
+    /** @type {{stage: 'initialize' | 'session' | 'protocol' | 'tools_call' | 'parse', attempts: 1 | 2}} */
+    const progress = { stage: 'initialize', attempts: 1 };
     const timeoutMs = longformDeadlineMs - Date.now() - cliRunLimits().minRunMs;
     try {
       const articles = await searchAidbArticles(query, config.AIDB_API_KEY, timeoutMs, payloadShape, progress);
       if (!articles.length) {
-        poolAudit(outcome.record.index, 'aidb_research', audit);
+        poolAudit(outcome.record.index, 'aidb_research', { ...audit, attempts: progress.attempts });
         return;
       }
       // The numbered span survives filtering even when the live pool is shorter.
@@ -15091,7 +15104,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
       audit.stage = progress.stage;
       audit.payloadShape = payloadShape;
     }
-    poolAudit(outcome.record.index, 'aidb_research', audit);
+    poolAudit(outcome.record.index, 'aidb_research', { ...audit, attempts: progress.attempts });
   }
   // v50: the assemble step that holds the editor (re-validated), or null; the
   // editor's last score from inside a review step, which assemble reuses when
