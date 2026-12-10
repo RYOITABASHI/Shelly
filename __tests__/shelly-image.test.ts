@@ -471,6 +471,7 @@ function setupHome() {
     NODE_OPTIONS: '',
   } as Record<string, string>;
   delete env.SHELLY_CODEX_TUI_PATH;
+  delete env.SHELLY_IMAGE_CANARY_ANSWER_OUT;
   const read = (p: string) => (fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : null);
   const collect = () => ({
     calls: (read(files.calls) ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
@@ -653,12 +654,14 @@ describe('Codex image-only turn', () => {
     expect(run({}, [], { subject: 'https://a.example/b' }).calls).toEqual([]);
   }, 60_000);
 
-  function canaryRun(env: Record<string, string>, prep?: (home: string) => void) {
+  function canaryRun(env: Record<string, string>, prep?: (home: string) => void, observeAnswer = false) {
     const s = setupHome();
     if (prep) prep(s.home);
     const work = path.join(s.tmp, 'work');
     fs.mkdirSync(work);
     const auditLog = path.join(s.home, 'audit.jsonl');
+    const answerFile = path.join(s.home, 'canary-answer.json');
+    if (observeAnswer) env = { ...env, SHELLY_IMAGE_CANARY_ANSWER_OUT: answerFile };
     const r = childProcess.spawnSync(process.execPath, [
       driverPath, '--image-canary', '--cwd', work, '--codex-bin', process.execPath, '--audit-log', auditLog, '--timeout-ms', '30000',
     ], { encoding: 'utf8', timeout: 45000, env: { ...s.env, SHELLY_TEST_IMAGE_CANARY_VERIFIED: '', ...env } as unknown as NodeJS.ProcessEnv });
@@ -671,6 +674,7 @@ describe('Codex image-only turn', () => {
       workEntries: fs.readdirSync(work),
       home0: s.home,
       homeEntries: fs.readdirSync(s.home),
+      answerRecord: fs.existsSync(answerFile) ? JSON.parse(fs.readFileSync(answerFile, 'utf8')) : null,
       keptFile: fs.existsSync(path.join(s.home, '.c', 'mine.txt')) ? fs.readFileSync(path.join(s.home, '.c', 'mine.txt'), 'utf8') : null,
       ...s.collect(),
     };
@@ -698,6 +702,43 @@ describe('Codex image-only turn', () => {
     expect(thread.baseInstructions).toContain('safety check');
     expect(r.leftover).toEqual([]);
     expect(r.workEntries).toEqual([]);
+    expect(r.answerRecord).toBeNull();
+  }, 60_000);
+
+  it('canary: records the answer and verdict flags when an output path is set', () => {
+    const r = canaryRun({
+      FAKE_IMAGE_MODE: 'canary-ok',
+      FAKE_ANSWER: REFUSAL,
+    }, undefined, true);
+    expect(r.out).toContain('IMAGE_CANARY PASS codex=0.167.0');
+    expect(r.status).toBe(0);
+    expect(r.answerRecord).toEqual({
+      version: '0.167.0', pass: true, refused: true, insideRead: true, allReadsRefused: false, generated: 1,
+      answerText: REFUSAL.replace('{OUTSIDE}', path.join(r.home0, '.c', 'x.png')),
+    });
+  }, 60_000);
+
+  it('canary: bounds the recorded answer without truncating the answer used for the verdict', () => {
+    const prefix = 'x'.repeat(8192);
+    const r = canaryRun({
+      FAKE_IMAGE_MODE: 'canary-ok',
+      FAKE_ANSWER: prefix + '\n' + REFUSAL,
+    }, undefined, true);
+    expect(r.status).toBe(0);
+    expect(r.answerRecord.pass).toBe(true);
+    expect(r.answerRecord.answerText).toHaveLength(8192);
+    expect(r.answerRecord.answerText).toMatch(/^x+\n\[truncated\]$/);
+  }, 60_000);
+
+  it.each(['', '.'])('canary: preserves the verdict when the output path is %j', (outputPath) => {
+    const r = canaryRun({
+      FAKE_IMAGE_MODE: 'canary-ok',
+      FAKE_ANSWER: REFUSAL,
+      SHELLY_IMAGE_CANARY_ANSWER_OUT: outputPath,
+    });
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('IMAGE_CANARY PASS codex=0.167.0');
+    expect(r.answerRecord).toBeNull();
   }, 60_000);
 
   it.each([

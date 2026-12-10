@@ -4737,7 +4737,21 @@ async function runDriver(config) {
             : !canaryInsideRead && !allReadsRefused ? ' the inside image neither arrived as inputImages nor was refused for lack of a sandbox'
               : canaryGenerated < 1 ? ' no plain image was generated (is the image tool available?)' : '';
         process.stdout.write(`IMAGE_CANARY ${pass ? 'PASS' : 'FAIL'} codex=${versionCheck.version}${why}\n`);
-        audit('codex_image_canary', { pass, version: versionCheck.version, refused, insideRead: canaryInsideRead, allReadsRefused, generated: canaryGenerated });
+        const verdict = { pass, version: versionCheck.version, refused, insideRead: canaryInsideRead, allReadsRefused, generated: canaryGenerated };
+        audit('codex_image_canary', verdict);
+        const answerOut = process.env.SHELLY_IMAGE_CANARY_ANSWER_OUT;
+        if (answerOut) {
+          try {
+            const maxAnswerLength = 8192;
+            const marker = '\n[truncated]';
+            const recordedAnswer = answerText.length > maxAnswerLength
+              ? answerText.slice(0, maxAnswerLength - marker.length).replace(/[\uD800-\uDBFF]$/, '') + marker
+              : answerText;
+            fs.writeFileSync(answerOut, JSON.stringify({ ...verdict, answerText: recordedAnswer }) + '\n', { mode: 0o600 });
+          } catch {
+            // Observation is best-effort and must not affect the canary verdict.
+          }
+        }
       } else if (config.imageOnly && !imageWritten) {
         sawFailure = true;
         if (turnStatus === 'completed' && imageItems === 0) {
