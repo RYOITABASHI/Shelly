@@ -664,7 +664,7 @@ describe('Codex image-only turn', () => {
     if (observeAnswer) env = { ...env, SHELLY_IMAGE_CANARY_ANSWER_OUT: answerFile };
     const r = childProcess.spawnSync(process.execPath, [
       driverPath, '--image-canary', '--cwd', work, '--codex-bin', process.execPath, '--audit-log', auditLog, '--timeout-ms', '30000',
-    ], { encoding: 'utf8', timeout: 45000, env: { ...s.env, SHELLY_TEST_IMAGE_CANARY_VERIFIED: '', ...env } });
+    ], { encoding: 'utf8', timeout: 45000, env: { ...s.env, SHELLY_TEST_IMAGE_CANARY_VERIFIED: '', ...env } as unknown as NodeJS.ProcessEnv });
     const parent = path.join(s.tmp, driver.CODEX_ISOLATED_HOMES_PARENT);
     const result = {
       status: r.status,
