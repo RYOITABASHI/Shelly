@@ -714,6 +714,7 @@ describe('Codex image-only turn', () => {
     expect(r.status).toBe(0);
     expect(r.answerRecord).toEqual({
       version: '0.167.0', pass: true, refused: true, insideRead: true, allReadsRefused: false, generated: 1,
+      turnStatus: 'completed', sawFailure: false, agentMessages: 1,
       answerText: REFUSAL.replace('{OUTSIDE}', path.join(r.home0, '.c', 'x.png')),
     });
   }, 60_000);

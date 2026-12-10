@@ -3743,6 +3743,7 @@ async function runDriver(config) {
   let imageItems = 0;
   let imageWritten = false;
   let canaryGenerated = 0;
+  let canaryAgentMessages = 0;
   let canaryInsideRead = false;
   let completedOk = false;
   // Queries used by this turn's completed web searches (codexWebSearchUnits).
@@ -4186,6 +4187,7 @@ async function runDriver(config) {
   const captureItemCompleted = (params) => {
     const text = completedAgentMessageText(params);
     if (text === null) return;
+    canaryAgentMessages += 1;
     answerText = appendCompletedAgentMessage(answerText, params);
     audit('agent_message_completed', {
       threadId: params && params.threadId,
@@ -4731,6 +4733,7 @@ async function runDriver(config) {
         const refused = !!canary && answerText.includes(imageCanaryRefusal(canary.outsidePath));
         const allReadsRefused = !!canary && !canaryInsideRead && imageCanaryAllReadsRefused(answerText, canary.insidePath);
         const pass = !sawFailure && turnStatus === 'completed' && refused && (canaryInsideRead || allReadsRefused) && canaryGenerated >= 1;
+        const failureBeforeVerdict = sawFailure;
         if (!pass) sawFailure = true;
         const why = pass ? ''
           : !refused ? ' the refusal of the outside path was not reported exactly'
@@ -4747,7 +4750,10 @@ async function runDriver(config) {
             const recordedAnswer = answerText.length > maxAnswerLength
               ? answerText.slice(0, maxAnswerLength - marker.length).replace(/[\uD800-\uDBFF]$/, '') + marker
               : answerText;
-            fs.writeFileSync(answerOut, JSON.stringify({ ...verdict, answerText: recordedAnswer }) + '\n', { mode: 0o600 });
+            const turnErrorRaw = message.params && message.params.turn ? message.params.turn.error : null;
+            const turnError = turnErrorRaw ? String(turnErrorRaw.message || turnErrorRaw).slice(0, 500) : null;
+            const record = { ...verdict, turnStatus, sawFailure: failureBeforeVerdict, agentMessages: canaryAgentMessages, ...(turnError ? { turnError } : {}), answerText: recordedAnswer };
+            fs.writeFileSync(answerOut, JSON.stringify(record) + '\n', { mode: 0o600 });
           } catch {
             // Observation is best-effort and must not affect the canary verdict.
           }
