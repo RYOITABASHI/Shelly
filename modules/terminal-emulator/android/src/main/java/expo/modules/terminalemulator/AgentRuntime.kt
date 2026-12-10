@@ -477,7 +477,7 @@ object AgentRuntime {
     // every action of a run with SHELLY_INGRESS_TAINTED=1 (native exports it
     // for an agent marked by MCP ingress; RN bakes it into that agent's script)
     // and audits ingress_tainted_refused. JS + native.
-    private const val CURRENT_SCRIPT_VERSION = 80
+    private const val CURRENT_SCRIPT_VERSION = 81
     private const val CURRENT_PLAN_SPEC_VERSION = 1
     // CURRENT_EXECUTOR_VERSION 8 (2026-10-14, `shelly agent add`): an unattended
     // PlanSpec run may reach a ClosePaw hand-off's action-approval request
@@ -605,7 +605,7 @@ object AgentRuntime {
     // v78: remote local-LLM slot pinning, queued dispatch and cache observations.
     // v79: route legacy surface-created Local LLM draft paths into agent-output.
     // v82: support stateless AIDB handshakes and locate failures by stage.
-    private const val CURRENT_EXECUTOR_VERSION = 83
+    private const val CURRENT_EXECUTOR_VERSION = 84
     private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "dm-reply", "api-call", "social-post", "browser-pane", "__suppressed__")
     // docs/superpowers/DEFERRED.md "PlanSpec executor 経由の無人スケジュール実行に
     // local LLM autostart が無い": matches both lib/agent-executor.ts's

@@ -376,25 +376,24 @@ const TLS_ENV_PRELUDE = [
 ].join('\n');
 
 /**
- * Pinned llama.cpp Android build (2026-10-06). ggml-org/llama.cpp's
+ * Pinned llama.cpp Android build (b13099). ggml-org/llama.cpp's
  * releases/latest now resolves to a "v0.6.0" tag whose only asset is
  * nightly-tag.txt, and the b<N> build tags are marked prerelease. The old
  * latest-release lookup failed every fresh install and every Repair with
  * "android arm64 llama.cpp asset not found". We install this exact asset and
  * check its sha256. A scan of recent releases (exact asset name plus a
  * GitHub-published sha256 digest required) runs only when this download
- * fails. b11433 includes the MiniCPM5 pre-tokenizer (9777256c3) and its
- * tool-call parser (c818263f2). We take the plain -bin-android-arm64 asset
- * rather than -snapdragon, which has not been verified under linker64 on
- * SM8650.
+ * fails. b13099 includes MiniCPM5 support. We take the plain
+ * -bin-android-arm64 asset. The -snapdragon build has not been verified
+ * under linker64 on SM8650.
  * Keep the same values in scripts/shelly-local-llm-ensure.sh (+ asset mirror)
  * and in lib/agent-executor.ts's inline copy
  * (__tests__/llamacpp-pinned-release.test.ts checks this).
  */
 export const LLAMA_CPP_PINNED_RELEASE = {
-  tag: 'b11433',
-  asset: 'llama-b11433-bin-android-arm64.tar.gz',
-  sha256: '85ae0670db1c32145f1b17349600479aabe476737eba43a3259562d21f7697f2',
+  tag: 'b13099',
+  asset: 'llama-b13099-bin-android-arm64.tar.gz',
+  sha256: 'c192ea421d1c65e8d41006946a498cf2b9d6b671df93832c9e616f84fc245141',
 } as const;
 
 // NOTE: this install script always uses LLAMA_CPP_PINNED_RELEASE (then the

@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=83
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=84
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -335,7 +335,7 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // structure-only shape fields (result keys, block classes, array paths).
 // v82: support stateless AIDB handshakes and locate failures by stage.
 // v83: retry one AIDB transport failure and reduce searches to one keyword.
-const EXECUTOR_SCRIPT_VERSION = 83;
+const EXECUTOR_SCRIPT_VERSION = 84;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of

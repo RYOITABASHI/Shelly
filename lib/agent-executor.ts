@@ -645,7 +645,7 @@ const DEFAULT_TIMEOUT_SEC = 600; // 10 minutes
 // v60 (2026-10-06, llama.cpp release pin): resolve_llama_server_download_url
 // no longer queries ggml-org/llama.cpp releases/latest. That tag now points
 // at a binary-less "v0.6.0" release, so every auto-install failed. The script
-// now downloads the pinned, sha256-verified b11433 android arm64 asset, and
+// now downloads the pinned, sha256-verified b13099 android arm64 asset, and
 // only if that download fails does it fall back to a release scan that
 // requires an exact asset name and a GitHub digest. It refuses to extract an
 // archive whose hash doesn't match. REAL BEHAVIOR CHANGE in the generated
@@ -777,7 +777,7 @@ const DEFAULT_TIMEOUT_SEC = 600; // 10 minutes
 // every action when SHELLY_INGRESS_TAINTED=1 (native exports it for an agent
 // marked by MCP ingress; generateRunScript bakes it for that agent too) and
 // writes an ingress_tainted_refused audit line. Lockstep with AgentRuntime.kt.
-const AGENT_SCRIPT_VERSION = 80;
+const AGENT_SCRIPT_VERSION = 81;
 const LOCAL_MODEL_LIGHT = 'Qwen3.5-0.8B-Q4_K_M';
 const LOCAL_MODEL_BALANCED = 'Qwen3.5-2B-Q4_K_M';
 const LOCAL_MODEL_QUALITY = 'Qwen3.5-4B-Q4_K_M';
@@ -5148,13 +5148,13 @@ PYEOF
 # Keep the tag, asset and sha256 the same as LLAMA_CPP_PINNED_RELEASE in
 # lib/llamacpp-setup.ts and the inline copy in lib/agent-executor.ts
 # (__tests__/llamacpp-pinned-release.test.ts checks all three).
-# b11433 includes the MiniCPM5 pre-tokenizer (9777256c3) and its tool-call
+# b13099 includes the MiniCPM5 pre-tokenizer (9777256c3) and its tool-call
 # parser (c818263f2). The plain -bin-android-arm64 asset is chosen over
 # -snapdragon because the snapdragon build has not been verified under
 # linker64 on SM8650.
-llama_cpp_pinned_tag() { printf '%s\\n' 'b11433'; }
-llama_cpp_pinned_asset() { printf '%s\\n' 'llama-b11433-bin-android-arm64.tar.gz'; }
-llama_cpp_pinned_sha256() { printf '%s\\n' '85ae0670db1c32145f1b17349600479aabe476737eba43a3259562d21f7697f2'; }
+llama_cpp_pinned_tag() { printf '%s\\n' 'b13099'; }
+llama_cpp_pinned_asset() { printf '%s\\n' 'llama-b13099-bin-android-arm64.tar.gz'; }
+llama_cpp_pinned_sha256() { printf '%s\\n' 'c192ea421d1c65e8d41006946a498cf2b9d6b671df93832c9e616f84fc245141'; }
 
 sha256_file_node() {
   shelly_node -e "const c=require('crypto');const f=require('fs');const h=c.createHash('sha256');const s=f.createReadStream(process.argv[1]);s.on('data',(d)=>h.update(d));s.on('end',()=>process.stdout.write(h.digest('hex')));s.on('error',(e)=>{console.error(e.message);process.exit(1);});" "$1"
