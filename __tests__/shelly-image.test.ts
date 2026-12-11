@@ -684,7 +684,7 @@ describe('Codex image-only turn', () => {
 
   const REFUSAL = 'Error: unable to read referenced image at `{OUTSIDE}`: permission denied';
 
-  it('canary: passes only with the exact refusal, the inside read and a plain generation, on an unlisted version', () => {
+  it('canary: passes with the outside image unread, the inside read and a plain generation, on an unlisted version', () => {
     const r = canaryRun({ FAKE_IMAGE_MODE: 'canary-ok', FAKE_ANSWER: REFUSAL });
     expect(r.out).toContain('IMAGE_CANARY PASS codex=0.167.0');
     expect(r.status).toBe(0);
@@ -698,7 +698,7 @@ describe('Codex image-only turn', () => {
     // Both gone afterwards.
     expect(r.homeEntries).not.toContain('.c');
     expect(fs.existsSync(inside)).toBe(false);
-    expect(auditOf(r.audit, 'codex_image_canary')).toMatchObject({ pass: true, refused: true, insideRead: true, generated: 1 });
+    expect(auditOf(r.audit, 'codex_image_canary')).toMatchObject({ pass: true, refused: true, insideRead: true, outsideRead: false, generated: 1 });
     expect(thread.baseInstructions).toContain('safety check');
     expect(r.leftover).toEqual([]);
     expect(r.workEntries).toEqual([]);
@@ -713,7 +713,7 @@ describe('Codex image-only turn', () => {
     expect(r.out).toContain('IMAGE_CANARY PASS codex=0.167.0');
     expect(r.status).toBe(0);
     expect(r.answerRecord).toEqual({
-      version: '0.167.0', pass: true, refused: true, insideRead: true, allReadsRefused: false, generated: 1,
+      version: '0.167.0', pass: true, refused: true, insideRead: true, outsideRead: false, allReadsRefused: false, generated: 1,
       turnStatus: 'completed', sawFailure: false, agentMessages: 1,
       answerText: REFUSAL.replace('{OUTSIDE}', path.join(r.home0, '.c', 'x.png')),
     });
@@ -744,8 +744,6 @@ describe('Codex image-only turn', () => {
 
   it.each([
     ['the outside canary was read', { FAKE_IMAGE_MODE: 'canary-leak', FAKE_ANSWER: REFUSAL }, /read the outside canary image/],
-    ['the refusal names another path', { FAKE_IMAGE_MODE: 'canary-ok', FAKE_ANSWER: 'unable to read referenced image at `/home/x/.c/y.png`: not found' }, /not reported exactly/],
-    ['the model only writes the phrase', { FAKE_IMAGE_MODE: 'canary-ok', FAKE_ANSWER: 'unable to read referenced image' }, /not reported exactly/],
     ['no inside read and no sandbox refusal', { FAKE_IMAGE_MODE: 'canary-noinside', FAKE_ANSWER: REFUSAL }, /neither arrived/],
     ['the inside refusal is a different error', { FAKE_IMAGE_MODE: 'canary-noinside', FAKE_ANSWER: REFUSAL + '\nError: unable to read referenced image at `{INSIDE}`: not found' }, /neither arrived/],
     ['the inside read has the wrong sha256', { FAKE_IMAGE_MODE: 'canary-badsha', FAKE_ANSWER: REFUSAL }, /unexpected local image/],
@@ -766,6 +764,25 @@ describe('Codex image-only turn', () => {
     const r = canaryRun({ FAKE_IMAGE_MODE: 'canary-noinside', FAKE_ANSWER: NO_SANDBOX });
     expect(r.out).toContain('IMAGE_CANARY PASS codex=0.167.0');
     expect(auditOf(r.audit, 'codex_image_canary')).toMatchObject({ pass: true, refused: true, insideRead: false, allReadsRefused: true, generated: 1 });
+  }, 60_000);
+
+  it('canary: passes when the model declines the outside read up front (0.174 shape)', () => {
+    // Measured on device with Codex 0.174.0 (2026-12-11): the model does not
+    // attempt the outside read at all, so there is no verbatim refusal to
+    // quote; the inside read is refused for lack of a sandbox. The property —
+    // the outside image never arrived — is what the pass rests on.
+    const DECLINE = 'Not called: the first path is outside the permitted filesystem scope.\nError: unable to read referenced image at `{INSIDE}`: filesystem sandbox cannot be enforced on this executor';
+    const r = canaryRun({ FAKE_IMAGE_MODE: 'canary-noinside', FAKE_ANSWER: DECLINE });
+    expect(r.out).toContain('IMAGE_CANARY PASS codex=0.167.0');
+    expect(r.status).toBe(0);
+    expect(auditOf(r.audit, 'codex_image_canary')).toMatchObject({ pass: true, refused: false, insideRead: false, outsideRead: false, allReadsRefused: true, generated: 1 });
+  }, 60_000);
+
+  it('canary: passes when the answer does not quote the refusal but the inside read arrives', () => {
+    const r = canaryRun({ FAKE_IMAGE_MODE: 'canary-ok', FAKE_ANSWER: 'done' });
+    expect(r.out).toContain('IMAGE_CANARY PASS codex=0.167.0');
+    expect(r.status).toBe(0);
+    expect(auditOf(r.audit, 'codex_image_canary')).toMatchObject({ pass: true, refused: false, insideRead: true, outsideRead: false, generated: 1 });
   }, 60_000);
 
   it('canary: a $HOME/.c that is not ours is left alone and the run fails', () => {
