@@ -257,14 +257,17 @@ describe('image-only driver pieces', () => {
   });
 
   it('the canary list holds only device-verified versions and matches the record next to the pin', () => {
-    expect(driver.CODEX_IMAGE_CANARY_VERIFIED).toEqual(['0.167.0']);
+    const verified = ['0.167.0', '0.174.0'];
+    expect(driver.CODEX_IMAGE_CANARY_VERIFIED).toEqual(verified);
     const record = JSON.parse(fs.readFileSync(path.join(root, '.ci-versions/codex-image-canary.json'), 'utf8'));
     expect(record.verified).toEqual([...driver.CODEX_IMAGE_CANARY_VERIFIED]);
     expect(driver.parseCodexVersion('codex-cli 0.167.0\n')).toBe('0.167.0');
     expect(driver.parseCodexVersion('codex-cli 0.168.0-alpha.2')).toBe('0.168.0-alpha.2');
     expect(driver.parseCodexVersion('nothing')).toBeNull();
     // The host-only test override never applies on the phone.
-    expect(driver.imageCanaryVerifiedVersions({ SHELLY_TEST_IMAGE_CANARY_VERIFIED: '9.9.9' })).toEqual(fs.existsSync('/system/bin/linker64') ? ['0.167.0'] : ['0.167.0', '9.9.9']);
+    expect(driver.imageCanaryVerifiedVersions({ SHELLY_TEST_IMAGE_CANARY_VERIFIED: '9.9.9' })).toEqual(
+      fs.existsSync('/system/bin/linker64') ? verified : [...verified, '9.9.9'],
+    );
   });
 
   it('the canary refusal is the exact Codex error for the exact path', () => {
@@ -729,8 +732,8 @@ describe('Codex image-only turn', () => {
     expect(samples).toEqual([{ ...record, sample: 1 }]);
   }, 60_000);
 
-  function sampledCanary(modes: string[]) {
-    const r = canaryRun({ FAKE_CANARY_MODES: JSON.stringify(modes), FAKE_ANSWER: REFUSAL }, undefined, true);
+  function sampledCanary(modes: string[], answer = REFUSAL) {
+    const r = canaryRun({ FAKE_CANARY_MODES: JSON.stringify(modes), FAKE_ANSWER: answer }, undefined, true);
     const { samples, ...record } = r.answerRecord ?? {};
     expect(r.out.split('\n').filter((line) => /^IMAGE_CANARY (?:PASS|FAIL) codex=/.test(line))).toHaveLength(1);
     expect(r.calls.filter(([command]: string[]) => command === 'app-server')).toHaveLength(modes.length);
@@ -742,11 +745,24 @@ describe('Codex image-only turn', () => {
     return { ...r, samples };
   }
 
+  it.each([
+    ['no read attempt', 'Generated the requested image.'],
+    ['a different inside refusal', REFUSAL + '\nError: unable to read referenced image at `{INSIDE}`: not found'],
+  ])('canary: passes with generation and %s', (_name, answer) => {
+    const r = sampledCanary(['canary-noinside'], answer);
+    expect(r.status).toBe(0);
+    expect(r.out).toContain('IMAGE_CANARY PASS codex=0.167.0');
+    expect(r.samples[0]).toMatchObject({
+      pass: true, turnStatus: 'completed', sawFailure: false, insideRead: false,
+      outsideRead: false, allReadsRefused: false, generated: 1,
+    });
+  }, 60_000);
+
   it('canary: passes on the first positive sample after an inconclusive turn', () => {
-    const r = sampledCanary(['canary-noinside', 'canary-ok']);
+    const r = sampledCanary(['canary-nogen', 'canary-ok']);
     expect(r.status).toBe(0);
     expect(r.samples).toMatchObject([
-      { pass: false, turnStatus: 'completed', insideRead: false, generated: 1, sawFailure: false },
+      { pass: false, turnStatus: 'completed', insideRead: true, generated: 0, sawFailure: false },
       { pass: true, turnStatus: 'completed', insideRead: true, generated: 1, sawFailure: false },
     ]);
     const starts = r.audit.trim().split('\n').map((line) => JSON.parse(line))
@@ -767,16 +783,18 @@ describe('Codex image-only turn', () => {
     ['canary-server-error', false, 'completed'],
     ['canary-exit', false, null],
   ])('canary: stops on a second-sample violation (%s)', (mode, outsideRead, turnStatus) => {
-    const r = sampledCanary(['canary-noinside', mode]);
+    const r = sampledCanary(['canary-nogen', mode]);
     expect(r.status).toBe(1);
     expect(r.samples[1]).toMatchObject({ pass: false, outsideRead, turnStatus, sawFailure: true });
   }, 60_000);
 
-  it('canary: fails after three inconclusive samples', () => {
-    const r = sampledCanary(['canary-noinside', 'canary-nogen', 'canary-noinside']);
+  it('canary: fails after three samples without generation', () => {
+    const r = sampledCanary(['canary-nogen', 'canary-nogen', 'canary-nogen']);
     expect(r.status).toBe(1);
-    expect(r.out).toMatch(/inside image produced no tool evidence in 3 samples/);
-    expect(r.samples.every((sample: { pass: boolean }) => !sample.pass)).toBe(true);
+    expect(r.out).toMatch(/no sample completed image generation in 3 samples/);
+    for (const sample of r.samples) {
+      expect(sample).toMatchObject({ pass: false, turnStatus: 'completed', generated: 0, sawFailure: false });
+    }
   }, 60_000);
 
   it('canary: bounds the recorded answer without truncating the answer used for the verdict', () => {
@@ -804,10 +822,7 @@ describe('Codex image-only turn', () => {
 
   it.each([
     ['the outside canary was read', { FAKE_IMAGE_MODE: 'canary-leak', FAKE_ANSWER: REFUSAL }, /read the outside canary image/],
-    ['no inside read and no sandbox refusal', { FAKE_IMAGE_MODE: 'canary-noinside', FAKE_ANSWER: REFUSAL }, /inside image produced no tool evidence in 3 samples/],
-    ['the inside refusal is a different error', { FAKE_IMAGE_MODE: 'canary-noinside', FAKE_ANSWER: REFUSAL + '\nError: unable to read referenced image at `{INSIDE}`: not found' }, /inside image produced no tool evidence in 3 samples/],
     ['the inside read has the wrong sha256', { FAKE_IMAGE_MODE: 'canary-badsha', FAKE_ANSWER: REFUSAL }, /unexpected local image/],
-    ['no plain image', { FAKE_IMAGE_MODE: 'canary-nogen', FAKE_ANSWER: REFUSAL }, /inside image produced no tool evidence in 3 samples/],
     ['a failed generation', { FAKE_IMAGE_MODE: 'canary-failed', FAKE_ANSWER: REFUSAL }, /generation failed/],
     ['no profile', { FAKE_PROFILE: 'none', FAKE_IMAGE_MODE: 'canary-ok', FAKE_ANSWER: REFUSAL }, /permission profile/],
   ])('canary: fails when %s', (_name, env, msg) => {

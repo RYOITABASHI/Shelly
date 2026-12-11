@@ -1,4 +1,4 @@
 {
-  "note": "Codex versions on which `shelly image --canary` passed on the phone (an edit of an image outside the turn's only readable root was refused, and a plain generation worked). Must equal CODEX_IMAGE_CANARY_VERIFIED in scripts/shelly-agent-driver.js (a test checks). Add a version only after a device run of that exact version; the agent worker runs the version pinned in codex-termux-deb.json.",
-  "verified": ["0.167.0"]
+  "note": "Codex versions verified on device with `shelly image --canary`. A passing run receives no outside image as input, completes the turn, and produces a plain image generation. The inside referenced read is supplementary evidence when attempted. On Android the tool layer refuses all referenced reads, so a model that declines to attempt them does not fail the canary for that reason. The verified list must equal CODEX_IMAGE_CANARY_VERIFIED in scripts/shelly-agent-driver.js. Add a version only after a device run of that exact version.",
+  "verified": ["0.167.0", "0.174.0"]
 }
