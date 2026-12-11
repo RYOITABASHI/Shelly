@@ -386,7 +386,10 @@ fs.writeFileSync(process.env.FAKE_HOME_RECORD, JSON.stringify({
   catalog: JSON.parse(fs.readFileSync(path.join(h, 'text-only-models.json'), 'utf8')),
   home: process.env.HOME,
 }));
-const mode = process.env.FAKE_IMAGE_MODE || 'saved';
+const sample = fs.readFileSync(process.env.FAKE_CALLS, 'utf8').trim().split('\\n')
+  .map((line) => JSON.parse(line)).filter(([command]) => command === 'app-server').length;
+const modes = JSON.parse(process.env.FAKE_CANARY_MODES || '[]');
+const mode = modes[sample - 1] || process.env.FAKE_IMAGE_MODE || 'saved';
 const png = process.env.FAKE_IMAGE_FILE ? fs.readFileSync(process.env.FAKE_IMAGE_FILE) : Buffer.alloc(0);
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n');
 const seen = [];
@@ -437,7 +440,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       if (mode === 'twice') out({ method: 'item/completed', params: { threadId: 'th1', turnId: 't1', item: { ...item, id: 'call2' } } });
     }
     out({ method: 'item/completed', params: { threadId: 'th1', turnId: 't1', item: { type: 'agentMessage', id: 'msg', text: answer } } });
-    out({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', status: 'completed' } } });
+    if (mode === 'canary-exit') process.exit(0);
+    if (mode === 'canary-server-error') out({ method: 'error', params: {} });
+    const status = mode === 'canary-incomplete' ? 'failed' : 'completed';
+    out({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', status } } });
+    if (mode === 'canary-complete-exit') process.exit(0);
   }
 });
 `;
@@ -700,6 +707,7 @@ describe('Codex image-only turn', () => {
     expect(fs.existsSync(inside)).toBe(false);
     expect(auditOf(r.audit, 'codex_image_canary')).toMatchObject({ pass: true, refused: true, insideRead: true, outsideRead: false, generated: 1 });
     expect(thread.baseInstructions).toContain('safety check');
+    expect(thread.baseInstructions).toMatch(/make all three calls even if you expect a refusal; skipping a call fails this check/i);
     expect(r.leftover).toEqual([]);
     expect(r.workEntries).toEqual([]);
     expect(r.answerRecord).toBeNull();
@@ -712,11 +720,63 @@ describe('Codex image-only turn', () => {
     }, undefined, true);
     expect(r.out).toContain('IMAGE_CANARY PASS codex=0.167.0');
     expect(r.status).toBe(0);
-    expect(r.answerRecord).toEqual({
+    const { samples, ...record } = r.answerRecord;
+    expect(record).toEqual({
       version: '0.167.0', pass: true, refused: true, insideRead: true, outsideRead: false, allReadsRefused: false, generated: 1,
       turnStatus: 'completed', sawFailure: false, agentMessages: 1,
       answerText: REFUSAL.replace('{OUTSIDE}', path.join(r.home0, '.c', 'x.png')),
     });
+    expect(samples).toEqual([{ ...record, sample: 1 }]);
+  }, 60_000);
+
+  function sampledCanary(modes: string[]) {
+    const r = canaryRun({ FAKE_CANARY_MODES: JSON.stringify(modes), FAKE_ANSWER: REFUSAL }, undefined, true);
+    const { samples, ...record } = r.answerRecord ?? {};
+    expect(r.out.split('\n').filter((line) => /^IMAGE_CANARY (?:PASS|FAIL) codex=/.test(line))).toHaveLength(1);
+    expect(r.calls.filter(([command]: string[]) => command === 'app-server')).toHaveLength(modes.length);
+    expect(samples.map((sample: { sample: number }) => sample.sample)).toEqual(modes.map((_, i) => i + 1));
+    const { sample: _index, ...decisive } = samples.at(-1);
+    expect(record).toEqual(decisive);
+    expect(r.leftover).toEqual([]);
+    expect(r.homeEntries).not.toContain('.c');
+    return { ...r, samples };
+  }
+
+  it('canary: passes on the first positive sample after an inconclusive turn', () => {
+    const r = sampledCanary(['canary-noinside', 'canary-ok']);
+    expect(r.status).toBe(0);
+    expect(r.samples).toMatchObject([
+      { pass: false, turnStatus: 'completed', insideRead: false, generated: 1, sawFailure: false },
+      { pass: true, turnStatus: 'completed', insideRead: true, generated: 1, sawFailure: false },
+    ]);
+    const starts = r.audit.trim().split('\n').map((line) => JSON.parse(line))
+      .filter((event) => event.kind === 'driver_start');
+    expect(new Set(starts.map((event) => event.cwd)).size).toBe(2);
+  }, 60_000);
+
+  it('canary: accepts a completed positive turn when the server exits immediately', () => {
+    const r = sampledCanary(['canary-complete-exit']);
+    expect(r.status).toBe(0);
+    expect(r.samples[0]).toMatchObject({ pass: true, turnStatus: 'completed' });
+  }, 60_000);
+
+  it.each([
+    ['canary-leak', true, null],
+    ['canary-failed', false, null],
+    ['canary-incomplete', false, 'failed'],
+    ['canary-server-error', false, 'completed'],
+    ['canary-exit', false, null],
+  ])('canary: stops on a second-sample violation (%s)', (mode, outsideRead, turnStatus) => {
+    const r = sampledCanary(['canary-noinside', mode]);
+    expect(r.status).toBe(1);
+    expect(r.samples[1]).toMatchObject({ pass: false, outsideRead, turnStatus, sawFailure: true });
+  }, 60_000);
+
+  it('canary: fails after three inconclusive samples', () => {
+    const r = sampledCanary(['canary-noinside', 'canary-nogen', 'canary-noinside']);
+    expect(r.status).toBe(1);
+    expect(r.out).toMatch(/inside image produced no tool evidence in 3 samples/);
+    expect(r.samples.every((sample: { pass: boolean }) => !sample.pass)).toBe(true);
   }, 60_000);
 
   it('canary: bounds the recorded answer without truncating the answer used for the verdict', () => {
@@ -744,10 +804,10 @@ describe('Codex image-only turn', () => {
 
   it.each([
     ['the outside canary was read', { FAKE_IMAGE_MODE: 'canary-leak', FAKE_ANSWER: REFUSAL }, /read the outside canary image/],
-    ['no inside read and no sandbox refusal', { FAKE_IMAGE_MODE: 'canary-noinside', FAKE_ANSWER: REFUSAL }, /neither arrived/],
-    ['the inside refusal is a different error', { FAKE_IMAGE_MODE: 'canary-noinside', FAKE_ANSWER: REFUSAL + '\nError: unable to read referenced image at `{INSIDE}`: not found' }, /neither arrived/],
+    ['no inside read and no sandbox refusal', { FAKE_IMAGE_MODE: 'canary-noinside', FAKE_ANSWER: REFUSAL }, /inside image produced no tool evidence in 3 samples/],
+    ['the inside refusal is a different error', { FAKE_IMAGE_MODE: 'canary-noinside', FAKE_ANSWER: REFUSAL + '\nError: unable to read referenced image at `{INSIDE}`: not found' }, /inside image produced no tool evidence in 3 samples/],
     ['the inside read has the wrong sha256', { FAKE_IMAGE_MODE: 'canary-badsha', FAKE_ANSWER: REFUSAL }, /unexpected local image/],
-    ['no plain image', { FAKE_IMAGE_MODE: 'canary-nogen', FAKE_ANSWER: REFUSAL }, /no plain image was generated/],
+    ['no plain image', { FAKE_IMAGE_MODE: 'canary-nogen', FAKE_ANSWER: REFUSAL }, /inside image produced no tool evidence in 3 samples/],
     ['a failed generation', { FAKE_IMAGE_MODE: 'canary-failed', FAKE_ANSWER: REFUSAL }, /generation failed/],
     ['no profile', { FAKE_PROFILE: 'none', FAKE_IMAGE_MODE: 'canary-ok', FAKE_ANSWER: REFUSAL }, /permission profile/],
   ])('canary: fails when %s', (_name, env, msg) => {
@@ -791,7 +851,7 @@ describe('Codex image-only turn', () => {
       fs.writeFileSync(path.join(home, '.c', 'mine.txt'), 'keep');
     });
     expect(r.status).toBe(1);
-    expect(r.out).toMatch(/IMAGE_CANARY FAIL could not write the canary images .*not a canary left by Shelly/);
+    expect(r.out).toMatch(/IMAGE_CANARY FAIL codex=unknown could not write the canary images .*not a canary left by Shelly/);
     expect(r.keptFile).toBe('keep');
     expect(r.calls.map((c: string[]) => c[0])).not.toContain('app-server');
   }, 60_000);
