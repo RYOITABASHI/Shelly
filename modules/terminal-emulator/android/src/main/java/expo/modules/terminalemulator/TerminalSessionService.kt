@@ -98,6 +98,7 @@ class TerminalSessionService : Service() {
         // with ingress-taint reason "mcp", and reports into its run ticket.
         const val EXTRA_MCP_RUN_HANDLE = "mcp_run_handle"
         const val EXTRA_MCP_PRINCIPAL = "mcp_principal"
+        const val EXTRA_MCP_LOCAL_PLAN_PIN = "mcp_local_plan_pin"
         const val EXTRA_MCP_REDELIVERY = "mcp_redelivery"
         // S5 recovery (RunRecovery.dispatchRefires): set ONLY on the one-time
         // re-fire of a scheduled run that died without a trace. The re-fire is
@@ -591,12 +592,11 @@ class TerminalSessionService : Service() {
                 // any other/future caller without the marker falls through to
                 // "event" (proactive), never to "user" (fail-closed).
                 // MCP run_agent launches (EXTRA_MCP_RUN_HANDLE) carry none of
-                // these extras, so they MUST land on the final `else -> "event"`:
-                // never "user" (no POLICY-001 owner bypass), never tainted via
-                // EXTRA_TAINTED (that would stall broker credential calls), and
-                // never registered with markUserRunStarted. Their taint is the
-                // per-run ingress reason "mcp" passed to AgentRuntime instead.
+                // these extras and use origin "event" explicitly. Local-plan
+                // launches always pass ingress reason "mcp" to AgentRuntime,
+                // including when the launch grant came from an always-allow rule.
                 val origin = when {
+                    mcpRunHandle != null -> "event"
                     notificationTriggered || notificationText != null -> "notification"
                     scheduled || intent.hasExtra(EXTRA_INTERVAL_MS) || intent.hasExtra(EXTRA_CRON) -> "schedule"
                     // S5 recovery: the re-fire of a scheduled run is that schedule's run.
@@ -610,7 +610,8 @@ class TerminalSessionService : Service() {
                 // the occurrence STARTED immediately before AgentRuntime.runAgent.
                 if (!isRefire) {
                     runAgentInBackground(agentId, tainted, unattended, manual, widgetAgent?.name, notificationText, notificationPackage, intervalMs, cron, origin, mcpRunHandle, mcpPrincipal, occurrenceToStart,
-                        localPlanSha256 = intent.getStringExtra(EXTRA_LOCAL_PLAN_SHA256),
+                        localPlanSha256 = if (mcpRunHandle == null) intent.getStringExtra(EXTRA_LOCAL_PLAN_SHA256) else null,
+                        mcpLocalPlanPinSha = if (mcpRunHandle != null) intent.getStringExtra(EXTRA_MCP_LOCAL_PLAN_PIN) else null,
                         mcpRedelivery = intent.getBooleanExtra(EXTRA_MCP_REDELIVERY, false))
                 } else {
                     // S5 recovery re-fire: no occurrence of its own (never claimed / STARTED).
@@ -806,6 +807,7 @@ class TerminalSessionService : Service() {
         refireOf: String? = null,
         recoveryLaunchId: String? = null,
         localPlanSha256: String? = null,
+        mcpLocalPlanPinSha: String? = null,
         mcpRedelivery: Boolean = false,
     ) {
         activeAgentRuns.incrementAndGet()
@@ -840,6 +842,7 @@ class TerminalSessionService : Service() {
                         mcpHaltGeneration = IngressHaltCoordinator.generation()
                         McpRunTickets.markRunning(applicationContext, mcpRunHandle, agentId, mcpPrincipal) { ticket ->
                             if (IngressHaltCoordinator.halted(applicationContext)) McpRunTickets.REASON_HALTED
+                            else if (ticket.localPlanPinSha != mcpLocalPlanPinSha) McpRunTickets.REASON_UNAUTHORIZED
                             else McpRunLauncher.authorizeStart(applicationContext, ticket, mcpRedelivery) { mcpActionsPreapproved = it }
                         }
                     }
@@ -857,10 +860,11 @@ class TerminalSessionService : Service() {
                         mcpActionsPreapproved = mcpActionsPreapproved,
                         mcpHaltGeneration = mcpHaltGeneration,
                         localPlanSha256 = localPlanSha256,
+                        mcpLocalPlanPinSha = mcpLocalPlanPinSha,
                         notificationText = notificationText,
                         notificationPackage = notificationPackage,
                         origin = origin,
-                        ingressRunReason = if (mcpRunHandle != null && !mcpActionsPreapproved) AgentIngressTaint.RUN_REASON_MCP else null,
+                        ingressRunReason = if (mcpRunHandle != null && (!mcpActionsPreapproved || mcpLocalPlanPinSha != null)) AgentIngressTaint.RUN_REASON_MCP else null,
                         // Claim lifecycle: AgentRuntime calls this after every
                         // gate and preparation step (extraction, stale-lock
                         // cleanup, local-LLM preflight), immediately before the

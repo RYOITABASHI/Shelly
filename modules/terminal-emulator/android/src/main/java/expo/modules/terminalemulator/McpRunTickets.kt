@@ -104,9 +104,10 @@ object McpRunTickets {
     private val PRINCIPAL_RE = Regex("^[0-9a-f]{32}$")
     private val AGENT_ID_RE = Regex("^[A-Za-z0-9_-]{1,128}$")
     private val REQUEST_ID_RE = Regex("^[A-Za-z0-9_-]{8,64}$")
+    private val LOCAL_PLAN_PIN_RE = Regex("^[0-9a-f]{64}$")
     private val TICKET_KEYS = setOf(
         "v", "handle", "principal", "requestId", "agentId", "state", "reason", "acceptedAt",
-        "startedAt", "finishedAt", "exitCode", "runLog", "outputFile", "drainDeadlineMs",
+        "startedAt", "finishedAt", "exitCode", "runLog", "outputFile", "drainDeadlineMs", "localPlanPinSha",
     )
     private val RUN_LOG_KEYS = setOf("timestamp", "status", "outputPreview", "errorMessage", "savedPath")
 
@@ -139,6 +140,7 @@ object McpRunTickets {
         val runLog: RunLogSummary?,
         val outputFile: String?,
         val drainDeadlineMs: Long? = null,
+        val localPlanPinSha: String? = null,
     )
 
     fun isValidTicket(t: Ticket): Boolean =
@@ -146,7 +148,8 @@ object McpRunTickets {
             isValidAgentId(t.agentId) && t.state in ALL_STATES && (t.reason == null || t.reason in REASONS) &&
             t.acceptedAt >= 0 && (t.startedAt == null || t.startedAt >= 0) && (t.finishedAt == null || t.finishedAt >= 0) &&
             (t.outputFile == null || t.outputFile == outputFileName(t.handle)) &&
-            (t.drainDeadlineMs == null || t.drainDeadlineMs in t.acceptedAt..MAX_SAFE_JSON_INTEGER)
+            (t.drainDeadlineMs == null || t.drainDeadlineMs in t.acceptedAt..MAX_SAFE_JSON_INTEGER) &&
+            (t.localPlanPinSha == null || LOCAL_PLAN_PIN_RE.matches(t.localPlanPinSha))
 
     fun outputFileName(handle: String): String = "$handle.out"
 
@@ -166,6 +169,7 @@ object McpRunTickets {
             .put("state", t.state)
             .put("acceptedAt", t.acceptedAt)
         if (t.drainDeadlineMs != null) o.put("drainDeadlineMs", t.drainDeadlineMs)
+        if (t.localPlanPinSha != null) o.put("localPlanPinSha", t.localPlanPinSha)
         if (t.requestId != null) o.put("requestId", t.requestId)
         if (t.reason != null) o.put("reason", t.reason)
         if (t.startedAt != null) o.put("startedAt", t.startedAt)
@@ -237,6 +241,7 @@ object McpRunTickets {
                 runLog = runLog,
                 outputFile = optStringStrict(o, "outputFile"),
                 drainDeadlineMs = optLongStrict(o, "drainDeadlineMs"),
+                localPlanPinSha = optStringStrict(o, "localPlanPinSha"),
             )
             return if (isValidTicket(t)) t else null
         } catch (e: Exception) {
@@ -799,8 +804,15 @@ object McpRunTickets {
             }
             if (mine.count { !isTerminal(it.state) } >= MAX_LIVE_RUNS_PER_PRINCIPAL) return Accept.Busy
             if (!beforeTicket()) return Accept.Refused
+            val homeDir = HomeInitializer.getHomeDir(context)
+            val localPlanPinSha = if (AgentRuntime.hasLocalPlanRegistration(homeDir, agentId)) {
+                AgentRuntime.readLocalPlanPin(homeDir, agentId)
+            } else null
             val t = newTicket(handle, principal, requestId, agentId, now)
-                ?.copy(drainDeadlineMs = McpRunAuthorization.drainDeadline(grant.deadlineMs, now))
+                ?.copy(
+                    drainDeadlineMs = McpRunAuthorization.drainDeadline(grant.deadlineMs, now),
+                    localPlanPinSha = localPlanPinSha,
+                )
                 ?.takeIf(::isValidTicket) ?: return Accept.Failed
             if (!beforeWrite()) return Accept.Refused
             val outDir = ensureRunsDir(context)

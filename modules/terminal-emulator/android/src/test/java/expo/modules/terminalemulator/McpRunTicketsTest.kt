@@ -54,6 +54,21 @@ class McpRunTicketsTest {
     }
 
     @Test
+    fun localPlanPinRoundTripsAndOlderTicketsHaveNoPin() {
+        val legacy = accepted()
+        val legacyJson = McpRunTickets.encode(legacy)
+        assertFalse(JSONObject(legacyJson).has("localPlanPinSha"))
+        assertNull(McpRunTickets.decode(legacyJson)!!.localPlanPinSha)
+
+        val pin = "0123456789abcdef".repeat(4)
+        val pinned = legacy.copy(localPlanPinSha = pin)
+        val pinnedJson = McpRunTickets.encode(pinned)
+        assertEquals(pin, JSONObject(pinnedJson).getString("localPlanPinSha"))
+        assertEquals(pinned, McpRunTickets.decode(pinnedJson))
+        assertEquals(pin, McpRunTickets.withRunning(pinned, t0 + 1000)!!.localPlanPinSha)
+    }
+
+    @Test
     fun newTicketRejectsMalformedInputs() {
         assertNull(McpRunTickets.newTicket("mr_123", p1, null, "a", t0))
         assertNull(McpRunTickets.newTicket("mr_" + "A".repeat(32), p1, null, "a", t0))
@@ -80,6 +95,10 @@ class McpRunTicketsTest {
             JSONObject(good.toString()).put("drainDeadlineMs", "1731650001000"),
             JSONObject(good.toString()).put("drainDeadlineMs", t0 - 1),
             JSONObject(good.toString()).put("drainDeadlineMs", 9_007_199_254_740_992L),
+            JSONObject(good.toString()).put("localPlanPinSha", JSONObject.NULL),
+            JSONObject(good.toString()).put("localPlanPinSha", 123),
+            JSONObject(good.toString()).put("localPlanPinSha", "x".repeat(64)),
+            JSONObject(good.toString()).put("localPlanPinSha", "a".repeat(63)),
             JSONObject(good.toString()).put("outputFile", "../x.out"),
             JSONObject(good.toString()).put("runLog", JSONObject().put("timestamp", 1).put("status", "success")),
             JSONObject(good.toString()).put("runLog", "x"),

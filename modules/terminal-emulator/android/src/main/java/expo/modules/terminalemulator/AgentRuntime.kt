@@ -1,6 +1,11 @@
 package expo.modules.terminalemulator
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import expo.modules.terminalemulator.scouter.AgentEscalationBridge
 import expo.modules.terminalemulator.scouter.AgentActionApprovalBridge
@@ -9,7 +14,9 @@ import expo.modules.terminalemulator.scouter.AgentCapabilityApprovalBridge
 import expo.modules.terminalemulator.scouter.NotificationDispatcher
 import org.json.JSONObject
 import java.io.File
+import java.security.KeyStore
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.KeyGenerator
 
 data class AgentRunResult(
     val agentId: String,
@@ -605,7 +612,7 @@ object AgentRuntime {
     // v78: remote local-LLM slot pinning, queued dispatch and cache observations.
     // v79: route legacy surface-created Local LLM draft paths into agent-output.
     // v82: support stateless AIDB handshakes and locate failures by stage.
-    private const val CURRENT_EXECUTOR_VERSION = 84
+    private const val CURRENT_EXECUTOR_VERSION = 85
     private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "dm-reply", "api-call", "social-post", "browser-pane", "__suppressed__")
     // docs/superpowers/DEFERRED.md "PlanSpec executor 経由の無人スケジュール実行に
     // local LLM autostart が無い": matches both lib/agent-executor.ts's
@@ -762,6 +769,7 @@ object AgentRuntime {
         recoveryLaunchId: String? = null,
         mcpHaltGeneration: Long? = null,
         localPlanSha256: String? = null,
+        mcpLocalPlanPinSha: String? = null,
     ): AgentRunResult {
         // MONITOR widget hook (push-only updates; never throws). Counted per
         // call, paired with runEnded in the finally below.
@@ -781,7 +789,7 @@ object AgentRuntime {
                     onExecutionStart?.invoke()
                 }
             }
-            val result = runAgentInner(context, agentId, tainted, unattended, notificationText, notificationPackage, origin, ingressRunReason, mcpActionsPreapproved, startHook, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration, localPlanSha256)
+            val result = runAgentInner(context, agentId, tainted, unattended, notificationText, notificationPackage, origin, ingressRunReason, mcpActionsPreapproved, startHook, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration, localPlanSha256, mcpLocalPlanPinSha)
             if (!launched && onRefusedBeforeLaunch != null) {
                 val previousRunActive = result.stderr == PREVIOUS_RUN_ACTIVE_MESSAGE
                 runCatching { onRefusedBeforeLaunch(previousRunActive, result.stderr) }
@@ -866,6 +874,7 @@ object AgentRuntime {
         recoveryLaunchId: String?,
         mcpHaltGeneration: Long?,
         localPlanSha256: String?,
+        mcpLocalPlanPinSha: String?,
     ): AgentRunResult {
         val runOrigin = normalizeRunOrigin(origin)
         val appContext = context.applicationContext
@@ -985,13 +994,14 @@ object AgentRuntime {
 
         // The metadata remains authoritative when a scheduled/notification
         // trigger finds a missing or stale plan. Never fall back to its .sh.
-        if (localPlanSha256 == null && hasLocalPlanRegistration(homeDir, agentId)) {
-            val message = "A Local LLM agent requires Run now."
+        if (localPlanSha256 == null && mcpLocalPlanPinSha == null && hasLocalPlanRegistration(homeDir, agentId)) {
+            val message = if (mcpHaltGeneration != null) LOCAL_PLAN_PIN_MISSING
+                else "A Local LLM agent requires Run now."
             writeReceiverLog(homeDir, agentId, "error", message)
             return AgentRunResult(agentId, 126, "", message)
         }
-        if (localPlanSha256 != null || shouldRunPlanExecutor(homeDir, agentId)) {
-            return runPlanAgent(appContext, homeDir, libDir, bashPath, agentId, tainted, unattended, notificationText, notificationPackage, runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration, localPlanSha256)
+        if (localPlanSha256 != null || mcpLocalPlanPinSha != null || shouldRunPlanExecutor(homeDir, agentId)) {
+            return runPlanAgent(appContext, homeDir, libDir, bashPath, agentId, tainted, unattended, notificationText, notificationPackage, runOrigin, ingressReason, mcpActionsPreapproved, onExecutionStart, scheduledAtMs, refireOf, recoveryLaunchId, mcpHaltGeneration, localPlanSha256, mcpLocalPlanPinSha)
         }
 
         val scriptPath = File(homeDir, ".shelly/agents/run-agent-$agentId.sh").absolutePath
@@ -1163,6 +1173,7 @@ object AgentRuntime {
 
     private fun execAgent(
         context: Context, mcpHaltGeneration: Long?, bash: String, libs: String, home: String, command: String,
+        checkMcpLaunch: (() -> Unit)? = null,
     ): Array<String> {
         if (mcpHaltGeneration == null) {
             return ShellyJNI.execSubprocess("/system/bin/linker64", bash, libs, home, command, DEFAULT_TIMEOUT_MS)
@@ -1174,9 +1185,11 @@ object AgentRuntime {
                 if (IngressHaltCoordinator.halted(context) || IngressHaltCoordinator.generation() != mcpHaltGeneration) {
                     throw IngressHaltCoordinator.StartRefused(IngressHaltCoordinator.STOP_ALL)
                 }
+                checkMcpLaunch?.invoke()
             }
         } catch (refused: IngressHaltCoordinator.StartRefused) {
-            arrayOf("129", "", "all agents are stopped (STOP-ALL is on)")
+            if (refused.code == LOCAL_PLAN_PIN_CHANGED) arrayOf("126", "", LOCAL_PLAN_PIN_CHANGED)
+            else arrayOf("129", "", "all agents are stopped (STOP-ALL is on)")
         }
     }
 
@@ -1198,7 +1211,8 @@ object AgentRuntime {
         refireOf: String? = null,
         recoveryLaunchId: String? = null,
         mcpHaltGeneration: Long? = null,
-        localPlanSha256: String? = null
+        localPlanSha256: String? = null,
+        mcpLocalPlanPinSha: String? = null,
     ): AgentRunResult {
         val libPath = libDir.absolutePath
         val planPath = File(homeDir, ".shelly/agents/plans/plan-agent-$agentId.json").absolutePath
@@ -1221,6 +1235,10 @@ object AgentRuntime {
             return AgentRunResult(agentId, 130, "", message)
         }
 
+        if (!plan.isFile && mcpLocalPlanPinSha != null) {
+            writeReceiverLog(homeDir, agentId, "error", LOCAL_PLAN_PIN_CHANGED)
+            return AgentRunResult(agentId, 126, "", LOCAL_PLAN_PIN_CHANGED)
+        }
         if (!plan.isFile) {
             val message = "missing PlanSpec: $planPath"
             Log.e(TAG, message)
@@ -1238,14 +1256,26 @@ object AgentRuntime {
         } catch (_: Exception) { null }
         val planTool = definition?.optJSONObject("tool")
         val localPlan = isLocalPlanTool(planTool)
-        if (localPlan || localPlanSha256 != null) {
-            val matches = planBytes != null && localPlanSha256 != null &&
-                java.security.MessageDigest.getInstance("SHA-256").digest(planBytes).joinToString("") { "%02x".format(it) } == localPlanSha256
+        if (localPlan || localPlanSha256 != null || mcpLocalPlanPinSha != null) {
+            val expectedSha = mcpLocalPlanPinSha ?: localPlanSha256
+            val matches = planBytes != null && expectedSha != null &&
+                java.security.MessageDigest.getInstance("SHA-256").digest(planBytes).joinToString("") { "%02x".format(it) } == expectedSha
             val singleDraft = definition != null && definition.optJSONObject("agent")?.opt("autonomous") == false &&
                 definition.optJSONObject("routeDecision")?.optString("guard") == "configured-tool" &&
                 definition.optJSONObject("action")?.optString("type") == "draft" &&
                 !definition.has("actions") && !definition.has("steps") && definition.optJSONArray("toolLadder")?.length() == 0
-            if (!localPlan || !matches || !singleDraft || runOrigin != "user" || unattended) {
+            if (mcpHaltGeneration != null || mcpLocalPlanPinSha != null) {
+                val message = when {
+                    mcpLocalPlanPinSha == null -> LOCAL_PLAN_PIN_MISSING
+                    mcpHaltGeneration == null || !localPlan || !matches || !singleDraft ||
+                        mcpLocalPlanPinSha != readLocalPlanPin(homeDir, agentId) -> LOCAL_PLAN_PIN_CHANGED
+                    else -> null
+                }
+                if (message != null) {
+                    writeReceiverLog(homeDir, agentId, "error", message)
+                    return AgentRunResult(agentId, 126, "", message)
+                }
+            } else if (!localPlan || !matches || !singleDraft || runOrigin != "user" || unattended) {
                 val message = "A Local LLM agent requires the checked plan from Run now."
                 writeReceiverLog(homeDir, agentId, "error", message)
                 return AgentRunResult(agentId, 126, "", message)
@@ -1270,6 +1300,9 @@ object AgentRuntime {
                 NotificationDispatcher(context).notifyAgentResult(agentId, "error", message)
             }
             return AgentRunResult(agentId, 127, "", message)
+        }
+        if (localPlanSha256 != null && mcpHaltGeneration == null) {
+            TerminalEmulatorModule.recordAcceptedLocalPlanLaunch(homeDir, agentId, localPlanSha256)
         }
         val planActionType = definition?.optJSONObject("action")?.optString("type").orEmpty()
         if (!PLAN_EXECUTOR_ACTIONS.contains(planActionType)) {
@@ -1421,9 +1454,14 @@ object AgentRuntime {
             append(shellQuote(executorPath))
             append(" --plan-file ")
             append(shellQuote(planPath))
-            if (localPlanSha256 != null) {
+            val checkedSha = mcpLocalPlanPinSha ?: localPlanSha256
+            if (checkedSha != null) {
                 append(" --local-plan-sha256 ")
-                append(shellQuote(localPlanSha256))
+                append(shellQuote(checkedSha))
+            }
+            if (mcpLocalPlanPinSha != null) {
+                append(" --local-plan-mcp-pin ")
+                append(shellQuote(mcpLocalPlanPinSha))
             }
             append(" --agent-id ")
             append(shellQuote(agentId))
@@ -1469,7 +1507,12 @@ object AgentRuntime {
         fireExecutionStart(agentId, onExecutionStart)
         val runStartedAtMs = System.currentTimeMillis()
         val result = try {
-            execAgent(context, mcpHaltGeneration, bashPath, libPath, homeDir.absolutePath, command)
+            execAgent(context, mcpHaltGeneration, bashPath, libPath, homeDir.absolutePath, command) {
+                // Hold the launch lock across this final pin check and native spawn.
+                if (mcpLocalPlanPinSha != null && mcpLocalPlanPinSha != readLocalPlanPin(homeDir, agentId)) {
+                    throw IngressHaltCoordinator.StartRefused(LOCAL_PLAN_PIN_CHANGED)
+                }
+            }
         } finally {
             actionApprovalNotifierStop.set(true)
             runCatching { actionApprovalNotifier.join(1000) }
@@ -1756,10 +1799,93 @@ object AgentRuntime {
         return planSpecRequiresExecutor(homeDir, agentId)
     }
 
+    private const val LOCAL_PLAN_PIN_MISSING =
+        "This MCP run has no confirmed Local LLM plan. Confirm it with Run now in Shelly."
+    private const val LOCAL_PLAN_PIN_CHANGED =
+        "The Local LLM plan changed since confirmation. Confirm it again with Run now in Shelly."
+    private const val LOCAL_PLAN_PIN_KEYSTORE = "AndroidKeyStore"
+    private const val MAX_LOCAL_PLAN_PINS_BYTES = 1024 * 1024
+    private val localPlanPinPattern = Regex("^[0-9a-f]{64}$")
+    private val localPlanPinsLock = Any()
+
+    private fun localPlanPinsFile(homeDir: File) = File(homeDir, ".shelly/agents/local-plan-pins.json")
+
+    private fun localPlanPinAliasPrefix(agentId: String) = "shelly_local_plan_pin_v1:$agentId:"
+
+    private fun localPlanPinKeyStore() = KeyStore.getInstance(LOCAL_PLAN_PIN_KEYSTORE).apply {
+        load(null)
+    }
+
+    private fun readLocalPlanPins(file: File): JSONObject {
+        val fd = try {
+            Os.open(file.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or
+                OsConstants.O_NONBLOCK or OsConstants.O_CLOEXEC, 0)
+        } catch (e: ErrnoException) {
+            if (e.errno == OsConstants.ENOENT) return JSONObject()
+            throw e
+        }
+        try {
+            val stat = Os.fstat(fd)
+            require(OsConstants.S_ISREG(stat.st_mode) && stat.st_size in 1L..MAX_LOCAL_PLAN_PINS_BYTES.toLong())
+            val bytes = ByteArray(stat.st_size.toInt() + 1)
+            var used = 0
+            while (used < bytes.size) {
+                val count = Os.read(fd, bytes, used, bytes.size - used)
+                if (count == 0) break
+                used += count
+            }
+            require(used == stat.st_size.toInt())
+            return JSONObject(String(bytes, 0, used, Charsets.UTF_8))
+        } finally {
+            Os.close(fd)
+        }
+    }
+
+    internal fun readLocalPlanPin(homeDir: File, agentId: String): String? = synchronized(localPlanPinsLock) {
+        if (!McpRunTickets.isValidAgentId(agentId)) return@synchronized null
+        runCatching {
+            val pin = readLocalPlanPins(localPlanPinsFile(homeDir)).opt(agentId) as? String
+            pin?.takeIf {
+                localPlanPinPattern.matches(it) && localPlanPinKeyStore().containsAlias(localPlanPinAliasPrefix(agentId) + it)
+            }
+        }.getOrNull()
+    }
+
+    // The shell home is writable. A per-agent Keystore marker authenticates
+    // the map entry and prevents restoring a superseded pin from a file copy.
+    internal fun writeLocalPlanPin(homeDir: File, agentId: String, sha: String): Unit = synchronized(localPlanPinsLock) {
+        if (!McpRunTickets.isValidAgentId(agentId) || !localPlanPinPattern.matches(sha)) return@synchronized
+        try {
+            val target = localPlanPinsFile(homeDir)
+            val pins = readLocalPlanPins(target)
+            require(pins.keys().asSequence().all { id ->
+                McpRunTickets.isValidAgentId(id) && (pins.opt(id) as? String)?.let(localPlanPinPattern::matches) == true
+            })
+            val keyStore = localPlanPinKeyStore()
+            val prefix = localPlanPinAliasPrefix(agentId)
+            val alias = prefix + sha
+            for (oldAlias in keyStore.aliases().toList()) {
+                if (oldAlias.startsWith(prefix) && oldAlias != alias) keyStore.deleteEntry(oldAlias)
+            }
+            // Publish the map first. A failed Keystore write leaves the entry untrusted.
+            if (pins.opt(agentId) != sha) {
+                ClosePawRunResults.writePrivateAtomic(target, pins.put(agentId, sha).toString())
+            }
+            if (!keyStore.containsAlias(alias)) {
+                KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, LOCAL_PLAN_PIN_KEYSTORE).apply {
+                    init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN).build())
+                }.generateKey()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not record Local LLM plan confirmation: ${e.javaClass.simpleName}")
+        }
+        Unit
+    }
+
     private fun isLocalPlanTool(tool: JSONObject?): Boolean =
         tool?.optString("type") == "local" && tool.optString("execution") == "plan-executor"
 
-    private fun hasLocalPlanRegistration(homeDir: File, agentId: String): Boolean = try {
+    internal fun hasLocalPlanRegistration(homeDir: File, agentId: String): Boolean = try {
         val metadata = JSONObject(File(homeDir, ".shelly/agents/$agentId.json").readText())
         isLocalPlanTool(metadata.optJSONObject("tool"))
     } catch (_: Exception) {

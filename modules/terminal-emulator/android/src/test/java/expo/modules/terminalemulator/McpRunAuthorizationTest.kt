@@ -263,6 +263,17 @@ class McpRunAuthorizationTest {
     }
 
     @Test
+    fun persistedGrantBindsTheAcceptTimeLocalPlanPin() {
+        val dir = temp.root
+        val t = ticket().copy(localPlanPinSha = "a".repeat(64))
+        assertTrue(store().register(dir, t, ruleGrant(), t0))
+        val reader = store()
+        assertEquals(ruleGrant(), reader.readPersisted(dir, t))
+        assertNull(reader.readPersisted(dir, t.copy(localPlanPinSha = null)))
+        assertNull(reader.readPersisted(dir, t.copy(localPlanPinSha = "b".repeat(64))))
+    }
+
+    @Test
     fun deletingOrRestoringFilesCannotUndoConsumptionOrRevocation() {
         val dir = temp.root
         val t = ticket()

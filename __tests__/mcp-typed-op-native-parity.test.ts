@@ -281,7 +281,7 @@ describe('headless consumer wiring (structural)', () => {
     const service = kt('TerminalSessionService.kt');
     const module = kt('TerminalEmulatorModule.kt');
     const tickets = kt('McpRunTickets.kt');
-    expect(service).toMatch(/McpRunTickets\.markRunning\(applicationContext, mcpRunHandle, agentId, mcpPrincipal\) \{ ticket ->\s*if \(IngressHaltCoordinator\.halted\(applicationContext\)\) McpRunTickets\.REASON_HALTED\s*else McpRunLauncher\.authorizeStart\(applicationContext, ticket, mcpRedelivery\) \{ mcpActionsPreapproved = it \}\s*\}/);
+    expect(service).toMatch(/McpRunTickets\.markRunning\(applicationContext, mcpRunHandle, agentId, mcpPrincipal\) \{ ticket ->\s*if \(IngressHaltCoordinator\.halted\(applicationContext\)\) McpRunTickets\.REASON_HALTED\s*else if \(ticket\.localPlanPinSha != mcpLocalPlanPinSha\) McpRunTickets\.REASON_UNAUTHORIZED\s*else McpRunLauncher\.authorizeStart\(applicationContext, ticket, mcpRedelivery\) \{ mcpActionsPreapproved = it \}\s*\}/);
     const mark = tickets.slice(tickets.indexOf('fun markRunning('), tickets.indexOf('fun markEndedWithoutRun('));
     const startCheck = mark.search(/\bauthorize\(/);
     expect(startCheck).toBeGreaterThan(mark.indexOf('mayStart('));

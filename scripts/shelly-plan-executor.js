@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=84
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=85
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -335,7 +335,7 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // structure-only shape fields (result keys, block classes, array paths).
 // v82: support stateless AIDB handshakes and locate failures by stage.
 // v83: retry one AIDB transport failure and reduce searches to one keyword.
-const EXECUTOR_SCRIPT_VERSION = 84;
+const EXECUTOR_SCRIPT_VERSION = 85;
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -17784,8 +17784,12 @@ async function run(args) {
   // refused just below).
   const loaded = loadPlanWithIdentity(args['plan-file'], argHome && path.isAbsolute(argHome) ? argHome : '', args['local-plan-sha256']);
   let plan = loaded.plan;
-  if (plan.tool.type === 'local' && plan.tool.execution === 'plan-executor') {
-    if (!args['local-plan-sha256'] || argTruthy(args.unattended) || process.env.SHELLY_RUN_ORIGIN !== 'user') {
+  const localPlan = plan.tool.type === 'local' && plan.tool.execution === 'plan-executor';
+  const checkedSha = args['local-plan-sha256'];
+  const mcpLocalPlanLaunch = localPlan && !!checkedSha && args['local-plan-mcp-pin'] === checkedSha;
+  if (localPlan) {
+    const attendedUser = checkedSha && !argTruthy(args.unattended) && process.env.SHELLY_RUN_ORIGIN === 'user';
+    if (!attendedUser && !mcpLocalPlanLaunch) {
       throw new PlanFailure('a Local LLM agent requires its checked attended launch', { exitCode: EXIT.PLAN_DENY });
     }
     if (plan.agent.autonomous !== false || plan.routeDecision?.guard !== 'configured-tool' ||
@@ -17854,6 +17858,10 @@ async function run(args) {
     toolType: plan.tool.type,
     actionType: plan.action.type,
     unattended: argTruthy(args.unattended),
+    ...(mcpLocalPlanLaunch ? {
+      origin: process.env.SHELLY_RUN_ORIGIN || '',
+      ingressTaintReason: ingressTaintReason(),
+    } : {}),
   });
   // v68: the owner's web-search opt-in for a notification-triggered run, bound
   // to this plan's web search (webSearchOptInState). Audited whenever native
