@@ -1,9 +1,9 @@
 {
   "package": "codex",
-  "version": "0.175.0",
-  "upstreamVersion": "0.175.0",
-  "filename": "pool/main/c/codex/codex_0.175.0_aarch64.deb",
-  "size": 86044996,
-  "sha256": "5d388665401d4bb5aefe5a0d31bb616951cdf8125b548641976073bcb2ac9835",
-  "verifiedAt": "2026-12-09T11:53:34.588Z"
+  "version": "0.177.1",
+  "upstreamVersion": "0.177.1",
+  "filename": "pool/main/c/codex/codex_0.177.1_aarch64.deb",
+  "size": 87834636,
+  "sha256": "07666586bfd459d47c120bf3bd8def3e19968da2a2c397f8fab6f3acb2ba29b0",
+  "verifiedAt": "2026-12-11T15:38:41.744Z"
 }
