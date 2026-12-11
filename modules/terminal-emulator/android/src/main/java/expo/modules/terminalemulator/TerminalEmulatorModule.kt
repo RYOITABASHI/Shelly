@@ -77,6 +77,13 @@ class TerminalEmulatorModule : Module() {
     )
 
     companion object {
+        /** Completes runLocalPlanAgent confirmation with the SHA accepted by the native gate. */
+        internal fun recordAcceptedLocalPlanLaunch(homeDir: File, agentId: String, sha: String) {
+            synchronized(IngressHaltCoordinator.lock) {
+                AgentRuntime.writeLocalPlanPin(homeDir, agentId, sha)
+            }
+        }
+
         /**
          * Session registry — authoritative storage lives on
          * [TerminalSessionService.sessionRegistry] so sessions can outlive

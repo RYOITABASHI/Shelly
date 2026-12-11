@@ -104,6 +104,7 @@ object McpRunLauncher {
             putExtra(TerminalSessionService.EXTRA_AGENT_ID, ticket.agentId)
             putExtra(TerminalSessionService.EXTRA_MCP_RUN_HANDLE, ticket.handle)
             putExtra(TerminalSessionService.EXTRA_MCP_PRINCIPAL, ticket.principal)
+            ticket.localPlanPinSha?.let { putExtra(TerminalSessionService.EXTRA_MCP_LOCAL_PLAN_PIN, it) }
             if (redelivery) putExtra(TerminalSessionService.EXTRA_MCP_REDELIVERY, true)
             // Deliberately no EXTRA_RUN_ORIGIN and no EXTRA_TAINTED (see the class doc).
         }

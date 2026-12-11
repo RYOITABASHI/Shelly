@@ -278,6 +278,7 @@ object McpRunAuthorization {
             .put("ruleId", grant.ruleId ?: JSONObject.NULL)
             .put("target", grant.target ?: JSONObject.NULL)
             .put("policyPin", grant.policyPin ?: JSONObject.NULL)
+            .apply { ticket.localPlanPinSha?.let { put("localPlanPinSha", it) } }
             .toString()
 
         private fun mac(key: SecretKey, payload: String): ByteArray = Mac.getInstance("HmacSHA256").run {
