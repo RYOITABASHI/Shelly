@@ -122,6 +122,9 @@ export const INGRESS_OP_STAGES: Readonly<Record<string, readonly IngressStage[]>
   get_launcher_submission: ['SETTING', 'ARGS', 'EPOCH', 'STOP_ALL'],
   list_launcher_submissions: ['SETTING', 'ARGS', 'EPOCH', 'STOP_ALL'],
   mark_launcher_submission_consumed: ['SETTING', 'ARGS', 'EPOCH', 'STOP_ALL'],
+  // RS-2 put_file (PutFileCore): STEP7 is its policy deny stage (roots, control
+  // areas, symlink / hard-linked leaf, missing parent); no TAINT / APPROVE_ALL.
+  put_file: ['SETTING', 'ARGS', 'EPOCH', 'STOP_ALL', 'STEP7', 'IDEMPOTENT', 'ALWAYS_ALLOW'],
 };
 
 const PRINCIPAL_ID_RE = /^[0-9a-f]{32}$/;

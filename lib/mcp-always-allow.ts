@@ -27,6 +27,7 @@ import { MCP_PRINCIPAL_RE, type Sha256 } from '@/lib/mcp-request-auth';
 import { logInfo, logWarn } from '@/lib/debug-logger';
 import { SERVICE_CONTROL_TARGET_RE, serviceControlRuleTarget, validateServiceControlArgs } from '@/lib/mcp-service-control';
 import { PIPELINE_REFIRE_TARGET_RE, pipelineRefireRuleTarget, validatePipelineRefireArgs } from '@/lib/mcp-pipeline-refire';
+import { PUT_FILE_TARGET_RE } from '@/lib/mcp-put-file';
 import {
   INGRESS_ORIGIN_LAUNCHER,
   INGRESS_ORIGIN_MCP,
@@ -35,7 +36,7 @@ import {
 } from '@/lib/ingress-origin';
 
 /** Keep in step with McpAlwaysAllowStore.TYPED_OPS. */
-export const TYPED_OPS = ['run_agent', 'service_control', 'request_pipeline_refire', 'submit_instruction', 'put_stream_feed', 'apply_staged_env_secret'] as const;
+export const TYPED_OPS = ['run_agent', 'service_control', 'request_pipeline_refire', 'submit_instruction', 'put_stream_feed', 'apply_staged_env_secret', 'put_file'] as const;
 export type TypedOp = (typeof TYPED_OPS)[number];
 
 /**
@@ -50,6 +51,7 @@ export const OP_ORIGINS: Readonly<Record<TypedOp, IngressOriginName>> = {
   submit_instruction: INGRESS_ORIGIN_LAUNCHER,
   put_stream_feed: INGRESS_ORIGIN_MCP,
   apply_staged_env_secret: INGRESS_ORIGIN_MCP,
+  put_file: INGRESS_ORIGIN_MCP,
 };
 
 /** The principal is of the origin [op] belongs to. */
@@ -73,6 +75,8 @@ const TARGET_RES: Record<TypedOp, RegExp> = {
   put_stream_feed: /^stream-feed$/,
   // One allow-listed env name per rule (StagedEnvSecretCore.STAGE_FILES).
   apply_staged_env_secret: /^env-secret:(AIDB_API_KEY|LOCAL_LLM_API_KEY)$/,
+  // One REAL directory, non-recursive (PutFileCore.TARGET_RE, lib/mcp-put-file.ts).
+  put_file: PUT_FILE_TARGET_RE,
 };
 const RULE_ID_RE = /^r_[0-9a-f]{16}$/;
 const BIND_RE = /^[0-9a-f]{64}$/;
@@ -139,6 +143,10 @@ export function normalizeTarget(op: unknown, args: unknown): string | null {
       const name = (args as { name?: unknown }).name;
       return typeof name === 'string' && /^env-secret:(AIDB_API_KEY|LOCAL_LLM_API_KEY)$/.test(`env-secret:${name}`) ? `env-secret:${name}` : null;
     }
+    case 'put_file':
+      // The target is the REAL parent dir, known only after native resolves
+      // the path (lib/mcp-put-file.ts putFileRuleTarget); never from the args.
+      return null;
     default:
       return null;
   }

@@ -721,6 +721,66 @@ object IngressAuditWriter {
         null
     }
 
+    // ---- put_file outcome lines (RS-2: PutFileStore, consumer, RN; pure) -------------
+
+    const val PUT_FILE_KIND = "mcp_put_file"
+    /** Outcomes only native writes (RN's lines are its approval stages and refusals). */
+    private val PUT_FILE_NATIVE_CODES = setOf("written", "existing")
+
+    /**
+     * One `mcp_put_file` line: kind == event, no agent, principal 32 hex (or
+     * absent), a short code, and for a written / existing file the hash of
+     * its real path, the content's sha256 and size. Never the path or the
+     * content. Null when any field is off.
+     */
+    fun buildPutFileLine(ts: Long, principal: String?, code: String, pathSha256: String?, sha256: String?, bytes: Int?): String? {
+        if (principal != null && !PRINCIPAL_RE.matches(principal)) return null
+        if (!CODE_RE.matches(code)) return null
+        if (pathSha256 != null && !SHA256_RE.matches(pathSha256)) return null
+        if (sha256 != null && !SHA256_RE.matches(sha256)) return null
+        if (bytes != null && bytes !in 0..PutFileCore.MAX_BYTES) return null
+        if ((pathSha256 == null) != (sha256 == null) || (sha256 == null) != (bytes == null)) return null
+        return try {
+            val out = JSONObject().put("ts", isoUtc(ts)).put("kind", PUT_FILE_KIND).put("event", PUT_FILE_KIND)
+            if (principal != null) out.put("principal", principal)
+            out.put("code", code)
+            if (pathSha256 != null) out.put("pathSha256", pathSha256)
+            if (sha256 != null) out.put("sha256", sha256)
+            if (bytes != null) out.put("bytes", bytes)
+            out.toString()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun appendPutFileLine(context: Context, principal: String?, code: String, pathSha256: String?, sha256: String?, bytes: Int?): Boolean {
+        val line = buildPutFileLine(System.currentTimeMillis(), principal, code, pathSha256, sha256, bytes) ?: return false
+        return append(context, null, MCP_AGENTLESS_FILE, line)
+    }
+
+    /**
+     * RN's lines for this op (approval stages, its refusals) through
+     * appendMcpIngressAudit: exactly {kind, event, principal?, code}, rebuilt
+     * here; the native-only outcomes (written / existing) are refused.
+     */
+    fun buildPutFileLineFromJson(ts: Long, json: String): String? = try {
+        if (json.length > 512) null else {
+            val o = JSONObject(json)
+            val keys = HashSet<String>()
+            val it = o.keys()
+            while (it.hasNext()) keys.add(it.next())
+            if (!setOf("kind", "event", "principal", "code").containsAll(keys)) null
+            else if (o.optString("kind") != PUT_FILE_KIND || o.optString("event") != PUT_FILE_KIND) null
+            else {
+                val principal = if (o.has("principal")) o.get("principal") as? String ?: throw IllegalArgumentException() else null
+                val code = o.get("code") as? String ?: throw IllegalArgumentException()
+                if (code in PUT_FILE_NATIVE_CODES) null else buildPutFileLine(ts, principal, code, null, null, null)
+            }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
     // ---- MCP write provenance lines (RS-1, record-only; native and RN; pure) --------
 
     const val WRITE_PROVENANCE_KIND = "mcp_write_provenance"
@@ -1036,6 +1096,7 @@ object IngressAuditWriter {
             ?: (if (agentId == null && json.contains("\"$PIPELINE_REFIRE_KIND\"")) buildPipelineRefireLineFromJson(now, json) else null)
             ?: (if (agentId == null && json.contains("\"$STREAM_FEED_KIND\"")) buildStreamFeedLineFromJson(now, json) else null)
             ?: (if (agentId == null && json.contains("\"$ENV_SECRET_KIND\"")) buildEnvSecretLineFromJson(now, json) else null)
+            ?: (if (agentId == null && json.contains("\"$PUT_FILE_KIND\"")) buildPutFileLineFromJson(now, json) else null)
             // Last of the kind branches: it only rebuilds kind == event == mcp_write_provenance,
             // which none of the branches above or buildMcpLine accepts, so their lines are unchanged.
             ?: (if (agentId == null && json.contains("\"$WRITE_PROVENANCE_KIND\"")) buildWriteProvenanceLineFromJson(now, json) else null)

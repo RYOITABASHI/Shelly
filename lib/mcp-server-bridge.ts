@@ -93,6 +93,7 @@ import {
   TYPED_OPS_DISABLED_MESSAGE,
   TYPED_REQUEST_DEADLINE_MS,
   validateGetRunResultArgs,
+  validatePutFileArgs,
   validateRunAgentArgs,
   type McpRunTicket,
   type TypedOpErrorCode,
@@ -106,6 +107,10 @@ import {
 import {
   ENV_SECRET_OP, envSecretTarget, isEnvSecretName, parseEnvSecretResult, validateEnvSecretArgs,
 } from '@/lib/mcp-env-secret';
+import {
+  parsePutFileResolve, parsePutFileWriteResult, PUT_FILE_AUDIT_KIND, PUT_FILE_OP, putFileRuleLabel,
+} from '@/lib/mcp-put-file';
+import { sha256HexOfBytes } from '@/lib/sha256';
 import {
   parseServiceControlResult, SERVICE_FAILURE_CODES, serviceControlRuleBind, serviceControlRuleLabel,
   serviceControlRuleTarget, validateServiceControlArgs, type ServiceControlErrorCode,
@@ -1120,6 +1125,8 @@ async function callTool(
       return streamFeedTool(args, epoch, ingress, callId, deadlineMs);
     case 'apply_staged_env_secret':
       return envSecretTool(args, epoch, ingress, callId, deadlineMs);
+    case 'put_file':
+      return putFileTool(args, epoch, ingress, callId, deadlineMs);
     case 'get_run_result':
       return getRunResultTool(args, epoch, ingress);
     default:
@@ -2082,6 +2089,165 @@ async function envSecretTool(
     return await place({ via: 'tap' });
   } catch {
     return refuse('native_error', 'the key could not be placed');
+  }
+}
+
+/**
+ * put_file (RS-2; PutFileCore.kt decides, PutFileStore.kt writes). It arrives
+ * here only through the native typed-op consumer's handoff (no rule matched
+ * natively, RN live). Order, as the other typed ops: setting, arguments,
+ * epoch, STOP-ALL, native support, deadline, then native putFileResolve (the
+ * policy deny stage: roots after symlinks, control areas, symlink /
+ * hard-linked leaf, missing parent; then the idempotency stage), then (1) an
+ * always-allow rule for (principal, put_file, `filedir:<real parent dir>`),
+ * (2) `not_attended` when Shelly is not in the foreground, (3) the dialog,
+ * which offers "always allow" for that directory. No "Skip all approvals"
+ * step: the content is external input. Native validates, re-resolves (must
+ * still be the real path shown) and writes temp file → provenance record →
+ * rename, and writes the outcome line itself. The content and the path are
+ * never logged or audited; the client gets the path's hash only.
+ */
+async function putFileTool(
+  args: Record<string, unknown>, epoch: number, ingress: McpIngress, callId: string,
+  deadlineMs: number,
+): Promise<ToolResult> {
+  const lineBase = { kind: PUT_FILE_AUDIT_KIND, event: PUT_FILE_AUDIT_KIND, principal: ingress.principal };
+  const audit = async (code: string): Promise<void> => {
+    try {
+      const ok = await TerminalEmulator.appendMcpIngressAudit?.(null, JSON.stringify({ ...lineBase, code }));
+      if (!ok) logError('MCPBridge', `put_file audit line not written (${code})`);
+    } catch {
+      logError('MCPBridge', `put_file audit line not written (${code})`);
+    }
+  };
+  const refuse = async (code: string, error: string): Promise<ToolResult> => {
+    if (epoch !== queueEpoch) {
+      await audit('revoked');
+      return { ok: false, error: REVOKED_ERROR, code: 'revoked' };
+    }
+    await audit(code);
+    return { ok: false, error, code: code as ToolErrorCode };
+  };
+
+  if (!typedOpsEnabled()) return refuse('disabled', TYPED_OPS_DISABLED_MESSAGE);
+  const valid = validatePutFileArgs(args);
+  if ('refusal' in valid) return refuse(valid.refusal.code, valid.refusal.message);
+  if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+  if (await stopAllActive()) return refuse('halted', 'all agents are stopped (STOP-ALL is on)');
+  if (typeof TerminalEmulator.putFileResolve !== 'function' || typeof TerminalEmulator.putFileWrite !== 'function') {
+    return refuse('native_error', 'put_file is not available in this build');
+  }
+  if (Date.now() >= deadlineMs) return refuse('timeout', 'the request expired before it could be shown for approval');
+
+  const { requestId, bytes, content } = valid.args;
+  const sha256 = sha256HexOfBytes(content);
+  const roots = [homeDir(), ...useSidebarStore.getState().repoPaths];
+  const op = PUT_FILE_OP;
+  const principalTag = ingress.principal.slice(0, 8);
+  const ruleGone = 'the always-allow rule no longer applies (removed, or the rules became unreadable); call put_file again';
+
+  try {
+    // Policy deny stage, then the idempotency stage (native, authoritative).
+    const resolved = parsePutFileResolve(await TerminalEmulator.putFileResolve!(valid.args.path, roots, ingress.principal, requestId, sha256, bytes));
+    if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+    if (!resolved) return refuse('native_error', 'could not resolve the path');
+    if ('error' in resolved) {
+      logInfo('MCPBridge', `put_file refused (${resolved.code})`);
+      return refuse(resolved.code, resolved.error);
+    }
+    if ('existing' in resolved) {
+      await audit('existing_seen');
+      logInfo('MCPBridge', `put_file requestId repeated; answered with the earlier result (principal=${principalTag})`);
+      return { ok: true, data: { ...resolved.existing, ...(requestId ? { requestId } : {}), existing: true } };
+    }
+    const { realPath, pathSha256, target } = resolved;
+
+    const write = async (auth: { via: 'tap' } | { via: 'rule'; ruleId: string }): Promise<ToolResult> => {
+      if (auth.via === 'rule') {
+        if (!target || !(await mcpAlwaysAllowMatches(ingress.principal, op, target, null))) return refuse('target_changed', ruleGone);
+        const still = findAlwaysAllowMatch((await listMcpAlwaysAllowRules()).rules, ingress.principal, op, target, null);
+        if (!still || still.id !== auth.ruleId) return refuse('target_changed', ruleGone);
+      }
+      if (!typedOpsEnabled()) return refuse('disabled', TYPED_OPS_DISABLED_MESSAGE);
+      if (await stopAllActive()) return refuse('halted', 'all agents are stopped (STOP-ALL is on)');
+      if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+      if (Date.now() >= deadlineMs) return refuse('timeout', 'the request expired before the file could be written');
+      let raw: unknown;
+      try {
+        raw = await TerminalEmulator.putFileWrite!(JSON.stringify(args), ingress.principal, deadlineMs, callId, roots, realPath);
+      } catch {
+        return refuse('native_error', 'the file could not be written');
+      }
+      // Native returned: the file may be written, so report its result regardless of the epoch.
+      const parsed = parsePutFileWriteResult(raw, { sha256, bytes, pathSha256, requestId });
+      if (!parsed) {
+        await audit('native_error');
+        return { ok: false, error: 'could not read the write result; check the audit log', code: 'native_error' as ToolErrorCode };
+      }
+      // Native wrote the outcome line itself.
+      if ('error' in parsed) {
+        logInfo('MCPBridge', `put_file not written (${parsed.code}, principal=${principalTag})`);
+        return { ok: false, error: parsed.error, code: parsed.code as ToolErrorCode };
+      }
+      logInfo('MCPBridge', `put_file written (bytes=${bytes}, principal=${principalTag})`);
+      return { ok: true, data: parsed.data };
+    };
+
+    // 1. always-allow rule for the real directory (only after every refusal class above).
+    if (target && await mcpAlwaysAllowMatches(ingress.principal, op, target, null)) {
+      const rule = findAlwaysAllowMatch((await listMcpAlwaysAllowRules()).rules, ingress.principal, op, target, null);
+      if (rule) {
+        logInfo('MCPBridge', `always-allow rule ${rule.id} matched put_file (principal=${principalTag})`);
+        await audit('always_allowed');
+        return await write({ via: 'rule', ruleId: rule.id });
+      }
+      logError('MCPBridge', 'always-allow rule matched put_file but could not be listed; asking instead');
+    }
+
+    // No "Skip all approvals" step: the content is external input.
+
+    // 2. Nobody to ask: refuse at once, never queue a dialog in the background.
+    const notAttended = 'Shelly is not in the foreground on the phone and no always-allow rule matches; nobody can approve this now';
+    if (!appIsForeground()) {
+      logInfo('MCPBridge', 'put_file refused (not_attended)');
+      return await refuse('not_attended', notAttended);
+    }
+
+    // 3. Dialog (deny / once / always allow this client to write files directly in this directory).
+    await audit('approval_requested');
+    if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+    if (!appIsForeground()) {
+      logInfo('MCPBridge', 'put_file refused (not_attended)');
+      return await refuse('not_attended', notAttended);
+    }
+    const dialogBudgetMs = Math.min(approvalTimeoutMs, deadlineMs - Date.now() - DIALOG_DEADLINE_MARGIN_MS);
+    if (!(dialogBudgetMs > 0)) return refuse('timeout', 'the request expired before it could be shown for approval');
+    const label = target ? putFileRuleLabel(t('mcp.put_file_rule_label'), target) : '';
+    const { decision } = await requestApprovalDetailed({
+      kind: 'put_file',
+      summary: t('mcp.approval_put_file', { bytes: String(bytes) }),
+      detail: t('mcp.approval_put_file_detail', { path: realPath, bytes: String(bytes), sha: sha256.slice(0, 12) }),
+      origin: ingress,
+      ...(target ? { alwaysAllowable: { op, targetLabel: label } } : {}),
+    }, dialogBudgetMs, approvalTimeoutMs, callId);
+    if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+    if (decision === 'deny') return refuse('denied', 'denied by user (or timed out waiting for a response)');
+    if (Date.now() >= deadlineMs) return refuse('timeout', 'the approval came after the request expired');
+    if (decision === 'always' && target) {
+      const added = await addMcpAlwaysAllowRule(ingress.principal, op, target, null, label, null, callId);
+      if (added.ok) {
+        logInfo('MCPBridge', `always-allow rule ${added.id} ${added.code} for put_file (principal=${principalTag})`);
+        await audit('always_allow_saved');
+      } else {
+        logError('MCPBridge', `always-allow rule not saved (${added.code}); writing once`);
+        await audit('always_allow_not_saved');
+        showToast('mcp.always_allow_not_saved_put_file', 'The "always allow" rule could not be saved. The file is written this once.');
+      }
+    }
+    // A tap authorized this call itself (once or always): no rule re-match.
+    return await write({ via: 'tap' });
+  } catch {
+    return refuse('native_error', 'the file could not be written');
   }
 }
 
@@ -3077,7 +3243,7 @@ let stopped = true;
 const inFlightRequestFiles = new Set<string>();
 
 /** Typed ops arrive in requests/ only through the native consumer's handoff. */
-const TYPED_REQUEST_TOOLS: ReadonlySet<string> = new Set(['run_agent', 'put_stream_feed', 'apply_staged_env_secret']);
+const TYPED_REQUEST_TOOLS: ReadonlySet<string> = new Set(['run_agent', 'put_stream_feed', 'apply_staged_env_secret', 'put_file']);
 /** So do raw tools (McpRawToolConsumer, scripts/shelly-mcp-server.js RAW_REQUEST_TOOLS). */
 const RAW_REQUEST_TOOLS: ReadonlySet<string> = new Set(['run_command', 'write_file']);
 export const HANDOFFS_DIR = `${QUEUE_DIR}/handoffs`;

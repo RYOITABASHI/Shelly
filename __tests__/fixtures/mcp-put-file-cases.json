@@ -1,0 +1,595 @@
+{
+ "_comment": "Shared TS/Kotlin cases for put_file (RS-2): lib/mcp-typed-ops.ts validatePutFileArgs, lib/mcp-put-file.ts and PutFileCore.kt. Dummy paths only.",
+ "args": [
+  {
+   "name": "minimal",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/notes/a.md",
+    "contentBase64": "aGVsbG8K"
+   },
+   "code": null,
+   "bytes": 6,
+   "sha256": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03"
+  },
+  {
+   "name": "with requestId",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/notes/a.md",
+    "contentBase64": "aGVsbG8K",
+    "requestId": "req_12345"
+   },
+   "code": null,
+   "bytes": 6,
+   "sha256": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03"
+  },
+  {
+   "name": "empty content",
+   "args": {
+    "path": "/storage/emulated/0/repo/x",
+    "contentBase64": ""
+   },
+   "code": null,
+   "bytes": 0,
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "name": "binary one pad",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/b.bin",
+    "contentBase64": "AP8="
+   },
+   "code": null,
+   "bytes": 2,
+   "sha256": "06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8"
+  },
+  {
+   "name": "binary two pad",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/b.bin",
+    "contentBase64": "+w=="
+   },
+   "code": null,
+   "bytes": 1,
+   "sha256": "04b8d34e20e604cadb04b9db8f6778c35f45a2d2a3335ea517dafe8c9cd9b06e"
+  },
+  {
+   "name": "unicode path",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/\u30e1\u30e2/\u30ce\u30fc\u30c8.txt",
+    "contentBase64": "5pel5pys"
+   },
+   "code": null,
+   "bytes": 6,
+   "sha256": "cf2abf0c5be326cb922a70f8163f91079c4d9aa8655c60ead89ad545c9de2e92"
+  },
+  {
+   "name": "unknown key",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "",
+    "mode": "append"
+   },
+   "code": "invalid_params",
+   "message": "unknown argument: mode"
+  },
+  {
+   "name": "missing path",
+   "args": {
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "relative path",
+   "args": {
+    "path": "notes/a.md",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "root",
+   "args": {
+    "path": "/",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "trailing slash",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/notes/",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "double slash",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home//a",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "dot segment",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/./a",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "dotdot segment",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/../a",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "newline",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a\nb",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "C1 control",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a\u0085b",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "line separator",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a\u2028b",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "file url",
+   "args": {
+    "path": "file:///data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "path too long",
+   "args": {
+    "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "path number",
+   "args": {
+    "path": 5,
+    "contentBase64": ""
+   },
+   "code": "invalid_params",
+   "message": "path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most 1024 characters)"
+  },
+  {
+   "name": "content missing",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a"
+   },
+   "code": "invalid_params",
+   "message": "contentBase64 must be standard base64 with padding (canonical)"
+  },
+  {
+   "name": "content not string",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": 12
+   },
+   "code": "invalid_params",
+   "message": "contentBase64 must be standard base64 with padding (canonical)"
+  },
+  {
+   "name": "no padding",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "aGk"
+   },
+   "code": "invalid_params",
+   "message": "contentBase64 must be standard base64 with padding (canonical)"
+  },
+  {
+   "name": "non-canonical bits",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "aGl="
+   },
+   "code": "invalid_params",
+   "message": "contentBase64 must be standard base64 with padding (canonical)"
+  },
+  {
+   "name": "non-canonical bits two pad",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "aR=="
+   },
+   "code": "invalid_params",
+   "message": "contentBase64 must be standard base64 with padding (canonical)"
+  },
+  {
+   "name": "url-safe alphabet",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "-_-_"
+   },
+   "code": "invalid_params",
+   "message": "contentBase64 must be standard base64 with padding (canonical)"
+  },
+  {
+   "name": "whitespace",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "aGVs bG8="
+   },
+   "code": "invalid_params",
+   "message": "contentBase64 must be standard base64 with padding (canonical)"
+  },
+  {
+   "name": "pad in middle",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "aGk=aGk="
+   },
+   "code": "invalid_params",
+   "message": "contentBase64 must be standard base64 with padding (canonical)"
+  },
+  {
+   "name": "three pads",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "a==="
+   },
+   "code": "invalid_params",
+   "message": "contentBase64 must be standard base64 with padding (canonical)"
+  },
+  {
+   "name": "requestId short",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "",
+    "requestId": "abc"
+   },
+   "code": "invalid_params",
+   "message": "requestId must match ^[A-Za-z0-9_-]{8,64}$"
+  },
+  {
+   "name": "requestId null",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "",
+    "requestId": null
+   },
+   "code": "invalid_params",
+   "message": "requestId must match ^[A-Za-z0-9_-]{8,64}$"
+  },
+  {
+   "name": "requestId bad char",
+   "args": {
+    "path": "/data/user/0/dev.shelly.terminal/files/home/a",
+    "contentBase64": "",
+    "requestId": "abc def ghi"
+   },
+   "code": "invalid_params",
+   "message": "requestId must match ^[A-Za-z0-9_-]{8,64}$"
+  }
+ ],
+ "targets": [
+  {
+   "dir": "/data/user/0/dev.shelly.terminal/files/home/notes",
+   "target": "filedir:/data/user/0/dev.shelly.terminal/files/home/notes"
+  },
+  {
+   "dir": "/a",
+   "target": "filedir:/a"
+  },
+  {
+   "dir": "/",
+   "target": null
+  },
+  {
+   "dir": "/a/",
+   "target": null
+  },
+  {
+   "dir": "/a/../b",
+   "target": null
+  },
+  {
+   "dir": "/a/./b",
+   "target": null
+  },
+  {
+   "dir": "rel",
+   "target": null
+  },
+  {
+   "dir": "/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "target": "filedir:/ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  },
+  {
+   "dir": "/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "target": null
+  },
+  {
+   "dir": "/a\tb",
+   "target": null
+  }
+ ],
+ "ruleTargets": [
+  {
+   "realPath": "/data/user/0/dev.shelly.terminal/files/home/notes/a.md",
+   "target": "filedir:/data/user/0/dev.shelly.terminal/files/home/notes"
+  },
+  {
+   "realPath": "/data/user/0/dev.shelly.terminal/files/home/a.md",
+   "target": "filedir:/data/user/0/dev.shelly.terminal/files/home"
+  },
+  {
+   "realPath": "/a",
+   "target": null
+  },
+  {
+   "realPath": "/dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd/x",
+   "target": null
+  }
+ ],
+ "targetRe": [
+  {
+   "target": "filedir:/a/b",
+   "valid": true
+  },
+  {
+   "target": "filedir:/a/..",
+   "valid": false
+  },
+  {
+   "target": "filedir:/a/.",
+   "valid": false
+  },
+  {
+   "target": "filedir:/a/..b",
+   "valid": true
+  },
+  {
+   "target": "filedir:/a//b",
+   "valid": false
+  },
+  {
+   "target": "filedir:/a/",
+   "valid": false
+  },
+  {
+   "target": "filedir:",
+   "valid": false
+  },
+  {
+   "target": "filedir:a",
+   "valid": false
+  },
+  {
+   "target": "filedir:/a\u2029",
+   "valid": false
+  },
+  {
+   "target": "filedir:/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "valid": true
+  },
+  {
+   "target": "filedir:/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "valid": false
+  },
+  {
+   "target": "file:/a",
+   "valid": false
+  }
+ ],
+ "controlArea": [
+  {
+   "name": "plain file in home",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/files/home/notes/a.md"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": null
+  },
+  {
+   "name": "repo outside home",
+   "paths": [
+    "/storage/emulated/0/repo/src/a.ts"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": null
+  },
+  {
+   "name": "agents dir",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/files/home/.shelly/agents/x.json"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "agents_dir"
+  },
+  {
+   "name": "agents dir itself",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/files/home/.shelly/agents"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "agents_dir"
+  },
+  {
+   "name": "agents dir via data alias",
+   "paths": [
+    "/data/data/dev.shelly.terminal/files/home/.shelly/agents/logs/a/b.txt"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "agents_dir"
+  },
+  {
+   "name": "agents dir via real home",
+   "paths": [
+    "/data/data/dev.shelly.terminal/files/home/.shelly/agents/a"
+   ],
+   "home": "/home/link",
+   "homeReal": "/data/data/dev.shelly.terminal/files/home",
+   "reason": "agents_dir"
+  },
+  {
+   "name": "mcp queue",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/files/home/.shelly-mcp-queue/results/x.json"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "mcp_queue"
+  },
+  {
+   "name": "mcp queue named in a repo",
+   "paths": [
+    "/storage/emulated/0/repo/.shelly-mcp-queue/x"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "mcp_queue"
+  },
+  {
+   "name": "shared_prefs",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/shared_prefs/x.xml"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "app_private"
+  },
+  {
+   "name": "no_backup outside home",
+   "paths": [
+    "/data/data/dev.shelly.terminal/no_backup/put-file/requests.json"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "app_private"
+  },
+  {
+   "name": "files dir outside home",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/files/other.txt"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "app_private"
+  },
+  {
+   "name": "shared_prefs word in a repo",
+   "paths": [
+    "/storage/emulated/0/repo/shared_prefs/a.xml"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "app_prefs"
+  },
+  {
+   "name": "policy prefs name",
+   "paths": [
+    "/storage/emulated/0/repo/shelly_agent_policy.xml"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "app_prefs"
+  },
+  {
+   "name": ".shelly with agents elsewhere",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/files/home/x/.shelly/y/agents.md"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "agents_dir"
+  },
+  {
+   "name": "policy.json next to agents",
+   "paths": [
+    "/storage/emulated/0/repo/agents/policy.json"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "policy_file"
+  },
+  {
+   "name": "roles.json next to .shelly",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/files/home/.shelly/roles.json"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "policy_file"
+  },
+  {
+   "name": "policy.json elsewhere is fine",
+   "paths": [
+    "/storage/emulated/0/repo/config/policy.json"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": null
+  },
+  {
+   "name": "package name alone is not .shelly",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/files/home/agents/notes.md"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": null
+  },
+  {
+   "name": ".shelly dir without agents is fine",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/files/home/.shelly/chat-requests.json"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": null
+  },
+  {
+   "name": "real path checked too",
+   "paths": [
+    "/data/user/0/dev.shelly.terminal/files/home/link/a.md",
+    "/data/user/0/dev.shelly.terminal/files/home/.shelly/agents/a.md"
+   ],
+   "home": "/data/user/0/dev.shelly.terminal/files/home",
+   "homeReal": "/data/user/0/dev.shelly.terminal/files/home",
+   "reason": "agents_dir"
+  }
+ ]
+}

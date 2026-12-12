@@ -77,7 +77,12 @@ import org.json.JSONObject
  * [isCurrent] (not stopped and still the supervisor's consumer) is checked at
  * step 3 and again right before the ticket is written.
  */
-class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
+/**
+ * [token]: the server's MCP token, only to verify the RN snapshot that lists
+ * the Sidebar repos (put_file's allowed roots, as McpRawToolConsumer); null =
+ * the home dir only.
+ */
+class McpTypedOpConsumer(context: Context, private val bridgeKey: String, private val token: String? = null) {
     companion object {
         private const val TAG = "McpTypedOpConsumer"
         private const val RESCAN_MS = 5_000L
@@ -462,7 +467,9 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
 
     private fun process(name: String, claimed: File) {
         val now = System.currentTimeMillis()
-        val bytes = try { readRegular(claimed, MAX_REQUEST_BYTES) } catch (e: Exception) { null }
+        // put_file carries its content inline (base64), so its request may be
+        // larger; every other tool keeps MAX_REQUEST_BYTES (checked after parsing).
+        val bytes = try { readRegular(claimed, maxOf(MAX_REQUEST_BYTES, PutFileCore.MAX_REQUEST_BYTES)) } catch (e: Exception) { null }
         val text = bytes?.let { String(it, Charsets.UTF_8) }
         val parsed = if (text == null) {
             McpTypedOpDecision.Parsed.Drop("bad_request")
@@ -479,6 +486,12 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
                 return
             }
             is McpTypedOpDecision.Parsed.Ok -> parsed.request
+        }
+        if (bytes != null && bytes.size > MAX_REQUEST_BYTES && request.tool != PutFileCore.OP) {
+            Log.w(TAG, "dropped typed request file (too large)")
+            audit("mcp_typed_op_dropped", null, request.principal, "bad_request")
+            delete(claimed)
+            return
         }
         if (!seen.admit(request.callId, request.receivedAtMs, now)) {
             // Every remembered callId is still inside its validity window:
@@ -503,6 +516,11 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         // else is run_agent's (an unknown tool is refused there at ARGS).
         if (request.tool == StreamFeedCore.OP) {
             processStreamFeed(request, name, claimed, now)
+            return
+        }
+        // put_file (PutFileCore, RS-2): its own decision; a rule or a tap.
+        if (request.tool == PutFileCore.OP) {
+            processPutFile(request, name, claimed, now)
             return
         }
         // apply_staged_env_secret (StagedEnvSecretCore): its own decision, rule only.
@@ -692,6 +710,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         svc: ServiceControlDecision.Args? = null,
         install: Boolean = false,
         envSecret: String? = null,
+        putFile: Boolean = false,
     ) {
         val dest = File(requestsDir, name)
         val token = File(handoffsDir, request.callId)
@@ -700,6 +719,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             svc != null -> svcAudit(svc.op, request.principal, svc, "handed_off")
             install -> installAudit(request, "handed_off")
             envSecret != null -> envSecretAudit(request.principal, "handed_off", envSecret)
+            putFile -> putFileAudit(request.principal, "handed_off")
             feed -> feedAudit(request.principal, "handed_off")
             else -> audit("mcp_typed_op_handed_off", agentId, request.principal, null)
         }
@@ -721,6 +741,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             svc != null -> svcAudit(svc.op, request.principal, svc, "handoff_failed")
             install -> installAudit(request, "handoff_failed")
             envSecret != null -> envSecretAudit(request.principal, "handoff_failed", envSecret)
+            putFile -> putFileAudit(request.principal, "handoff_failed")
             feed -> feedAudit(request.principal, "handoff_failed")
             else -> audit("mcp_typed_op_handoff_failed", agentId, request.principal, why)
         }
@@ -735,6 +756,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
                 install -> svcAnswer(request, claimed, McpInstallOpDecision.errorResult(
                     McpInstallOpDecision.Refusal(refusal.code, McpInstallOpDecision.HANDOFF_FAILED_MESSAGE)))
                 feed -> feedRefuse(request, claimed, refusal)
+                putFile -> putFileRefuse(request, claimed, refusal, audited = true)
                 else -> refuse(request, claimed, refusal, agentId, false)
             }
         } else {
@@ -809,6 +831,90 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
     private fun feedAudit(principal: String?, code: String) {
         if (!IngressAuditWriter.appendStreamFeedLine(app, principal, code, null, null, null)) {
             Log.w(TAG, "audit line not written (${IngressAuditWriter.STREAM_FEED_KIND} $code)")
+        }
+    }
+
+    // ── put_file (PutFileCore / PutFileStore; RS-2) ──────────────────────
+
+    private fun processPutFile(request: McpTypedOpDecision.Request, name: String, claimed: File, now: Long) {
+        val roots = PutFileStore.allowedRoots(app, token)
+        when (val outcome = PutFileCore.decide(request, putFileSteps(roots), now)) {
+            is PutFileCore.Outcome.Refuse -> putFileRefuse(request, claimed, outcome.refusal)
+            is PutFileCore.Outcome.Existing -> {
+                val r = outcome.remembered
+                putFileAudit(request.principal, "existing")
+                writeResult(request.callId, PutFileCore.writtenResult(r.pathSha256, r.sha256, r.bytes, r.requestId, existing = true))
+                delete(claimed)
+                Log.i(TAG, "put_file requestId repeated; answered with the earlier result")
+            }
+            is PutFileCore.Outcome.Execute -> putFileExecute(request, claimed, outcome, roots)
+            PutFileCore.Outcome.Handoff -> handOff(request, name, claimed, null, putFile = true)
+        }
+    }
+
+    private fun putFileRefuse(request: McpTypedOpDecision.Request, claimed: File, r: McpTypedOpDecision.Refusal, audited: Boolean = false) {
+        if (!audited) putFileAudit(request.principal, r.code)
+        writeResult(request.callId, PutFileCore.errorResult(r))
+        delete(claimed)
+        Log.i(TAG, "put_file refused (${r.code})")
+    }
+
+    /**
+     * A rule matched. Under [commitLock] the request is marked started, then
+     * the store writes in the fixed order (temp file → provenance record →
+     * rename), calling back here right before the record and before the
+     * rename to re-check the epoch, the setting, the signed deadline and that
+     * the same rule still matches the same real directory.
+     */
+    private fun putFileExecute(request: McpTypedOpDecision.Request, claimed: File, x: PutFileCore.Outcome.Execute, roots: List<String>) {
+        val deadline = request.receivedAtMs + McpTypedOpDecision.MAX_REQUEST_AGE_MS
+        val target = x.resolved.target
+        val put: Any = commit {
+            if (!IngressHaltCoordinator.begin(app, request.callId, IngressHaltCoordinator.State.STARTED)) return
+            Log.i(TAG, "always-allow rule ${x.ruleId} matched put_file")
+            PutFileStore.write(app, x.args, x.resolved.realPath, roots, request.principal, request.callId, deadline) {
+                when {
+                    !isCurrent() -> PutFileCore.REVOKED
+                    !steps.typedOpsOn() -> PutFileCore.DISABLED
+                    McpTypedOpDecision.isExpired(request.receivedAtMs, System.currentTimeMillis()) -> PutFileCore.EXPIRED
+                    target == null || matchPutFileRule(request.principal, target) != x.ruleId -> PutFileCore.TARGET_CHANGED
+                    else -> null
+                }
+            }
+        }
+        // The store wrote the outcome line itself.
+        val json = when (put) {
+            is PutFileStore.WriteResult.Written -> PutFileCore.writtenResult(put.pathSha256, put.sha256, put.bytes, x.args.requestId, existing = false)
+            is PutFileStore.WriteResult.Existing -> put.remembered.let { PutFileCore.writtenResult(it.pathSha256, it.sha256, it.bytes, it.requestId, existing = true) }
+            is PutFileStore.WriteResult.Refused -> PutFileCore.errorResult(put.refusal)
+            else -> PutFileCore.errorResult(PutFileCore.WRITE_FAILED)
+        }
+        writeResult(request.callId, json)
+        delete(claimed)
+        Log.i(TAG, "put_file headless done (${if (put is PutFileStore.WriteResult.Refused) put.refusal.code else "ok"})")
+    }
+
+    private fun matchPutFileRule(principal: String, target: String): String? = try {
+        McpAlwaysAllowStore.findMatch(McpAlwaysAllowStore.read(app).rules, principal, PutFileCore.OP, target, null)?.id
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun putFileSteps(roots: List<String>) = object : PutFileCore.Steps {
+        override fun typedOpsOn(): Boolean = steps.typedOpsOn()
+        override fun epochCurrent(): Boolean = isCurrent()
+        // Strict (only ENOENT is "off"), as put_stream_feed.
+        override fun halted(): Boolean = StreamFeedStore.haltedStrict(app)
+        override fun resolve(path: String): Any = PutFileStore.resolve(app, path, roots)
+        override fun existing(principal: String, requestId: String): PutFileCore.Remembered? = PutFileStore.existing(app, principal, requestId)
+        override fun landed(r: PutFileCore.Remembered, realPath: String): Boolean = PutFileStore.retryAnswers(app, r, realPath)
+        override fun matchRule(principal: String, target: String): String? = matchPutFileRule(principal, target)
+        override fun rnLive(): Boolean = steps.rnLive()
+    }
+
+    private fun putFileAudit(principal: String?, code: String) {
+        if (!IngressAuditWriter.appendPutFileLine(app, principal, code, null, null, null)) {
+            Log.w(TAG, "audit line not written (${IngressAuditWriter.PUT_FILE_KIND} $code)")
         }
     }
 
