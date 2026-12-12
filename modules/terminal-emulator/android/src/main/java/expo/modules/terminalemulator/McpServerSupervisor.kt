@@ -486,7 +486,8 @@ object McpServerSupervisor {
             current.stop(clearPending = true)
         }
         if (d != null && consumerWanted(d)) {
-            val c = McpTypedOpConsumer(app, d.bridgeKey)
+            // The token verifies the snapshot (put_file's repo roots); a new token always comes with a new key.
+            val c = McpTypedOpConsumer(app, d.bridgeKey, d.token)
             typedOpConsumer = c
             c.start()
         }

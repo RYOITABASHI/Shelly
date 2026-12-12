@@ -59,7 +59,8 @@ export function sha256HexModifiedUtf8(text: string): string {
   return sha256HexOfBytes(modifiedUtf8Bytes(text));
 }
 
-function sha256HexOfBytes(msg: Uint8Array): string {
+/** Lowercase hex SHA-256 of raw bytes. */
+export function sha256HexOfBytes(msg: Uint8Array): string {
   const bitLen = msg.length * 8;
   const padded = new Uint8Array(((msg.length + 9 + 63) >> 6) << 6);
   padded.set(msg);

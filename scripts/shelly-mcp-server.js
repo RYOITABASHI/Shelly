@@ -225,6 +225,8 @@ const SERVER_INSTRUCTIONS =
   + 're-run today of an opted-in article pipeline whose run today ended held or failed; it takes the pipeline id only. '
   + 'put_stream_feed (also a typed operation) stores the launcher\'s stream feed; it is never given to agents. '
   + 'apply_staged_env_secret (also a typed operation) places one allow-listed key from a file the owner staged on the phone; the key is never returned. '
+  + 'put_file (also a typed operation) writes one file inside the home dir or a registered repo (base64 content, at most 262144 bytes); '
+  + 'it needs an approval tap unless the owner chose "always allow" for that directory. '
   + 'put_agent_definition (also a typed operation) creates or changes one agent definition; the agent is marked as created over MCP, so its runs '
   + 'refuse file writes, sends and actions. '
   + 'get_launcher_submission / list_launcher_submissions / mark_launcher_submission_consumed (typed operations) read the '
@@ -275,17 +277,24 @@ const MRTR_RETRY_HOLD_MS = 20_000;
 // window to collect an answer that landed right at the end.
 const MRTR_STATE_TTL_MS = RESULT_TIMEOUT_MS + 60_000;
 // Tools whose call blocks on an on-device approval tap.
-const APPROVAL_TOOLS = new Set(['run_command', 'write_file', 'stage_install', 'update_delivery_script', 'update_pipeline_config', 'service_control', 'run_agent', 'request_pipeline_refire', 'put_stream_feed', 'apply_staged_env_secret', 'put_agent_definition']);
+const APPROVAL_TOOLS = new Set(['run_command', 'write_file', 'stage_install', 'update_delivery_script', 'update_pipeline_config', 'service_control', 'run_agent', 'request_pipeline_refire', 'put_stream_feed', 'apply_staged_env_secret', 'put_agent_definition', 'put_file']);
 // Typed operations (lib/mcp-typed-ops.ts, lib/mcp-pipeline-refire.ts,
 // lib/mcp-stream-feed.ts): listed only with "MCP: Allow typed operations"
 // (SHELLY_MCP_TYPED_OPS=1), whatever the exec setting says.
-const TYPED_OP_TOOLS = new Set(['run_agent', 'get_run_result', 'request_pipeline_refire', 'put_stream_feed', 'apply_staged_env_secret', 'put_agent_definition', 'get_launcher_submission', 'list_launcher_submissions', 'mark_launcher_submission_consumed']);
+const TYPED_OP_TOOLS = new Set(['run_agent', 'get_run_result', 'request_pipeline_refire', 'put_stream_feed', 'apply_staged_env_secret', 'put_agent_definition', 'get_launcher_submission', 'list_launcher_submissions', 'mark_launcher_submission_consumed', 'put_file']);
 // put_stream_feed (launcher ingress C7): the feed's UTF-8 byte cap. Must match
 // STREAM_FEED_MAX_BYTES in lib/mcp-stream-feed.ts and StreamFeedCore.kt.
 const STREAM_FEED_MAX_BYTES = 49152;
 // The native typed-op consumer refuses a request file over this many bytes
 // (McpTypedOpConsumer.MAX_REQUEST_BYTES); JSON escaping can inflate the feed.
 const TYPED_REQUEST_MAX_BYTES = 64 * 1024;
+// put_file (RS-2): the decoded content cap (PUT_FILE_MAX_BYTES in
+// lib/mcp-typed-ops.ts, PutFileCore.MAX_BYTES) and this op's own request file
+// cap (PutFileCore.MAX_REQUEST_BYTES; the base64 content is inline).
+const PUT_FILE_MAX_BYTES = 262144;
+const PUT_FILE_MAX_BASE64_CHARS = 349528;
+const PUT_FILE_MAX_PATH_CHARS = 1024;
+const PUT_FILE_REQUEST_MAX_BYTES = 384 * 1024;
 // get_run_result long-poll cap. It is not an APPROVAL_TOOL (no MRTR), so the
 // wait must stay well under RESULT_TIMEOUT_MS and a client's own timeout.
 const GET_RUN_RESULT_MAX_WAIT_MS = 20_000;
@@ -615,6 +624,20 @@ const TOOLS = [
       required: ['mode', 'definition'],
     },
   },
+  {
+    name: 'put_file',
+    description: 'Writes one file (replacing an existing one) inside the home dir or a Shelly-registered repo (see list_repos). path: canonical absolute path whose parent directory already exists (no directory is created). contentBase64: the bytes, standard base64 with padding, at most 262144 bytes decoded. requestId (optional): a repeat with the same requestId within 10 minutes returns the earlier result. Refused for Shelly control areas (agents config, MCP queue, app settings), symlinks and hard-linked files. Needs an approval tap on the phone unless the owner set \'always allow\' for that directory (files directly in it only). Returns the sha256 of the real path, the content sha256 and the byte count; never the path.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        path: { type: 'string', maxLength: PUT_FILE_MAX_PATH_CHARS, description: 'Absolute path of the file to write' },
+        contentBase64: { type: 'string', maxLength: PUT_FILE_MAX_BASE64_CHARS, description: 'File content, standard base64 with padding' },
+        requestId: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,64}$', description: 'Optional idempotency key' },
+      },
+      required: ['path', 'contentBase64'],
+    },
+  },
   // Launcher ingress phase 2 (D2): the reader of the owner's launcher
   // submissions. Answered by the native typed-op consumer (no approval tap,
   // refused while all agents are stopped); every read and consume is audited.
@@ -718,7 +741,7 @@ function cleanClientName(raw) {
 // same native ladder; while RN is paused native brings Shelly to the front
 // (overlay + activity, phone unlocked) and hands off once RN is live, else
 // answers `not_attended`. The staging / install itself stays in RN.
-const TYPED_REQUEST_TOOLS = new Set(['run_agent', 'put_stream_feed', 'apply_staged_env_secret', 'put_agent_definition', 'get_launcher_submission', 'list_launcher_submissions', 'mark_launcher_submission_consumed', 'service_control', 'request_pipeline_refire', 'update_delivery_script', 'update_pipeline_config', 'stage_install']);
+const TYPED_REQUEST_TOOLS = new Set(['run_agent', 'put_stream_feed', 'apply_staged_env_secret', 'put_file', 'put_agent_definition', 'get_launcher_submission', 'list_launcher_submissions', 'mark_launcher_submission_consumed', 'service_control', 'request_pipeline_refire', 'update_delivery_script', 'update_pipeline_config', 'stage_install']);
 // Raw tools (run_command / write_file) likewise go to their own directory,
 // drained ONLY by the native McpRawToolConsumer. It is the one place that
 // decides, per callId, how the call is answered: with the owner's native
@@ -822,6 +845,56 @@ function envSecretPrecheck(args) {
     return fail(`expectedBytes must be an integer 1..${ENV_SECRET_MAX_STAGE_BYTES}`);
   }
   return null;
+}
+
+// ── put_file pre-check ───────────────────────────────────────────────────
+// Same checks, same order, same messages as validatePutFileArgs in
+// lib/mcp-typed-ops.ts and PutFileCore.validate (authoritative; native also
+// resolves the real path). Never echoes the content.
+const PUT_FILE_ARG_KEYS = ['path', 'contentBase64', 'requestId'];
+const PUT_FILE_PATH_MESSAGE = `path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most ${PUT_FILE_MAX_PATH_CHARS} characters)`;
+const PUT_FILE_BASE64_MESSAGE = 'contentBase64 must be standard base64 with padding (canonical)';
+const PUT_FILE_TOO_LARGE_MESSAGE = `the content is larger than ${PUT_FILE_MAX_BYTES} bytes once decoded`;
+const BASE64_SHAPE_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function isCanonicalAbsolutePath(p, max) {
+  if (typeof p !== 'string' || p.length === 0 || p.length > max || !p.startsWith('/') || p === '/') return false;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(p)) return false;
+  return !p.slice(1).split('/').some((seg) => seg === '' || seg === '.' || seg === '..');
+}
+
+/** Canonical base64 (shape, and the unused bits zero: checked by re-encoding), or null. */
+function decodeBase64Strict(s) {
+  if (!BASE64_SHAPE_RE.test(s)) return null;
+  const buf = Buffer.from(s, 'base64');
+  return buf.toString('base64') === s ? buf : null;
+}
+
+/** null when the arguments pass, else { ok: false, error, code: 'invalid_params' }. */
+function putFilePrecheck(args) {
+  const fail = (error) => ({ ok: false, error, code: 'invalid_params' });
+  if (!isPlainObject(args)) return fail('arguments must be an object');
+  for (const k of Object.keys(args)) {
+    if (!PUT_FILE_ARG_KEYS.includes(k)) return fail(`unknown argument: ${k.slice(0, 40)}`);
+  }
+  if (!isCanonicalAbsolutePath(args.path, PUT_FILE_MAX_PATH_CHARS)) return fail(PUT_FILE_PATH_MESSAGE);
+  if (typeof args.contentBase64 !== 'string') return fail(PUT_FILE_BASE64_MESSAGE);
+  if (args.contentBase64.length > PUT_FILE_MAX_BASE64_CHARS) return fail(PUT_FILE_TOO_LARGE_MESSAGE);
+  const content = decodeBase64Strict(args.contentBase64);
+  if (!content) return fail(PUT_FILE_BASE64_MESSAGE);
+  if (content.length > PUT_FILE_MAX_BYTES) return fail(PUT_FILE_TOO_LARGE_MESSAGE);
+  if (args.requestId !== undefined && (typeof args.requestId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(args.requestId))) {
+    return fail('requestId must match ^[A-Za-z0-9_-]{8,64}$');
+  }
+  return null;
+}
+
+/** put_file: refused when the signed request file would not fit its native cap. */
+function putFileRequestTooLarge(serialized) {
+  return Buffer.byteLength(serialized, 'utf8') > PUT_FILE_REQUEST_MAX_BYTES
+    ? { ok: false, error: `the request is over ${PUT_FILE_REQUEST_MAX_BYTES} bytes once encoded`, code: 'invalid_params' }
+    : null;
 }
 
 /** put_stream_feed: refused when the signed request file would not fit the native cap. */
@@ -931,6 +1004,10 @@ function createFileQueueCallTool(queueDir, bridgeKey) {
       const refused = envSecretPrecheck(args);
       if (refused) return Promise.resolve(refused);
     }
+    if (toolName === 'put_file') {
+      const refused = putFilePrecheck(args);
+      if (refused) return Promise.resolve(refused);
+    }
     const isRead = QUEUE_READ_TOOLS.has(toolName) || DIRECT_READ_TOOLS.has(toolName);
     // Background ingress phase B-1: createDirectReadCallTool asks for the
     // native consumer (typed-requests/) only for a read it answers without RN.
@@ -971,6 +1048,10 @@ function createFileQueueCallTool(queueDir, bridgeKey) {
     const serialized = JSON.stringify({ ...unsigned, mac: requestMac(bridgeKey, unsigned) });
     if (toolName === 'put_stream_feed' || toolName === 'put_agent_definition') {
       const tooLarge = streamFeedRequestTooLarge(serialized, toolName);
+      if (tooLarge) return Promise.resolve(tooLarge);
+    }
+    if (toolName === 'put_file') {
+      const tooLarge = putFileRequestTooLarge(serialized);
       if (tooLarge) return Promise.resolve(tooLarge);
     }
     // tmp + rename: no consumer ever reads a half-written request (both
@@ -4008,6 +4089,10 @@ if (require.main === module) {
     ENV_SECRET_RESULT_TIMEOUT_MS,
     streamFeedRequestTooLarge,
     STREAM_FEED_MAX_BYTES,
+    putFilePrecheck,
+    putFileRequestTooLarge,
+    PUT_FILE_MAX_BYTES,
+    PUT_FILE_REQUEST_MAX_BYTES,
     TYPED_REQUEST_MAX_BYTES,
     GET_RUN_RESULT_MAX_WAIT_MS,
     toolResultBody,

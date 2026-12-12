@@ -577,6 +577,10 @@ declare class TerminalEmulatorModuleType extends NativeModule {
    *  Native reads the staged file, places the value, runs the Codex check and returns the final ToolResult JSON.
    *  No argument or result ever carries the value. */
   applyStagedEnvSecret?(name: string, expectedSha256: string, expectedBytes: number, principal: string, deadlineMs: number, callId: string): Promise<string>;
+  /** put_file (PutFileStore.kt), RN MCP bridge only: the policy deny + idempotency stages. Parse with lib/mcp-put-file.ts parsePutFileResolve. */
+  putFileResolve?(path: string, roots: string[], principal: string, requestId: string | null, sha256: string, bytes: number): Promise<string>;
+  /** put_file write after a tap / rule match: temp file → provenance record → rename. `argsJson` is the client's arguments object. Parse with parsePutFileWriteResult. */
+  putFileWrite?(argsJson: string, principal: string, deadlineMs: number, callId: string, roots: string[], expectedRealPath: string): Promise<string>;
   /** Trusted callers of the launcher ingress (TrustedCallerStore.kt). Status JSON. */
   trustedCallerList?(): Promise<string>;
   /** Register / update an origin's caller (package + 1..4 SHA-256 pins). Status JSON plus `ok`, `code`. */

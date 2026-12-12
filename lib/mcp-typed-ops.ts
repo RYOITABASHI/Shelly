@@ -20,6 +20,9 @@ import type { LoadedUserPolicy } from '@/lib/agent-user-policy-store';
 import { describeApprovalRequest, evaluateActionPolicy } from '@/lib/agent-action-policy';
 import { checkCommandSafety } from '@/lib/command-safety';
 import { canonicalJson, MCP_PRINCIPAL_RE, type Sha256 } from '@/lib/mcp-request-auth';
+import {
+  isCanonicalAbsolutePath, PUT_FILE_MAX_BASE64_CHARS, PUT_FILE_MAX_BYTES, PUT_FILE_MAX_PATH_CHARS, PUT_FILE_OP,
+} from '@/lib/mcp-put-file';
 
 // ── Error codes (plan (c) "Error shape") ──────────────────────────────────
 
@@ -43,6 +46,12 @@ export const TYPED_OP_ERROR_CODES = [
   'busy',
   'launch_failed',
   'unknown_handle',
+  // put_file (RS-2, PutFileCore.kt): the temp file could not be written (no
+  // record, nothing visible) / the provenance record could not be written
+  // (nothing visible) / the final rename failed (the record stays).
+  'write_failed',
+  'audit_failed',
+  'store_failed',
 ] as const;
 export type TypedOpErrorCode = (typeof TYPED_OP_ERROR_CODES)[number];
 
@@ -293,6 +302,83 @@ export function validatePutAgentDefinitionArgs(args: unknown): { ok: true; args:
 /** `agentdef:new` for a create, `agentdef:<agentId>` for an update. */
 export function agentDefinitionRuleTarget(args: PutAgentDefinitionArgs): string {
   return args.mode === 'create' ? AGENT_DEFINITION_TARGET_NEW : `agentdef:${args.agentId}`;
+}
+
+// ── put_file (RS-2) ───────────────────────────────────────────────────────
+
+export { isCanonicalAbsolutePath, PUT_FILE_MAX_BASE64_CHARS, PUT_FILE_MAX_BYTES, PUT_FILE_MAX_PATH_CHARS, PUT_FILE_OP };
+
+const PUT_FILE_KEYS = new Set(['path', 'contentBase64', 'requestId']);
+
+export const PUT_FILE_PATH_MESSAGE = `path must be a canonical absolute file path (no empty, . or .. segments, no trailing slash, no control characters, at most ${PUT_FILE_MAX_PATH_CHARS} characters)`;
+export const PUT_FILE_BASE64_MESSAGE = 'contentBase64 must be standard base64 with padding (canonical)';
+export const PUT_FILE_TOO_LARGE_MESSAGE = `the content is larger than ${PUT_FILE_MAX_BYTES} bytes once decoded`;
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/**
+ * KEEP IN SYNC: PutFileCore.decodeBase64Strict. RFC 4648 §4 base64: length a
+ * multiple of 4, `=` only as the last one or two characters, the unused bits
+ * of the last group zero. Null otherwise.
+ */
+export function decodeBase64Strict(s: string): Uint8Array | null {
+  if (s.length % 4 !== 0) return null;
+  if (s.length === 0) return new Uint8Array(0);
+  const pad = s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0;
+  const out = new Uint8Array((s.length / 4) * 3 - pad);
+  let o = 0;
+  const v = [0, 0, 0, 0];
+  for (let i = 0; i < s.length; i += 4) {
+    const last = i + 4 === s.length;
+    for (let k = 0; k < 4; k += 1) {
+      const ch = s[i + k];
+      if (ch === '=') {
+        if (!last || k < 4 - pad) return null;
+        v[k] = 0;
+      } else {
+        if (last && k >= 4 - pad) return null;
+        const x = B64.indexOf(ch);
+        if (x < 0) return null;
+        v[k] = x;
+      }
+    }
+    if (last && pad === 2 && (v[1] & 0x0f) !== 0) return null;
+    if (last && pad === 1 && (v[2] & 0x03) !== 0) return null;
+    const n = (v[0] << 18) | (v[1] << 12) | (v[2] << 6) | v[3];
+    out[o++] = (n >> 16) & 0xff;
+    if (!(last && pad === 2)) out[o++] = (n >> 8) & 0xff;
+    if (!(last && pad >= 1)) out[o++] = n & 0xff;
+  }
+  return out;
+}
+
+export type PutFileArgs = { path: string; contentBase64: string; requestId: string | null; bytes: number; content: Uint8Array };
+
+/**
+ * KEEP IN SYNC: PutFileCore.validate (same order, same messages; fixture
+ * __tests__/fixtures/mcp-put-file-cases.json). Unknown key → path →
+ * contentBase64 (length cap, canonical base64, decoded cap) → requestId.
+ * Every failure is invalid_params; native validates again before writing.
+ */
+export function validatePutFileArgs(args: unknown): { ok: true; args: PutFileArgs } | { ok: false; refusal: TypedOpRefusal } {
+  const bad = (message: string) => ({ ok: false as const, refusal: { code: 'invalid_params' as const, message } });
+  if (!isPlainRecord(args)) return bad('arguments must be an object');
+  const extra = unknownKey(args, PUT_FILE_KEYS);
+  if (extra !== null) return bad(`unknown argument: ${extra.slice(0, 40)}`);
+  const { path, contentBase64, requestId } = args;
+  if (!isCanonicalAbsolutePath(path, PUT_FILE_MAX_PATH_CHARS)) return bad(PUT_FILE_PATH_MESSAGE);
+  if (typeof contentBase64 !== 'string') return bad(PUT_FILE_BASE64_MESSAGE);
+  if (contentBase64.length > PUT_FILE_MAX_BASE64_CHARS) return bad(PUT_FILE_TOO_LARGE_MESSAGE);
+  const content = decodeBase64Strict(contentBase64);
+  if (!content) return bad(PUT_FILE_BASE64_MESSAGE);
+  if (content.length > PUT_FILE_MAX_BYTES) return bad(PUT_FILE_TOO_LARGE_MESSAGE);
+  if (requestId !== undefined && (typeof requestId !== 'string' || !REQUEST_ID_RE.test(requestId))) {
+    return bad('requestId must match ^[A-Za-z0-9_-]{8,64}$');
+  }
+  return {
+    ok: true,
+    args: { path, contentBase64, requestId: typeof requestId === 'string' ? requestId : null, bytes: content.length, content },
+  };
 }
 
 // ── Binding (ASSUMPTION A4, plan (b)) ─────────────────────────────────────
