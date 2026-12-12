@@ -122,6 +122,179 @@ export function validateGetRunResultArgs(args: unknown): { ok: true; args: GetRu
   };
 }
 
+// ── put_agent_definition (RS-3) ───────────────────────────────────────────
+
+export const PUT_AGENT_DEFINITION_OP = 'put_agent_definition';
+/** Always-allow target of a create (one fixed resource: "a new agent"). */
+export const AGENT_DEFINITION_TARGET_NEW = 'agentdef:new';
+/** McpAlwaysAllowStore TARGET_RES for put_agent_definition (`new` is never an update id). */
+export const AGENT_DEFINITION_TARGET_RE = /^agentdef:[A-Za-z0-9_-]{1,128}$/;
+
+const PUT_AGENT_DEFINITION_KEYS = new Set(['mode', 'agentId', 'definition', 'enabled', 'requestId']);
+/**
+ * The CreateAgentParams fields an MCP client may set (RS-3 fact sheet,
+ * 未確定 1; the reasons are in rs3-seat-result.md). Everything else is an
+ * unknown field. `autonomous` is accepted only as `false`; `continuous` is
+ * refused by name. AgentDefinitionCore.DEFINITION_KEYS lists the same keys.
+ */
+export const AGENT_DEFINITION_FIELDS = [
+  'name',
+  'description',
+  'prompt',
+  'schedule',
+  'tool',
+  'action',
+  'workspaceRoot',
+  'runOn',
+  'autonomous',
+] as const;
+export type AgentDefinitionField = (typeof AGENT_DEFINITION_FIELDS)[number];
+const DEFINITION_FIELD_SET: ReadonlySet<string> = new Set(AGENT_DEFINITION_FIELDS);
+const CREATE_REQUIRED_FIELDS = ['name', 'prompt', 'tool'] as const;
+
+export const AGENT_DEFINITION_LIMITS = { name: 100, description: 2000, prompt: 16000, workspaceRoot: 512, schedule: 64 } as const;
+const MODEL_RE = /^[A-Za-z0-9._:/@+-]{1,100}$/;
+const MODEL_TOOL_TYPES: ReadonlySet<string> = new Set(['gemini-api', 'cerebras', 'groq', 'openrouter', 'perplexity', 'local']);
+const CLI_IDS: ReadonlySet<string> = new Set(['codex', 'claude']);
+const ACTION_TYPES: ReadonlySet<string> = new Set(['draft', 'notify']);
+const RUN_ON: ReadonlySet<string> = new Set(['auto', 'on-device', 'cloud']);
+/** Five cron fields of digits, `*`, `/`, `,` and `-` only; agent-scheduler decides the rest (RN re-check). */
+const CRON_SHAPE_RE = /^[0-9*/,-]{1,16}( [0-9*/,-]{1,16}){4}$/;
+// Control, bidi and zero-width characters; prompt/description may keep \n and \t.
+// eslint-disable-next-line no-control-regex
+const UNSAFE_TEXT_RE = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+// eslint-disable-next-line no-control-regex
+const UNSAFE_LINE_RE = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2069\uFEFF]/;
+
+export type AgentDefinitionTool =
+  | { type: 'cli'; cli: 'codex' | 'claude' }
+  | { type: 'gemini-api' | 'cerebras' | 'groq' | 'openrouter' | 'perplexity' | 'local'; model?: string }
+  | { type: 'auto' };
+
+export type AgentDefinition = {
+  name?: string;
+  description?: string;
+  prompt?: string;
+  schedule?: string | null;
+  tool?: AgentDefinitionTool;
+  action?: { type: 'draft' | 'notify' };
+  workspaceRoot?: string;
+  runOn?: 'auto' | 'on-device' | 'cloud';
+  autonomous?: false;
+};
+
+export type PutAgentDefinitionArgs =
+  | { mode: 'create'; definition: AgentDefinition; enabled: boolean | null; requestId: string | null }
+  | { mode: 'update'; agentId: string; definition: AgentDefinition; enabled: boolean | null; requestId: string | null };
+
+function validateDefinitionField(key: AgentDefinitionField, v: unknown): string | null {
+  const text = (max: number, required: boolean, multiline: boolean) => {
+    if (typeof v !== 'string') return `definition.${key} must be a string`;
+    if (required && v.trim() === '') return `definition.${key} must not be empty`;
+    if (Array.from(v).length > max) return `definition.${key} is longer than ${max} characters`;
+    if ((multiline ? UNSAFE_TEXT_RE : UNSAFE_LINE_RE).test(v)) return `definition.${key} contains control characters`;
+    return null;
+  };
+  switch (key) {
+    case 'name':
+      return text(AGENT_DEFINITION_LIMITS.name, true, false);
+    case 'description':
+      return text(AGENT_DEFINITION_LIMITS.description, false, true);
+    case 'prompt':
+      return text(AGENT_DEFINITION_LIMITS.prompt, true, true);
+    case 'workspaceRoot':
+      return text(AGENT_DEFINITION_LIMITS.workspaceRoot, true, false);
+    case 'schedule':
+      if (v === null) return null;
+      if (typeof v !== 'string' || v.length > AGENT_DEFINITION_LIMITS.schedule || !CRON_SHAPE_RE.test(v)) {
+        return 'definition.schedule must be null or a 5-field cron expression';
+      }
+      return null;
+    case 'runOn':
+      return typeof v === 'string' && RUN_ON.has(v) ? null : 'definition.runOn must be auto, on-device or cloud';
+    case 'autonomous':
+      return v === false ? null : 'definition.autonomous: true is not accepted over MCP (only the owner makes an agent autonomous in the app)';
+    case 'action': {
+      if (!isPlainRecord(v)) return 'definition.action must be an object';
+      const extra = unknownKey(v, new Set(['type']));
+      if (extra !== null) return `definition.action: unknown field ${extra.slice(0, 40)}`;
+      return typeof v.type === 'string' && ACTION_TYPES.has(v.type) ? null : 'definition.action.type must be draft or notify';
+    }
+    case 'tool': {
+      if (!isPlainRecord(v) || typeof v.type !== 'string') return 'definition.tool must be an object with a type';
+      if (v.type === 'auto') return unknownKey(v, new Set(['type'])) === null ? null : 'definition.tool: auto takes no other field';
+      if (v.type === 'cli') {
+        if (unknownKey(v, new Set(['type', 'cli'])) !== null) return 'definition.tool: cli takes only cli';
+        return typeof v.cli === 'string' && CLI_IDS.has(v.cli) ? null : 'definition.tool.cli must be codex or claude';
+      }
+      if (MODEL_TOOL_TYPES.has(v.type)) {
+        if (unknownKey(v, new Set(['type', 'model'])) !== null) return `definition.tool: ${v.type} takes only model`;
+        if (v.model !== undefined && (typeof v.model !== 'string' || !MODEL_RE.test(v.model))) return 'definition.tool.model must match ^[A-Za-z0-9._:/@+-]{1,100}$';
+        return null;
+      }
+      return 'definition.tool.type is not one MCP may set';
+    }
+    default:
+      return 'unknown field';
+  }
+}
+
+/**
+ * Strict arguments of put_agent_definition (RS-3). Unknown top-level or
+ * definition fields → invalid_params; `autonomous: true` and `continuous`
+ * are refused; update needs an existing-looking agentId (never `new`),
+ * create never takes one (the executor picks the id). The native consumer
+ * (AgentDefinitionCore.validate) runs a coarser subset of the same rules;
+ * __tests__/fixtures/mcp-agent-definition-cases.json pins both.
+ */
+export function validatePutAgentDefinitionArgs(args: unknown): { ok: true; args: PutAgentDefinitionArgs } | { ok: false; refusal: TypedOpRefusal } {
+  const bad = (message: string) => ({ ok: false as const, refusal: { code: 'invalid_params' as const, message } });
+  if (!isPlainRecord(args)) return bad('arguments must be an object');
+  const extra = unknownKey(args, PUT_AGENT_DEFINITION_KEYS);
+  if (extra !== null) return bad(`unknown argument: ${extra.slice(0, 40)}`);
+  const { mode, agentId, definition, enabled, requestId } = args;
+  if (mode !== 'create' && mode !== 'update') return bad('mode must be create or update');
+  if (mode === 'create' && agentId !== undefined) return bad('agentId is chosen by Shelly on create; do not send it');
+  if (mode === 'update' && (typeof agentId !== 'string' || !AGENT_ID_RE.test(agentId) || agentId === 'new')) {
+    return bad('update needs agentId matching ^[A-Za-z0-9_-]{1,128}$');
+  }
+  if (enabled !== undefined && typeof enabled !== 'boolean') return bad('enabled must be a boolean');
+  if (requestId !== undefined && (typeof requestId !== 'string' || !REQUEST_ID_RE.test(requestId))) {
+    return bad('requestId must match ^[A-Za-z0-9_-]{8,64}$');
+  }
+  if (!isPlainRecord(definition)) return bad('definition must be an object');
+  if (Object.prototype.hasOwnProperty.call(definition, 'continuous')) return bad('definition.continuous is not accepted over MCP');
+  if (Object.prototype.hasOwnProperty.call(definition, 'autonomous') && definition.autonomous !== false) {
+    return bad('definition.autonomous: true is not accepted over MCP (only the owner makes an agent autonomous in the app)');
+  }
+  const unknownField = Object.keys(definition).find((k) => !DEFINITION_FIELD_SET.has(k));
+  if (unknownField !== undefined) return bad(`definition: unknown field ${unknownField.slice(0, 40)}`);
+  if (mode === 'create') {
+    for (const k of CREATE_REQUIRED_FIELDS) if (!Object.prototype.hasOwnProperty.call(definition, k)) return bad(`definition.${k} is required on create`);
+  } else if (Object.keys(definition).length === 0) {
+    return bad('definition must change at least one field');
+  }
+  for (const k of AGENT_DEFINITION_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(definition, k)) continue;
+    const err = validateDefinitionField(k, definition[k]);
+    if (err) return bad(err);
+  }
+  // Rebuilt from the checked fields only (never the caller's object).
+  const def: AgentDefinition = {};
+  for (const k of AGENT_DEFINITION_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(definition, k)) (def as Record<string, unknown>)[k] = JSON.parse(JSON.stringify(definition[k]));
+  }
+  const common = { definition: def, enabled: typeof enabled === 'boolean' ? enabled : null, requestId: typeof requestId === 'string' ? requestId : null };
+  return mode === 'create'
+    ? { ok: true, args: { mode, ...common } }
+    : { ok: true, args: { mode, agentId: agentId as string, ...common } };
+}
+
+/** `agentdef:new` for a create, `agentdef:<agentId>` for an update. */
+export function agentDefinitionRuleTarget(args: PutAgentDefinitionArgs): string {
+  return args.mode === 'create' ? AGENT_DEFINITION_TARGET_NEW : `agentdef:${args.agentId}`;
+}
+
 // ── Binding (ASSUMPTION A4, plan (b)) ─────────────────────────────────────
 
 /** Security-relevant Agent fields a rule is bound to. Runtime fields

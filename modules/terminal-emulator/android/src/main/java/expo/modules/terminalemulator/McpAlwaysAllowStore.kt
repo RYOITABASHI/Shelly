@@ -65,7 +65,7 @@ object McpAlwaysAllowStore {
      * (run_command, write_file) are deliberately absent and never added here.
      * Keep in step with TYPED_OPS in lib/mcp-always-allow.ts.
      */
-    val TYPED_OPS: Set<String> = setOf("run_agent", "service_control", "request_pipeline_refire", IngressDecision.OP_SUBMIT_INSTRUCTION, IngressDecision.OP_PUT_STREAM_FEED, IngressDecision.OP_APPLY_STAGED_ENV_SECRET)
+    val TYPED_OPS: Set<String> = setOf("run_agent", "service_control", "request_pipeline_refire", IngressDecision.OP_SUBMIT_INSTRUCTION, IngressDecision.OP_PUT_STREAM_FEED, IngressDecision.OP_APPLY_STAGED_ENV_SECRET, IngressDecision.OP_PUT_AGENT_DEFINITION)
 
     /**
      * The one origin whose principals may hold a rule for each op (fact sheet
@@ -81,6 +81,8 @@ object McpAlwaysAllowStore {
         IngressDecision.OP_PUT_STREAM_FEED to IngressOrigin.MCP,
         // A staged secret is placed for an MCP client (StagedEnvSecretCore).
         IngressDecision.OP_APPLY_STAGED_ENV_SECRET to IngressOrigin.MCP,
+        // An agent definition created / changed by an MCP client (AgentDefinitionCore).
+        IngressDecision.OP_PUT_AGENT_DEFINITION to IngressOrigin.MCP,
     )
 
     private val PRINCIPAL_RE = Regex("^[0-9a-f]{32}$")
@@ -98,6 +100,9 @@ object McpAlwaysAllowStore {
         IngressDecision.OP_PUT_STREAM_FEED to Regex("^stream-feed$"),
         // One allow-listed env name per rule (StagedEnvSecretCore.STAGE_FILES).
         IngressDecision.OP_APPLY_STAGED_ENV_SECRET to Regex("^env-secret:(AIDB_API_KEY|LOCAL_LLM_API_KEY)$"),
+        // create = agentdef:new, update = agentdef:<agentId>. An update of the id `new` is
+        // refused by validation, so the two never collide. Same as AGENT_DEFINITION_TARGET_RE in lib/mcp-typed-ops.ts.
+        IngressDecision.OP_PUT_AGENT_DEFINITION to Regex("^agentdef:[A-Za-z0-9_-]{1,128}$"),
     )
     private val RULE_KEYS = setOf("id", "principal", "op", "target", "bind", "label", "createdAt", "actionPolicyPin")
     private val ROOT_KEYS = setOf("version", "rules")

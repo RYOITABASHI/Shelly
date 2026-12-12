@@ -542,6 +542,10 @@ type CreateAgentParams = {
    *  under it before the agent exists). Must be createAgent's own format and
    *  unused; otherwise this throws rather than create an unmarked agent. */
   id?: string;
+  /** Default true. put_agent_definition (lib/mcp-agent-definition.ts) creates
+   *  disabled and enables only after the ingress mark and the provenance
+   *  record were both written. */
+  enabled?: boolean;
 };
 
 export function createAgent(params: CreateAgentParams): Agent {
@@ -590,7 +594,7 @@ function buildAgent(params: CreateAgentParams): Agent {
     ...(params.continuous
       ? { continuous: normalizeContinuousConfig({ ...params.continuous, loopStartedAt: Date.now() }) }
       : {}),
-    enabled: true,
+    enabled: params.enabled ?? true,
     lastRun: null,
     lastResult: null,
     createdAt: Date.now(),
@@ -833,6 +837,38 @@ export async function installAgent(
   runCommand: (cmd: string) => Promise<string>
 ): Promise<void> {
   await materializeAgent(agent, runCommand, true, true, { allowDeletedAgentRegistration: true });
+}
+
+/**
+ * installAgent without arming the alarm: put_agent_definition persists a new
+ * agent disabled; setAgentEnabled(true) arms it later, only after the ingress
+ * mark and the provenance record were written.
+ */
+export async function installAgentWithoutAlarm(
+  agent: Agent,
+  runCommand: (cmd: string) => Promise<string>
+): Promise<void> {
+  await materializeAgent(agent, runCommand, false, true, { allowDeletedAgentRegistration: true });
+}
+
+/**
+ * THE serialization of `~/.shelly/agents/<id>.json`. Every metadata write
+ * goes through it, and put_agent_definition's provenance hash is the SHA-256
+ * of this string for the agent as read back from disk (re-serializing what
+ * this function wrote gives the same bytes).
+ */
+export function agentMetadataJson(agent: Agent): string {
+  return JSON.stringify(agent, null, 2);
+}
+
+/** `~/.shelly/agents/<id>.json` as persisted, or null (missing / unreadable / not an agent). */
+export async function readAgentMetadataFromDisk(
+  agentId: string,
+  runCommand: (cmd: string) => Promise<string>
+): Promise<Agent | null> {
+  if (!isSafeAgentId(agentId)) return null;
+  const disk: unknown = await readAgentDiskState(agentId, runCommand);
+  return isAgentMetadata(disk) && disk.id === agentId ? disk : null;
 }
 
 type MaterializeRunOpts = {
@@ -1174,7 +1210,7 @@ async function materializeAgentBody(
       : agent;
   // The metadata file is the registration record loaded on startup.
   // Publish it only after all executable files and permissions are ready.
-  const metadataWrite = effectiveRunOpts.skipMetadataWrite ? [] : [writeFileCommand(metadataPath, JSON.stringify(metadataAgent, null, 2))];
+  const metadataWrite = effectiveRunOpts.skipMetadataWrite ? [] : [writeFileCommand(metadataPath, agentMetadataJson(metadataAgent))];
   const publishMetadataLast = isLocalPlanAgent(agent);
   const commands = [
     // Deletion markers are authoritative. A run can retain an Agent snapshot
@@ -4231,7 +4267,7 @@ export async function setAgentEnabled(
   const updated: Agent = await withOneShotDiskState({ ...agent, ...changes }, runCommand);
   // Persist the flag so a restart doesn't silently re-enable a paused agent.
   await runCommand(
-    `set -e\n${writeFileCommand(`${agentsDir()}/${agentId}.json`, JSON.stringify(updated, null, 2))}`
+    `set -e\n${writeFileCommand(`${agentsDir()}/${agentId}.json`, agentMetadataJson(updated))}`
   );
   if (isLoop && updated.enabled) {
     // Live shell $HOME, never the JS home cache (see deleteAgent).
@@ -4451,7 +4487,7 @@ async function loadAgentRoster(
       },
       writeAgent: async (agent) => {
         await runCommand(
-          `set -e\n${writeFileCommand(`${agentsDir()}/${agent.id}.json`, JSON.stringify(agent, null, 2))}`
+          `set -e\n${writeFileCommand(`${agentsDir()}/${agent.id}.json`, agentMetadataJson(agent))}`
         );
       },
       cancelAlarm: uninstallSchedule,
@@ -4657,7 +4693,7 @@ function scheduleAgentStartupRepair(
             }
             try {
               await runCommand(
-                `set -e\n${writeFileCommand(`${agentsDir()}/${agent.id}.json`, JSON.stringify(retired, null, 2))}`
+                `set -e\n${writeFileCommand(`${agentsDir()}/${agent.id}.json`, agentMetadataJson(retired))}`
               );
             } catch (error) {
               console.warn('Failed to persist one-shot terminal state during startup repair', agent.id, error);
@@ -4960,7 +4996,7 @@ async function syncAgentRunLogsFromDiskBody(
     }
     try {
       await runCommand(
-        `set -e\n${writeFileCommand(`${agentsDir()}/${a.id}.json`, JSON.stringify(a, null, 2))}`
+        `set -e\n${writeFileCommand(`${agentsDir()}/${a.id}.json`, agentMetadataJson(a))}`
       );
     } catch {
       // ignore — native already persisted the same terminal state
@@ -4978,7 +5014,7 @@ async function syncAgentRunLogsFromDiskBody(
     try {
       // Persist enabled=false so the disable survives a restart.
       await runCommand(
-        `set -e\n${writeFileCommand(`${agentsDir()}/${a.id}.json`, JSON.stringify(a, null, 2))}`
+        `set -e\n${writeFileCommand(`${agentsDir()}/${a.id}.json`, agentMetadataJson(a))}`
       );
     } catch {
       // ignore
@@ -5045,7 +5081,7 @@ async function readAgentRunLogs(
  * Persist a single agent to disk.
  */
 export function generateSaveCommand(agent: Agent): string {
-  const json = JSON.stringify(agent, null, 2);
+  const json = agentMetadataJson(agent);
   const escaped = json.replace(/'/g, "'\\''");
   const dir = agentsDir();
   return `mkdir -p ${shellQuote(dir)} && echo '${escaped}' > ${shellQuote(`${dir}/${agent.id}.json`)}`;

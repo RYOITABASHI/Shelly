@@ -510,6 +510,11 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             processEnvSecret(request, name, claimed, now)
             return
         }
+        // put_agent_definition (AgentDefinitionCore): coarse checks here, then RN decides and executes.
+        if (request.tool == AgentDefinitionCore.OP) {
+            processAgentDefinition(request, name, claimed, now)
+            return
+        }
         // The launcher submission reader (phase 2 D2) is answered here, never handed to RN.
         if (request.tool in LauncherSubmissionCore.READER_OPS) {
             processSubmissionReader(request, claimed)
@@ -692,6 +697,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         svc: ServiceControlDecision.Args? = null,
         install: Boolean = false,
         envSecret: String? = null,
+        agentDef: Boolean = false,
     ) {
         val dest = File(requestsDir, name)
         val token = File(handoffsDir, request.callId)
@@ -701,6 +707,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             install -> installAudit(request, "handed_off")
             envSecret != null -> envSecretAudit(request.principal, "handed_off", envSecret)
             feed -> feedAudit(request.principal, "handed_off")
+            agentDef -> IngressAuditWriter.appendNativeMcpLine(app, "mcp_typed_op_handed_off", agentId, request.principal, null, event = "mcp_put_agent_definition")
             else -> audit("mcp_typed_op_handed_off", agentId, request.principal, null)
         }
         val result = commit {
@@ -722,6 +729,7 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
             install -> installAudit(request, "handoff_failed")
             envSecret != null -> envSecretAudit(request.principal, "handoff_failed", envSecret)
             feed -> feedAudit(request.principal, "handoff_failed")
+            agentDef -> IngressAuditWriter.appendNativeMcpLine(app, "mcp_typed_op_handoff_failed", agentId, request.principal, why, event = "mcp_put_agent_definition")
             else -> audit("mcp_typed_op_handoff_failed", agentId, request.principal, why)
         }
         val refusal = McpHandoffMove.refusalAfterFailure(lexists(claimed), lexists(dest))
@@ -735,6 +743,11 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
                 install -> svcAnswer(request, claimed, McpInstallOpDecision.errorResult(
                     McpInstallOpDecision.Refusal(refusal.code, McpInstallOpDecision.HANDOFF_FAILED_MESSAGE)))
                 feed -> feedRefuse(request, claimed, refusal)
+                agentDef -> {
+                    // The handoff_failed line was just written: answer without a second one.
+                    writeResult(request.callId, AgentDefinitionCore.errorResult(refusal))
+                    delete(claimed)
+                }
                 else -> refuse(request, claimed, refusal, agentId, false)
             }
         } else {
@@ -902,6 +915,33 @@ class McpTypedOpConsumer(context: Context, private val bridgeKey: String) {
         if (!IngressAuditWriter.appendEnvSecretLine(app, principal, code, envName)) {
             Log.w(TAG, "audit line not written (${IngressAuditWriter.ENV_SECRET_KIND} $code)")
         }
+    }
+
+    // ── put_agent_definition (AgentDefinitionCore) ────────────────────────
+    // Native only refuses or hands off; RN matches rules, shows the dialog and executes.
+
+    private fun processAgentDefinition(request: McpTypedOpDecision.Request, name: String, claimed: File, now: Long) {
+        when (val outcome = AgentDefinitionCore.decide(request, agentDefSteps, now)) {
+            is AgentDefinitionCore.Outcome.Refuse -> agentDefRefuse(request, claimed, outcome.refusal, outcome.agentId)
+            is AgentDefinitionCore.Outcome.Handoff -> handOff(request, name, claimed, outcome.agentId, agentDef = true)
+        }
+    }
+
+    private fun agentDefRefuse(request: McpTypedOpDecision.Request, claimed: File, r: McpTypedOpDecision.Refusal, agentId: String?) {
+        if (!IngressAuditWriter.appendNativeMcpLine(app, "mcp_typed_op_refused", agentId, request.principal, r.code, event = "mcp_put_agent_definition")) {
+            Log.w(TAG, "audit line not written (mcp_typed_op_refused ${r.code})")
+        }
+        writeResult(request.callId, AgentDefinitionCore.errorResult(r))
+        delete(claimed)
+        Log.i(TAG, "put_agent_definition refused (${r.code})")
+    }
+
+    private val agentDefSteps = object : AgentDefinitionCore.Steps {
+        override fun typedOpsOn(): Boolean = steps.typedOpsOn()
+        override fun epochCurrent(): Boolean = isCurrent()
+        // Strict (only ENOENT is "off"), as put_stream_feed.
+        override fun halted(): Boolean = StreamFeedStore.haltedStrict(app)
+        override fun rnLive(): Boolean = steps.rnLive()
     }
 
     // ── Launcher submission reader (LauncherSubmissionCore; phase 2 D2) ───

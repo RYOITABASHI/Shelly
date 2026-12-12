@@ -232,7 +232,7 @@ class McpRawToolDecisionTest {
         assertTrue(line != null && line.contains("mcp_run_command"))
         assertNull(IngressAuditWriter.buildNativeMcpLine(0L, "mcp_raw_tool_done", "mcp_run_command", null, null, "exit 0"))
         assertNull(IngressAuditWriter.buildNativeMcpLine(0L, "mcp_raw_tool_done", "rm -rf", null, null, "ok"))
-        // RN-supplied lines still only accept the run_agent event.
-        assertEquals(setOf("mcp_run_agent"), IngressAuditWriter.MCP_EVENTS)
+        // RN-supplied lines accept only the typed-op events (run_agent, put_agent_definition), never a raw tool's.
+        assertEquals(setOf("mcp_run_agent", "mcp_put_agent_definition"), IngressAuditWriter.MCP_EVENTS)
     }
 }
