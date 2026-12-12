@@ -53,6 +53,8 @@ object IngressDecision {
     const val OP_PUT_STREAM_FEED = "put_stream_feed"
     // A value-free staged secret appended to ~/.shelly/agents/.env (StagedEnvSecretCore).
     const val OP_APPLY_STAGED_ENV_SECRET = "apply_staged_env_secret"
+    // Create / update an agent definition (AgentDefinitionCore). Executed by RN.
+    const val OP_PUT_AGENT_DEFINITION = "put_agent_definition"
     // Phase 2 D2: the reader of launcher submissions (LauncherSubmissionCore).
     const val OP_GET_LAUNCHER_SUBMISSION = "get_launcher_submission"
     const val OP_LIST_LAUNCHER_SUBMISSIONS = "list_launcher_submissions"
@@ -94,6 +96,16 @@ object IngressDecision {
         // TARGET to resolve (the name is allow-listed), no action consent /
         // step 7 / idempotency (it starts no run; a repeat is already_present).
         OP_APPLY_STAGED_ENV_SECRET to setOf(
+            Stage.SETTING, Stage.ARGS, Stage.EPOCH, Stage.STOP_ALL, Stage.ALWAYS_ALLOW,
+        ),
+        // put_agent_definition (AgentDefinitionCore). Execution is RN's
+        // (createAgent / updateAgent are RN logic); natively the ALWAYS_ALLOW
+        // stage is only the handoff point: native never matches a rule or
+        // executes for this op. RN re-runs every check, then rule -> dialog ->
+        // not_attended. No TARGET / TAINT / STEP7 / IDEMPOTENT / APPROVE_ALL
+        // natively (RN checks the target agent and requestId; "Skip all
+        // approvals" never applies to this op).
+        OP_PUT_AGENT_DEFINITION to setOf(
             Stage.SETTING, Stage.ARGS, Stage.EPOCH, Stage.STOP_ALL, Stage.ALWAYS_ALLOW,
         ),
         // The launcher submission reader (phase 2 fact sheet §4, D2). No

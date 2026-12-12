@@ -39,10 +39,14 @@ object IngressAuditWriter {
 
     // ---- MCP typed-op lines (pure) -------------------------------------------------
 
+    private const val AGENT_DEFINITION_KIND = "mcp_agent_definition"
+    private const val AGENT_DEFINITION_EVENT = "mcp_put_agent_definition"
+
     /** Kinds an MCP typed-op refusal may write. */
-    val MCP_KINDS: Set<String> = setOf("ingress_tainted_refused", "mcp_typed_op_refused")
+    // "mcp_agent_definition": RN's outcome lines of put_agent_definition (approval_requested, always_allowed, created, updated, provenance_failed, enabled, ...); only with its own event.
+    val MCP_KINDS: Set<String> = setOf("ingress_tainted_refused", "mcp_typed_op_refused", AGENT_DEFINITION_KIND)
     /** Events (the typed op that was refused). */
-    val MCP_EVENTS: Set<String> = setOf("mcp_run_agent")
+    val MCP_EVENTS: Set<String> = setOf("mcp_run_agent", AGENT_DEFINITION_EVENT)
     // `reason`: only on a `foreground_failed` line (McpInstallOpDecision FG_*), same charset as `code`.
     private val MCP_KEYS: Set<String> = setOf("kind", "event", "agentId", "principal", "code", "reason", "callId")
     private val PRESENTATION_PATHS = setOf("native_unlocked", "native_lock_screen")
@@ -99,6 +103,7 @@ object IngressAuditWriter {
         val agentlessOp = agentId == null && kind == event &&
             (kind == "mcp_stage_install" || kind == "mcp_stage_install_result" || kind == "mcp_update_delivery_script" || pipelineConfig)
         if (!agentlessOp && (kind !in MCP_KINDS || event !in MCP_EVENTS)) throw IllegalArgumentException("kind/event")
+        if (kind == AGENT_DEFINITION_KIND && event != AGENT_DEFINITION_EVENT) throw IllegalArgumentException("kind/event")
         val lineAgent = if (o.has("agentId")) o.get("agentId") as? String ?: throw IllegalArgumentException("agentId") else null
         if (lineAgent != agentId) throw IllegalArgumentException("agentId mismatch")
         if (agentId != null && !AGENT_ID_RE.matches(agentId)) throw IllegalArgumentException("agentId")
@@ -246,6 +251,7 @@ object IngressAuditWriter {
     ): String? {
         if (kind !in MCP_KINDS && kind !in NATIVE_MCP_KINDS) return null
         if (event !in NATIVE_MCP_EVENTS) return null
+        if (kind == AGENT_DEFINITION_KIND && event != AGENT_DEFINITION_EVENT) return null
         if (agentId != null && !AGENT_ID_RE.matches(agentId)) return null
         if (principal != null && !PRINCIPAL_RE.matches(principal)) return null
         if (code != null && !CODE_RE.matches(code)) return null

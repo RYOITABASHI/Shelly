@@ -49,6 +49,8 @@ describe('IngressDecision order (Kotlin) == TS mirror', () => {
     expect(stagesIn(listBetween(decision, 'OP_APPLY_STAGED_ENV_SECRET to setOf('))).toEqual([...INGRESS_OP_STAGES.apply_staged_env_secret]);
     expect(INGRESS_OP_STAGES.apply_staged_env_secret).not.toContain('TAINT');
     expect(INGRESS_OP_STAGES.apply_staged_env_secret).not.toContain('APPROVE_ALL');
+    expect(stagesIn(listBetween(decision, 'OP_PUT_AGENT_DEFINITION to setOf('))).toEqual([...INGRESS_OP_STAGES.put_agent_definition]);
+    expect(INGRESS_OP_STAGES.put_agent_definition).not.toContain('APPROVE_ALL');
     for (const s of ['EPOCH', 'TARGET', 'ACTION_CONSENT', 'STEP7']) {
       expect(INGRESS_OP_STAGES.submit_instruction).not.toContain(s);
     }

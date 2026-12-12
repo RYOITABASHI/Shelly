@@ -77,6 +77,38 @@ class IngressAuditWriterTest {
     }
 
     @Test
+    fun acceptsAgentDefinitionOutcomeLines() {
+        val withAgent = IngressAuditWriter.buildMcpLine(
+            ts, "daily",
+            json("kind" to "mcp_agent_definition", "event" to "mcp_put_agent_definition", "agentId" to "daily", "principal" to p, "code" to "created"),
+        )
+        assertNotNull(withAgent)
+        assertEquals("mcp_agent_definition", JSONObject(withAgent!!).getString("kind"))
+        val agentless = IngressAuditWriter.buildMcpLine(
+            ts, null,
+            json("kind" to "mcp_agent_definition", "event" to "mcp_put_agent_definition", "principal" to p, "code" to "approval_requested"),
+        )
+        assertNotNull(agentless)
+        assertFalse(JSONObject(agentless!!).has("agentId"))
+    }
+
+    @Test
+    fun agentDefinitionKindNeedsItsOwnEvent() {
+        assertNull(IngressAuditWriter.buildMcpLine(
+            ts, null,
+            json("kind" to "mcp_agent_definition", "event" to "mcp_run_agent", "principal" to p, "code" to "created"),
+        ))
+        assertNull(IngressAuditWriter.buildNativeMcpLine(ts, "mcp_agent_definition", "mcp_run_agent", null, p, "created"))
+    }
+
+    @Test
+    fun nativeHandedOffLineForAgentDefinitionIsAccepted() {
+        val line = IngressAuditWriter.buildNativeMcpLine(ts, "mcp_typed_op_handed_off", "mcp_put_agent_definition", "daily", p, null)
+        assertNotNull(line)
+        assertEquals("mcp_put_agent_definition", JSONObject(line!!).getString("event"))
+    }
+
+    @Test
     fun agentlessLineHasNoAgentId() {
         val line = IngressAuditWriter.buildMcpLine(ts, null, json("kind" to "mcp_typed_op_refused", "event" to "mcp_run_agent", "code" to "not_attended"))
         assertNotNull(line)

@@ -1,0 +1,145 @@
+{
+  "comment": "Shared TS/Kotlin fixture for put_agent_definition (RS-3). `ts` is lib/mcp-typed-ops.ts validatePutAgentDefinitionArgs (full check), `native` is AgentDefinitionCore.validate (the coarse subset: top-level keys and types, mode, agentId, the definition key allow-list, autonomous/continuous, create-required keys, non-empty update). Native must never accept less than TS refuses in the unsafe direction: every case with ts=ok has native=ok, and every case native refuses TS refuses too. `target` is the always-allow target for an accepted request. Dummy values only.",
+  "definitionKeys": ["name", "description", "prompt", "schedule", "tool", "action", "workspaceRoot", "runOn", "autonomous"],
+  "cases": [
+    {
+      "name": "create minimal",
+      "args": { "mode": "create", "definition": { "name": "Digest", "prompt": "Summarize the notes", "tool": { "type": "gemini-api" } } },
+      "ts": "ok", "native": "ok", "target": "agentdef:new"
+    },
+    {
+      "name": "create full allow-list, enabled and requestId",
+      "args": {
+        "mode": "create",
+        "definition": {
+          "name": "Digest", "description": "d", "prompt": "p\nline two", "schedule": "0 9 * * 1,5",
+          "tool": { "type": "cli", "cli": "codex" }, "action": { "type": "draft" }, "workspaceRoot": "~/work/notes",
+          "runOn": "auto", "autonomous": false
+        },
+        "enabled": true,
+        "requestId": "req-0001-abcd"
+      },
+      "ts": "ok", "native": "ok", "target": "agentdef:new"
+    },
+    {
+      "name": "update one field",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "prompt": "new prompt" } },
+      "ts": "ok", "native": "ok", "target": "agentdef:agent-abc123"
+    },
+    {
+      "name": "update enable only needs a definition change",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": {}, "enabled": true },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "update with schedule null",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "schedule": null }, "enabled": false },
+      "ts": "ok", "native": "ok", "target": "agentdef:agent-abc123"
+    },
+    {
+      "name": "autonomous true refused",
+      "args": { "mode": "create", "definition": { "name": "a", "prompt": "p", "tool": { "type": "auto" }, "autonomous": true } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "autonomous as a string refused",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "autonomous": "false" } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "continuous refused",
+      "args": { "mode": "create", "definition": { "name": "a", "prompt": "p", "tool": { "type": "auto" }, "continuous": { "cooldownMs": 60000 } } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "continuous null refused too",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "continuous": null } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "unknown definition field",
+      "args": { "mode": "create", "definition": { "name": "a", "prompt": "p", "tool": { "type": "auto" }, "orchestration": { "steps": [] } } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "id inside definition refused",
+      "args": { "mode": "create", "definition": { "id": "agent-x", "name": "a", "prompt": "p", "tool": { "type": "auto" } } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "enabled inside definition refused",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "enabled": true } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "unknown top-level argument",
+      "args": { "mode": "create", "definition": { "name": "a", "prompt": "p", "tool": { "type": "auto" } }, "force": true },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "create with agentId refused",
+      "args": { "mode": "create", "agentId": "agent-abc123", "definition": { "name": "a", "prompt": "p", "tool": { "type": "auto" } } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "update without agentId",
+      "args": { "mode": "update", "definition": { "prompt": "p" } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "update of the id new",
+      "args": { "mode": "update", "agentId": "new", "definition": { "prompt": "p" } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "bad mode",
+      "args": { "mode": "delete", "agentId": "agent-abc123", "definition": {} },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "create missing tool",
+      "args": { "mode": "create", "definition": { "name": "a", "prompt": "p" } },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "definition not an object",
+      "args": { "mode": "create", "definition": "name=a" },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "enabled not a boolean",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "prompt": "p" }, "enabled": "yes" },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "bad requestId",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "prompt": "p" }, "requestId": "x" },
+      "ts": "invalid_params", "native": "invalid_params"
+    },
+    {
+      "name": "action webhook refused (full check only)",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "action": { "type": "webhook", "webhookUrl": "https://example.com/h" } } },
+      "ts": "invalid_params", "native": "ok"
+    },
+    {
+      "name": "tool with textOnly refused (full check only)",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "tool": { "type": "cli", "cli": "codex", "textOnly": true } } },
+      "ts": "invalid_params", "native": "ok"
+    },
+    {
+      "name": "schedule one-shot refused (full check only)",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "schedule": "@in 300000" } },
+      "ts": "invalid_params", "native": "ok"
+    },
+    {
+      "name": "empty prompt refused (full check only)",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "prompt": "  " } },
+      "ts": "invalid_params", "native": "ok"
+    },
+    {
+      "name": "name with a newline refused (full check only)",
+      "args": { "mode": "update", "agentId": "agent-abc123", "definition": { "name": "a\nb" } },
+      "ts": "invalid_params", "native": "ok"
+    }
+  ]
+}

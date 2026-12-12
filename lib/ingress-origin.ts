@@ -118,6 +118,9 @@ export const INGRESS_OP_STAGES: Readonly<Record<string, readonly IngressStage[]>
   // A staged secret placed into .env (StagedEnvSecretCore): no APPROVE_ALL;
   // only a per-name always-allow rule or a tap places it.
   apply_staged_env_secret: ['SETTING', 'ARGS', 'EPOCH', 'STOP_ALL', 'ALWAYS_ALLOW'],
+  // RS-3 put_agent_definition (AgentDefinitionCore): natively ALWAYS_ALLOW is
+  // only the handoff point; RN matches the rule, asks and executes. No APPROVE_ALL.
+  put_agent_definition: ['SETTING', 'ARGS', 'EPOCH', 'STOP_ALL', 'ALWAYS_ALLOW'],
   // Phase 2 D2: the launcher submission reader. No always-allow, no approval tap.
   get_launcher_submission: ['SETTING', 'ARGS', 'EPOCH', 'STOP_ALL'],
   list_launcher_submissions: ['SETTING', 'ARGS', 'EPOCH', 'STOP_ALL'],

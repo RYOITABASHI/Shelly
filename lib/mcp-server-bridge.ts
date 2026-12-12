@@ -79,7 +79,10 @@ import {
 } from '@/lib/mcp-always-allow';
 import {
   agentBindingHash,
+  agentDefinitionRuleTarget,
   buildRunResultResponse,
+  PUT_AGENT_DEFINITION_OP,
+  validatePutAgentDefinitionArgs,
   classifyRunAgentDeny,
   declaredActions,
   findIdempotentTicket,
@@ -98,6 +101,13 @@ import {
   type TypedOpErrorCode,
   type TypedOpRefusal,
 } from '@/lib/mcp-typed-ops';
+import {
+  defaultAgentDefinitionDeps,
+  executePutAgentDefinition,
+  rememberAgentDefinition,
+  rememberedAgentDefinition,
+  type AgentDefinitionResult,
+} from '@/lib/mcp-agent-definition';
 import { ARTICLE_PIPELINE_FILE_MAX_BYTES } from '@/lib/agent-article-pipeline-file';
 import {
   parseStreamFeedStoreResult, STREAM_FEED_OP, STREAM_FEED_TARGET, validateStreamFeedArgs,
@@ -1120,6 +1130,8 @@ async function callTool(
       return streamFeedTool(args, epoch, ingress, callId, deadlineMs);
     case 'apply_staged_env_secret':
       return envSecretTool(args, epoch, ingress, callId, deadlineMs);
+    case 'put_agent_definition':
+      return agentDefinitionTool(args, epoch, ingress, callId, deadlineMs);
     case 'get_run_result':
       return getRunResultTool(args, epoch, ingress);
     default:
@@ -2082,6 +2094,191 @@ async function envSecretTool(
     return await place({ via: 'tap' });
   } catch {
     return refuse('native_error', 'the key could not be placed');
+  }
+}
+
+/**
+ * put_agent_definition (RS-3, lib/mcp-agent-definition.ts): creates or changes
+ * one agent definition. It arrives here only through the native consumer's
+ * handoff (AgentDefinitionCore.kt: setting, arguments, epoch, STOP-ALL, then
+ * RN live). Order here: setting → arguments (full check) → epoch → STOP-ALL →
+ * deadline → target (update: the agent exists) → policy deny (POLICY-001 on
+ * the resulting action; classifyRunAgentDeny) → requestId → (1) always-allow
+ * rule for (principal, put_agent_definition, `agentdef:new` /
+ * `agentdef:<id>`), only when the policy could be judged → (2) not_attended
+ * when Shelly is not in the foreground → (3) the dialog. NO "Skip all
+ * approvals" step: a definition written over MCP is external content. Every
+ * check is repeated right before the execution, which marks the agent first
+ * (nothing is created or changed without the mark).
+ */
+async function agentDefinitionTool(
+  args: Record<string, unknown>, epoch: number, ingress: McpIngress, callId: string,
+  deadlineMs: number,
+): Promise<ToolResult> {
+  const audit = async (kind: 'mcp_typed_op_refused' | 'mcp_agent_definition', code: string, agentId?: string): Promise<void> => {
+    try {
+      const line = { kind, event: 'mcp_put_agent_definition', principal: ingress.principal, code, ...(agentId ? { agentId } : {}) };
+      const ok = await TerminalEmulator.appendMcpIngressAudit?.(agentId ?? null, JSON.stringify(line));
+      if (!ok) logError('MCPBridge', `put_agent_definition audit line not written (${code})`);
+    } catch {
+      logError('MCPBridge', `put_agent_definition audit line not written (${code})`);
+    }
+  };
+  const rawAgentId = typeof args?.agentId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(args.agentId) ? args.agentId : undefined;
+  const refuse = async (code: string, error: string): Promise<ToolResult> => {
+    if (epoch !== queueEpoch) {
+      await audit('mcp_typed_op_refused', 'revoked', rawAgentId);
+      return { ok: false, error: REVOKED_ERROR, code: 'revoked' };
+    }
+    await audit('mcp_typed_op_refused', code, rawAgentId);
+    return { ok: false, error, code: code as ToolErrorCode };
+  };
+  const HALTED = 'all agents are stopped (STOP-ALL is on); nothing was created or changed';
+
+  if (!typedOpsEnabled()) return refuse('disabled', TYPED_OPS_DISABLED_MESSAGE);
+  const valid = validatePutAgentDefinitionArgs(args);
+  if ('refusal' in valid) return refuse(valid.refusal.code, valid.refusal.message);
+  const a = valid.args;
+  if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+  if (await stopAllActive()) return refuse('halted', HALTED);
+  if (Date.now() >= deadlineMs) return refuse('timeout', 'the request expired before it could be shown for approval');
+
+  const existing = a.mode === 'update' ? useAgentStore.getState().agents.find((x) => x.id === a.agentId) ?? null : null;
+  if (a.mode === 'update' && !existing) return refuse('unknown_agent', 'no agent with that id (see list_agents)');
+  if (existing && (existing.autonomous === true || existing.continuous)) {
+    return refuse('policy_denied', 'this agent is autonomous or continuous; only the owner changes it, in the app');
+  }
+  // The scheduler decides which cron shapes it can arm (the argument check only checked the grammar).
+  if (typeof a.definition.schedule === 'string') {
+    const { cronToIntervalMs } = await import('@/lib/agent-scheduler');
+    if (cronToIntervalMs(a.definition.schedule) === null) return refuse('invalid_params', 'definition.schedule is not a schedule Shelly can arm');
+  }
+  const policy = await userPolicy();
+  const deny = classifyRunAgentDeny({
+    agentId: a.mode === 'update' ? a.agentId : 'agentdef-new',
+    agent: { action: a.definition.action ?? existing?.action, actions: existing?.actions },
+    halted: false,
+    tainted: false,
+    policy,
+    homeDir: homeDir(),
+  });
+  if (deny.refusal) return refuse(deny.refusal.code, deny.refusal.message);
+
+  const remembered = rememberedAgentDefinition(ingress.principal, a, Date.now());
+  if (remembered?.kind === 'conflict') return refuse('invalid_params', 'requestId was already used for another request');
+  if (remembered?.kind === 'same') {
+    const prior = await remembered.result;
+    return 'data' in prior ? { ok: true, data: { ...prior.data, existing: true } } : { ok: false, error: prior.error, code: prior.code as ToolErrorCode };
+  }
+
+  const op = PUT_AGENT_DEFINITION_OP;
+  const target = agentDefinitionRuleTarget(a);
+  const principalTag = ingress.principal.slice(0, 8);
+  const ruleGone = 'the always-allow rule no longer applies (removed, or the rules became unreadable); call put_agent_definition again';
+
+  const execute = async (auth: { via: 'tap' } | { via: 'rule'; ruleId: string }): Promise<ToolResult> => {
+    if (auth.via === 'rule') {
+      if (!(await mcpAlwaysAllowMatches(ingress.principal, op, target, null))) return refuse('target_changed', ruleGone);
+      const still = findAlwaysAllowMatch((await listMcpAlwaysAllowRules()).rules, ingress.principal, op, target, null);
+      if (!still || still.id !== auth.ruleId) return refuse('target_changed', ruleGone);
+    }
+    if (!typedOpsEnabled()) return refuse('disabled', TYPED_OPS_DISABLED_MESSAGE);
+    if (await stopAllActive()) return refuse('halted', HALTED);
+    if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+    if (Date.now() >= deadlineMs) return refuse('timeout', 'the request expired before the definition could be written');
+    if (a.mode === 'update' && !useAgentStore.getState().agents.some((x) => x.id === a.agentId)) {
+      return refuse('unknown_agent', 'no agent with that id (see list_agents)');
+    }
+    const again = rememberedAgentDefinition(ingress.principal, a, Date.now());
+    if (again?.kind === 'conflict') return refuse('invalid_params', 'requestId was already used for another request');
+    let pending: Promise<AgentDefinitionResult>;
+    if (again?.kind === 'same') {
+      pending = again.result;
+    } else {
+      const deps = await defaultAgentDefinitionDeps(
+        async (cmd) => {
+          const r = await execCommand(cmd, 120_000);
+          if (r.exitCode !== 0) throw new Error(r.stderr || `exit ${r.exitCode}`);
+          return r.stdout;
+        },
+        (code, agentId) => audit('mcp_agent_definition', code, agentId),
+      );
+      pending = executePutAgentDefinition(a, ingress.principal, callId, deps);
+      rememberAgentDefinition(ingress.principal, a, Date.now(), pending);
+    }
+    // From here the request has run: answer its result regardless of the epoch.
+    const r = await pending;
+    if ('error' in r) {
+      logInfo('MCPBridge', `put_agent_definition ${a.mode} failed (${r.code}, principal=${principalTag})`);
+      return { ok: false, error: r.error, code: r.code as ToolErrorCode };
+    }
+    logInfo('MCPBridge', `put_agent_definition ${a.mode} ${r.data.agentId} done (enabled=${r.data.enabled}, principal=${principalTag})`);
+    return { ok: true, data: { ...r.data, ...(again?.kind === 'same' ? { existing: true } : {}) } };
+  };
+
+  try {
+    // 1. always-allow rule — only when the policy could be judged for the declared action.
+    if (deny.ruleEligible && await mcpAlwaysAllowMatches(ingress.principal, op, target, null)) {
+      const rule = findAlwaysAllowMatch((await listMcpAlwaysAllowRules()).rules, ingress.principal, op, target, null);
+      if (rule) {
+        logInfo('MCPBridge', `always-allow rule ${rule.id} matched put_agent_definition ${target} (principal=${principalTag})`);
+        await audit('mcp_agent_definition', 'always_allowed', rawAgentId);
+        return await execute({ via: 'rule', ruleId: rule.id });
+      }
+      logError('MCPBridge', 'always-allow rule matched put_agent_definition but could not be listed; asking instead');
+    }
+
+    // No "Skip all approvals" step: the definition is external content.
+
+    // 2. Nobody to ask: refuse at once.
+    const notAttended = 'Shelly is not in the foreground on the phone and no always-allow rule matches; nobody can approve this now';
+    if (!appIsForeground()) return await refuse('not_attended', notAttended);
+
+    // 3. Dialog (deny / once / always allow this client for this target).
+    await audit('mcp_agent_definition', 'approval_requested', rawAgentId);
+    if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+    if (!appIsForeground()) return await refuse('not_attended', notAttended);
+    const dialogBudgetMs = Math.min(approvalTimeoutMs, deadlineMs - Date.now() - DIALOG_DEADLINE_MARGIN_MS);
+    if (!(dialogBudgetMs > 0)) return refuse('timeout', 'the request expired before it could be shown for approval');
+    const d = a.definition;
+    const label = a.mode === 'create'
+      ? t('mcp.agent_definition_rule_label_new')
+      : t('mcp.agent_definition_rule_label_update', { agent: a.agentId }).slice(0, 64); // MAX_LABEL_CHARS
+    const promptPreview = typeof d.prompt === 'string' ? (d.prompt.length > 300 ? `${d.prompt.slice(0, 300)}…` : d.prompt) : '—';
+    const { decision } = await requestApprovalDetailed({
+      kind: 'put_agent_definition',
+      summary: a.mode === 'create'
+        ? t('mcp.approval_agent_definition_create')
+        : t('mcp.approval_agent_definition_update', { agent: existing?.name ?? a.agentId }),
+      detail: t('mcp.approval_agent_definition_detail', {
+        fields: Object.keys(d).join(', '),
+        name: d.name ?? existing?.name ?? '—',
+        tool: d.tool?.type ?? '—',
+        schedule: d.schedule === undefined ? '—' : d.schedule ?? 'manual',
+        enabled: a.enabled === null ? '—' : String(a.enabled),
+        prompt: promptPreview,
+      }),
+      origin: ingress,
+      ...(deny.ruleEligible ? { alwaysAllowable: { op, targetLabel: label } } : {}),
+    }, dialogBudgetMs, approvalTimeoutMs, callId);
+    if (epoch !== queueEpoch) return refuse('revoked', REVOKED_ERROR);
+    if (decision === 'deny') return refuse('denied', 'denied by user (or timed out waiting for a response)');
+    if (Date.now() >= deadlineMs) return refuse('timeout', 'the approval came after the request expired');
+    if (decision === 'always' && deny.ruleEligible) {
+      const added = await addMcpAlwaysAllowRule(ingress.principal, op, target, null, label, null, callId);
+      if (added.ok) {
+        logInfo('MCPBridge', `always-allow rule ${added.id} ${added.code} for put_agent_definition ${target} (principal=${principalTag})`);
+        await audit('mcp_agent_definition', 'always_allow_saved', rawAgentId);
+      } else {
+        logError('MCPBridge', `always-allow rule not saved (${added.code}); writing once`);
+        await audit('mcp_agent_definition', 'always_allow_not_saved', rawAgentId);
+        showToast('mcp.always_allow_not_saved_agent_definition', 'The "always allow" rule could not be saved. The definition is written this once.');
+      }
+    }
+    // A tap authorized this call itself (once or always): no rule re-match.
+    return await execute({ via: 'tap' });
+  } catch {
+    return refuse('native_error', 'the agent definition could not be written');
   }
 }
 
@@ -3077,7 +3274,7 @@ let stopped = true;
 const inFlightRequestFiles = new Set<string>();
 
 /** Typed ops arrive in requests/ only through the native consumer's handoff. */
-const TYPED_REQUEST_TOOLS: ReadonlySet<string> = new Set(['run_agent', 'put_stream_feed', 'apply_staged_env_secret']);
+const TYPED_REQUEST_TOOLS: ReadonlySet<string> = new Set(['run_agent', 'put_stream_feed', 'apply_staged_env_secret', 'put_agent_definition']);
 /** So do raw tools (McpRawToolConsumer, scripts/shelly-mcp-server.js RAW_REQUEST_TOOLS). */
 const RAW_REQUEST_TOOLS: ReadonlySet<string> = new Set(['run_command', 'write_file']);
 export const HANDOFFS_DIR = `${QUEUE_DIR}/handoffs`;
