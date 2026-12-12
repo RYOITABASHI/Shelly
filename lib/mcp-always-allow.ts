@@ -28,6 +28,7 @@ import { logInfo, logWarn } from '@/lib/debug-logger';
 import { SERVICE_CONTROL_TARGET_RE, serviceControlRuleTarget, validateServiceControlArgs } from '@/lib/mcp-service-control';
 import { PIPELINE_REFIRE_TARGET_RE, pipelineRefireRuleTarget, validatePipelineRefireArgs } from '@/lib/mcp-pipeline-refire';
 import { AGENT_DEFINITION_TARGET_RE, agentDefinitionRuleTarget, validatePutAgentDefinitionArgs } from '@/lib/mcp-typed-ops';
+import { PUT_FILE_TARGET_RE } from '@/lib/mcp-put-file';
 import {
   INGRESS_ORIGIN_LAUNCHER,
   INGRESS_ORIGIN_MCP,
@@ -36,7 +37,7 @@ import {
 } from '@/lib/ingress-origin';
 
 /** Keep in step with McpAlwaysAllowStore.TYPED_OPS. */
-export const TYPED_OPS = ['run_agent', 'service_control', 'request_pipeline_refire', 'submit_instruction', 'put_stream_feed', 'apply_staged_env_secret', 'put_agent_definition'] as const;
+export const TYPED_OPS = ['run_agent', 'service_control', 'request_pipeline_refire', 'submit_instruction', 'put_stream_feed', 'apply_staged_env_secret', 'put_agent_definition', 'put_file'] as const;
 export type TypedOp = (typeof TYPED_OPS)[number];
 
 /**
@@ -52,6 +53,7 @@ export const OP_ORIGINS: Readonly<Record<TypedOp, IngressOriginName>> = {
   put_stream_feed: INGRESS_ORIGIN_MCP,
   apply_staged_env_secret: INGRESS_ORIGIN_MCP,
   put_agent_definition: INGRESS_ORIGIN_MCP,
+  put_file: INGRESS_ORIGIN_MCP,
 };
 
 /** The principal is of the origin [op] belongs to. */
@@ -77,6 +79,8 @@ const TARGET_RES: Record<TypedOp, RegExp> = {
   apply_staged_env_secret: /^env-secret:(AIDB_API_KEY|LOCAL_LLM_API_KEY)$/,
   // RS-3: `agentdef:new` (create) or `agentdef:<agentId>` (update; `new` is never an update id).
   put_agent_definition: AGENT_DEFINITION_TARGET_RE,
+  // One REAL directory, non-recursive (PutFileCore.TARGET_RE, lib/mcp-put-file.ts).
+  put_file: PUT_FILE_TARGET_RE,
 };
 const RULE_ID_RE = /^r_[0-9a-f]{16}$/;
 const BIND_RE = /^[0-9a-f]{64}$/;
@@ -148,6 +152,10 @@ export function normalizeTarget(op: unknown, args: unknown): string | null {
       const valid = validatePutAgentDefinitionArgs(args);
       return valid.ok ? agentDefinitionRuleTarget(valid.args) : null;
     }
+    case 'put_file':
+      // The target is the REAL parent dir, known only after native resolves
+      // the path (lib/mcp-put-file.ts putFileRuleTarget); never from the args.
+      return null;
     default:
       return null;
   }

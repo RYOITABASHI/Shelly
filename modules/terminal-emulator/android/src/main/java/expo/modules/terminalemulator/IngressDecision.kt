@@ -59,6 +59,8 @@ object IngressDecision {
     const val OP_GET_LAUNCHER_SUBMISSION = "get_launcher_submission"
     const val OP_LIST_LAUNCHER_SUBMISSIONS = "list_launcher_submissions"
     const val OP_MARK_LAUNCHER_SUBMISSION_CONSUMED = "mark_launcher_submission_consumed"
+    // RS-2: one file written inside the home dir / a registered repo (PutFileCore).
+    const val OP_PUT_FILE = "put_file"
 
     /**
      * The stages each op runs, in [ORDER]. run_agent's APPROVE_ALL is RN's
@@ -116,6 +118,16 @@ object IngressDecision {
         OP_GET_LAUNCHER_SUBMISSION to setOf(Stage.SETTING, Stage.ARGS, Stage.EPOCH, Stage.STOP_ALL),
         OP_LIST_LAUNCHER_SUBMISSIONS to setOf(Stage.SETTING, Stage.ARGS, Stage.EPOCH, Stage.STOP_ALL),
         OP_MARK_LAUNCHER_SUBMISSION_CONSUMED to setOf(Stage.SETTING, Stage.ARGS, Stage.EPOCH, Stage.STOP_ALL),
+        // put_file (PutFileCore, RS-2). The content is external input: no TAINT
+        // stage to pass and no APPROVE_ALL (the blanket switch never covers it).
+        // STEP7 is its policy deny stage (outside the roots after symlinks, a
+        // control area, a symlink / hard-linked leaf, a missing parent): final,
+        // and before any rule. IDEMPOTENT: a repeated principal + requestId
+        // returns the earlier result. ALWAYS_ALLOW: `filedir:<real parent>`.
+        // No TARGET stage: the path is resolved by STEP7 (after STOP-ALL).
+        OP_PUT_FILE to setOf(
+            Stage.SETTING, Stage.ARGS, Stage.EPOCH, Stage.STOP_ALL, Stage.STEP7, Stage.IDEMPOTENT, Stage.ALWAYS_ALLOW,
+        ),
     )
 
     /**

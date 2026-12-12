@@ -2249,6 +2249,68 @@ class TerminalEmulatorModule : Module() {
         // file itself, re-checks STOP-ALL / the deadline, writes the audit lines
         // and runs the Codex check. Returns the final ToolResult JSON. The
         // value never crosses into JS: no argument or result carries it.
+        // put_file (PutFileCore / PutFileStore, RS-2), for the RN MCP bridge only
+        // (a request the native consumer handed off: no rule matched natively).
+        // putFileResolve: the policy deny stage and the idempotency stage, before
+        // the rule / dialog. Returns {ok:false, code, error} | {ok:true, existing:{…}}
+        // | {ok:true, realPath, pathSha256, target}. The real path goes to RN only
+        // (shown in the approval dialog); never to a log, an audit line or the client.
+        AsyncFunction("putFileResolve") Coroutine { path: String, roots: List<String>, principal: String, requestId: String?, sha256: String, bytes: Double ->
+            withContext(Dispatchers.IO) {
+                val ctx = requireReactContext()
+                fun err(r: McpTypedOpDecision.Refusal) = org.json.JSONObject().put("ok", false).put("code", r.code).put("error", r.message).toString()
+                when (val r = PutFileStore.resolve(ctx, path, roots)) {
+                    is PutFileCore.Resolved -> {
+                        val prior = if (requestId != null && McpAlwaysAllowStore.isValidPrincipal(principal)) PutFileStore.existing(ctx, principal, requestId) else null
+                        if (prior != null) {
+                            if (prior.pathSha256 == r.pathSha256 && prior.sha256 == sha256 && bytes.isFinite() && prior.bytes.toDouble() == bytes) {
+                                org.json.JSONObject().put("ok", true).put("existing", org.json.JSONObject()
+                                    .put("pathSha256", prior.pathSha256).put("sha256", prior.sha256).put("bytes", prior.bytes)).toString()
+                            } else {
+                                err(PutFileCore.REQUEST_ID_REUSED)
+                            }
+                        } else {
+                            org.json.JSONObject().put("ok", true).put("realPath", r.realPath).put("pathSha256", r.pathSha256)
+                                .put("target", r.target ?: org.json.JSONObject.NULL).toString()
+                        }
+                    }
+                    is McpTypedOpDecision.Refusal -> err(r)
+                    else -> err(PutFileCore.policyDenied("could not resolve the path"))
+                }
+            }
+        }
+
+        // putFileWrite: after a tap (or an RN-side rule match). Native validates
+        // again, re-resolves (must still be [expectedRealPath]) and writes in the
+        // fixed order (temp file → provenance record → rename). Resolves the
+        // ToolResult JSON: {ok:true, data:{pathSha256, sha256, bytes, requestId?, existing?}} | {ok:false, error, code}.
+        // [argsJson]: the tool's arguments object exactly as the client sent it.
+        AsyncFunction("putFileWrite") Coroutine { argsJson: String, principal: String, deadlineMs: Double, callId: String, roots: List<String>, expectedRealPath: String ->
+            withContext(Dispatchers.IO) {
+                val ctx = requireReactContext()
+                val args = try { org.json.JSONObject(argsJson) } catch (e: Exception) { null }
+                if (args == null || !deadlineMs.isFinite() || !McpAlwaysAllowStore.isValidPrincipal(principal)) {
+                    PutFileCore.errorResult(McpTypedOpDecision.Refusal("invalid_params", "invalid arguments"))
+                } else if (!IngressHaltCoordinator.begin(ctx, callId, IngressHaltCoordinator.State.STARTED, PutFileCore.OP)) {
+                    PutFileCore.errorResult(PutFileCore.HALTED)
+                } else {
+                    val deadline = if (deadlineMs > 0) deadlineMs.toLong() else 0L
+                    when (val checked = PutFileCore.validate(args)) {
+                        is PutFileCore.Args -> when (val w = PutFileStore.write(ctx, checked, expectedRealPath, roots, principal, callId, deadline)) {
+                            is PutFileStore.WriteResult.Written -> PutFileCore.writtenResult(w.pathSha256, w.sha256, w.bytes, checked.requestId, existing = false)
+                            is PutFileStore.WriteResult.Existing -> PutFileCore.writtenResult(w.remembered.pathSha256, w.remembered.sha256, w.remembered.bytes, w.remembered.requestId, existing = true)
+                            is PutFileStore.WriteResult.Refused -> PutFileCore.errorResult(w.refusal)
+                        }
+                        is McpTypedOpDecision.Refusal -> {
+                            IngressAuditWriter.appendPutFileLine(ctx, principal, checked.code, null, null, null)
+                            PutFileCore.errorResult(checked)
+                        }
+                        else -> PutFileCore.errorResult(McpTypedOpDecision.Refusal("invalid_params", "invalid arguments"))
+                    }
+                }
+            }
+        }
+
         AsyncFunction("applyStagedEnvSecret") Coroutine { name: String, expectedSha256: String, expectedBytes: Double, principal: String, deadlineMs: Double, callId: String ->
             withContext(Dispatchers.IO) {
                 val ctx = requireReactContext()

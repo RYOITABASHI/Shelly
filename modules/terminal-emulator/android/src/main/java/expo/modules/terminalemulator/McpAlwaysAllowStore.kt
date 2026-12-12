@@ -65,7 +65,7 @@ object McpAlwaysAllowStore {
      * (run_command, write_file) are deliberately absent and never added here.
      * Keep in step with TYPED_OPS in lib/mcp-always-allow.ts.
      */
-    val TYPED_OPS: Set<String> = setOf("run_agent", "service_control", "request_pipeline_refire", IngressDecision.OP_SUBMIT_INSTRUCTION, IngressDecision.OP_PUT_STREAM_FEED, IngressDecision.OP_APPLY_STAGED_ENV_SECRET, IngressDecision.OP_PUT_AGENT_DEFINITION)
+    val TYPED_OPS: Set<String> = setOf("run_agent", "service_control", "request_pipeline_refire", IngressDecision.OP_SUBMIT_INSTRUCTION, IngressDecision.OP_PUT_STREAM_FEED, IngressDecision.OP_APPLY_STAGED_ENV_SECRET, IngressDecision.OP_PUT_AGENT_DEFINITION, IngressDecision.OP_PUT_FILE)
 
     /**
      * The one origin whose principals may hold a rule for each op (fact sheet
@@ -83,6 +83,8 @@ object McpAlwaysAllowStore {
         IngressDecision.OP_APPLY_STAGED_ENV_SECRET to IngressOrigin.MCP,
         // An agent definition created / changed by an MCP client (AgentDefinitionCore).
         IngressDecision.OP_PUT_AGENT_DEFINITION to IngressOrigin.MCP,
+        // put_file (PutFileCore, RS-2) is called by an MCP client.
+        IngressDecision.OP_PUT_FILE to IngressOrigin.MCP,
     )
 
     private val PRINCIPAL_RE = Regex("^[0-9a-f]{32}$")
@@ -103,6 +105,8 @@ object McpAlwaysAllowStore {
         // create = agentdef:new, update = agentdef:<agentId>. An update of the id `new` is
         // refused by validation, so the two never collide. Same as AGENT_DEFINITION_TARGET_RE in lib/mcp-typed-ops.ts.
         IngressDecision.OP_PUT_AGENT_DEFINITION to Regex("^agentdef:[A-Za-z0-9_-]{1,128}$"),
+        // One REAL directory, non-recursive (PutFileCore.TARGET_RE; ≤ 512 chars, canonical, no control characters).
+        IngressDecision.OP_PUT_FILE to PutFileCore.TARGET_RE,
     )
     private val RULE_KEYS = setOf("id", "principal", "op", "target", "bind", "label", "createdAt", "actionPolicyPin")
     private val ROOT_KEYS = setOf("version", "rules")
