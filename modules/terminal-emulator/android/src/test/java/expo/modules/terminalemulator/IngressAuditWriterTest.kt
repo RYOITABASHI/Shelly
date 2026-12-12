@@ -324,6 +324,125 @@ class IngressAuditWriterTest {
         assertNull(IngressAuditWriter.buildPipelineRefireLineFromJson(ts, json(*base, "event" to "mcp_service_control")))
     }
 
+    // ── MCP write provenance lines (RS-1, record-only) ─────────────────────
+
+    private val wpId = "wp_" + "d".repeat(32)
+    private val pathHash = "e".repeat(64)
+
+    private fun provenance(
+        principal: String? = p,
+        callId: String? = "call-1",
+        op: String? = "put_file",
+        instanceId: String? = wpId,
+        state: String? = "unverifiable",
+        targetKind: String? = "file",
+        pathSha256: String? = pathHash,
+        agentId: String? = null,
+        artifactId: String? = null,
+        sha256: String? = committedSha256,
+        bytes: Int? = 42,
+    ) = IngressAuditWriter.buildWriteProvenanceLine(
+        ts, principal, callId, op, instanceId, state, targetKind, pathSha256, agentId, artifactId, sha256, bytes,
+    )
+
+    @Test
+    fun writeProvenanceLineKeepsClosedFieldsOnly() {
+        val line = provenance()
+        assertNotNull(line)
+        val o = JSONObject(line!!)
+        assertEquals("mcp_write_provenance", o.getString("kind"))
+        assertEquals("mcp_write_provenance", o.getString("event"))
+        assertEquals("2024-11-15T05:53:20.000Z", o.getString("ts"))
+        assertEquals(p, o.getString("principal"))
+        assertEquals("call-1", o.getString("callId"))
+        assertEquals("put_file", o.getString("op"))
+        assertEquals(wpId, o.getString("instanceId"))
+        assertEquals("unverifiable", o.getString("state"))
+        assertEquals("file", o.getString("targetKind"))
+        assertEquals(pathHash, o.getString("pathSha256"))
+        assertEquals(committedSha256, o.getString("sha256"))
+        assertEquals(42, o.getInt("bytes"))
+        assertEquals(
+            setOf("ts", "kind", "event", "principal", "callId", "op", "instanceId", "state", "targetKind", "pathSha256", "sha256", "bytes"),
+            o.keys().asSequence().toSet(),
+        )
+        assertFalse(line.contains("\n"))
+        // The other two targets, each with only its own id.
+        assertNotNull(provenance(op = "put_agent_definition", targetKind = "agent", pathSha256 = null, agentId = "daily", callId = null))
+        assertNotNull(provenance(op = "artifact_save", targetKind = "artifact", pathSha256 = null, artifactId = "a_1-B"))
+        assertNotNull(provenance(op = "artifact_save", targetKind = "artifact", pathSha256 = null))
+        assertNotNull(provenance(bytes = 0))
+        assertNotNull(provenance(bytes = IngressAuditWriter.WRITE_PROVENANCE_MAX_BYTES))
+    }
+
+    @Test
+    fun writeProvenanceLineRefusesAnythingOff() {
+        // state: unverifiable only (no clean line can be built).
+        assertNull(provenance(state = "clean"))
+        assertNull(provenance(state = "verified"))
+        assertNull(provenance(state = null))
+        // op outside the closed set, or not its own targetKind.
+        assertNull(provenance(op = "put_secret"))
+        assertNull(provenance(op = null))
+        assertNull(provenance(op = "put_agent_definition"))
+        assertNull(provenance(targetKind = "dir"))
+        // pathSha256 required for a file, agentId for an agent; no cross-target ids.
+        assertNull(provenance(pathSha256 = null))
+        assertNull(provenance(pathSha256 = "/sdcard/a.txt"))
+        assertNull(provenance(op = "put_agent_definition", targetKind = "agent", pathSha256 = null, agentId = null))
+        assertNull(provenance(op = "put_agent_definition", targetKind = "agent", pathSha256 = null, agentId = "../x"))
+        assertNull(provenance(op = "put_agent_definition", targetKind = "agent", agentId = "daily"))
+        assertNull(provenance(agentId = "daily"))
+        assertNull(provenance(op = "artifact_save", targetKind = "artifact", pathSha256 = null, artifactId = "a b"))
+        // sha256 form, bytes range.
+        assertNull(provenance(sha256 = "A".repeat(64)))
+        assertNull(provenance(sha256 = "a".repeat(63)))
+        assertNull(provenance(sha256 = null))
+        assertNull(provenance(bytes = -1))
+        assertNull(provenance(bytes = IngressAuditWriter.WRITE_PROVENANCE_MAX_BYTES + 1))
+        assertNull(provenance(bytes = null))
+        // principal, callId, instanceId.
+        assertNull(provenance(principal = null))
+        assertNull(provenance(principal = "X"))
+        assertNull(provenance(callId = "free text"))
+        assertNull(provenance(instanceId = "wp_" + "D".repeat(32)))
+        assertNull(provenance(instanceId = "ls_" + "d".repeat(32)))
+    }
+
+    @Test
+    fun writeProvenanceFromJsonRebuildsOrRefuses() {
+        val base = arrayOf<Pair<String, Any>>(
+            "kind" to "mcp_write_provenance", "event" to "mcp_write_provenance", "principal" to p, "callId" to "call-1",
+            "op" to "put_file", "instanceId" to wpId, "state" to "unverifiable", "targetKind" to "file",
+            "pathSha256" to pathHash, "sha256" to committedSha256, "bytes" to 42,
+        )
+        val line = IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base))
+        assertNotNull(line)
+        assertEquals(provenance(), line)
+        // Unknown key, caller's timestamp, a raw path: refused.
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base, "path" to "/sdcard/a.txt")))
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base, "ts" to "1999")))
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base, "code" to "ok")))
+        // Type mismatch (including explicit JSON null).
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base, "bytes" to "42")))
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base, "bytes" to 4.5)))
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base, "bytes" to JSONObject.NULL)))
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base, "callId" to JSONObject.NULL)))
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base, "state" to true)))
+        // State other than unverifiable, kind != event.
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base, "state" to "clean")))
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, json(*base, "event" to "mcp_run_agent")))
+        assertNull(IngressAuditWriter.buildWriteProvenanceLineFromJson(ts, "not json"))
+        // The generic MCP builder never accepts this kind (appendMcpLine's fallback stays closed).
+        assertNull(IngressAuditWriter.buildMcpLine(ts, null, json(*base)))
+        // And this branch never rebuilds another kind's line.
+        assertNull(
+            IngressAuditWriter.buildWriteProvenanceLineFromJson(
+                ts, json("kind" to "mcp_stream_feed", "event" to "mcp_stream_feed", "principal" to p, "code" to "stored"),
+            ),
+        )
+    }
+
     // ── Launcher ingress lines (C2, A2, D1 audit) ──────────────────────────
 
     private val lp = "launcher:$p"
