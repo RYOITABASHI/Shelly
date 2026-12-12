@@ -721,6 +721,128 @@ object IngressAuditWriter {
         null
     }
 
+    // ---- MCP write provenance lines (RS-1, record-only; native and RN; pure) --------
+
+    const val WRITE_PROVENANCE_KIND = "mcp_write_provenance"
+    /** The only state this increment can write: no path to a `clean` line exists. */
+    const val WRITE_PROVENANCE_STATE = "unverifiable"
+    /** op -> the one targetKind it writes. */
+    private val WRITE_PROVENANCE_OPS: Map<String, String> = mapOf(
+        "put_file" to "file",
+        "put_agent_definition" to "agent",
+        "artifact_save" to "artifact",
+    )
+    private val WRITE_PROVENANCE_INSTANCE_ID_RE = Regex("^wp_[0-9a-f]{32}$")
+    private val WRITE_PROVENANCE_ARTIFACT_ID_RE = Regex("^[A-Za-z0-9_-]{1,128}$")
+    const val WRITE_PROVENANCE_MAX_BYTES = 16_777_216
+    private val WRITE_PROVENANCE_KEYS = setOf(
+        "kind", "event", "principal", "callId", "op", "instanceId", "state", "targetKind",
+        "pathSha256", "agentId", "artifactId", "sha256", "bytes",
+    )
+
+    /**
+     * One `mcp_write_provenance` line: kind == event, no agent file (the
+     * target's agentId is a field, the line goes to the agentless file), a
+     * 32-hex principal, an optional callId, the op and its own targetKind, a
+     * `wp_` instance id, state `unverifiable` only, the target's id for its
+     * kind only (pathSha256 for a file, never the raw path; agentId for an
+     * agent; an optional artifactId for an artifact), and the written
+     * content's sha256 and size. No free text. Null when any field is off.
+     */
+    fun buildWriteProvenanceLine(
+        ts: Long,
+        principal: String?,
+        callId: String?,
+        op: String?,
+        instanceId: String?,
+        state: String?,
+        targetKind: String?,
+        pathSha256: String?,
+        agentId: String?,
+        artifactId: String?,
+        sha256: String?,
+        bytes: Int?,
+    ): String? {
+        if (principal == null || !PRINCIPAL_RE.matches(principal)) return null
+        if (callId != null && !MCP_CALL_ID_RE.matches(callId)) return null
+        if (op == null || targetKind == null || WRITE_PROVENANCE_OPS[op] != targetKind) return null
+        if (instanceId == null || !WRITE_PROVENANCE_INSTANCE_ID_RE.matches(instanceId)) return null
+        if (state != WRITE_PROVENANCE_STATE) return null
+        if (sha256 == null || !SHA256_RE.matches(sha256)) return null
+        if (bytes == null || bytes !in 0..WRITE_PROVENANCE_MAX_BYTES) return null
+        when (targetKind) {
+            "file" -> if (pathSha256 == null || !SHA256_RE.matches(pathSha256) || agentId != null || artifactId != null) return null
+            "agent" -> if (agentId == null || !AGENT_ID_RE.matches(agentId) || pathSha256 != null || artifactId != null) return null
+            "artifact" -> if ((artifactId != null && !WRITE_PROVENANCE_ARTIFACT_ID_RE.matches(artifactId)) || pathSha256 != null || agentId != null) return null
+            else -> return null
+        }
+        return try {
+            val out = JSONObject().put("ts", isoUtc(ts)).put("kind", WRITE_PROVENANCE_KIND).put("event", WRITE_PROVENANCE_KIND)
+                .put("principal", principal)
+            if (callId != null) out.put("callId", callId)
+            out.put("op", op).put("instanceId", instanceId).put("state", WRITE_PROVENANCE_STATE).put("targetKind", targetKind)
+            if (pathSha256 != null) out.put("pathSha256", pathSha256)
+            if (agentId != null) out.put("agentId", agentId)
+            if (artifactId != null) out.put("artifactId", artifactId)
+            out.put("sha256", sha256).put("bytes", bytes)
+            out.toString()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Appends a [buildWriteProvenanceLine] line to `audits/mcp-ingress-audit.jsonl`.
+     * False when the line was refused or not written; a future caller that must
+     * not write without a record checks this synchronously.
+     */
+    fun appendWriteProvenanceLine(
+        context: Context,
+        principal: String?,
+        callId: String?,
+        op: String?,
+        instanceId: String?,
+        state: String?,
+        targetKind: String?,
+        pathSha256: String?,
+        agentId: String?,
+        artifactId: String?,
+        sha256: String?,
+        bytes: Int?,
+    ): Boolean {
+        val line = buildWriteProvenanceLine(
+            System.currentTimeMillis(), principal, callId, op, instanceId, state, targetKind,
+            pathSha256, agentId, artifactId, sha256, bytes,
+        ) ?: return false
+        return append(context, null, MCP_AGENTLESS_FILE, line)
+    }
+
+    /**
+     * RN's lines (lib/mcp-write-provenance.ts) through appendMcpIngressAudit:
+     * exactly the closed key set above, each of its own type (strings, bytes an
+     * Int), rebuilt by [buildWriteProvenanceLine]. Null on anything else.
+     */
+    fun buildWriteProvenanceLineFromJson(ts: Long, json: String): String? = try {
+        if (json.length > 1024) null else {
+            val o = JSONObject(json)
+            val keys = HashSet<String>()
+            val it = o.keys()
+            while (it.hasNext()) keys.add(it.next())
+            if (!WRITE_PROVENANCE_KEYS.containsAll(keys)) null
+            else if (o.opt("kind") != WRITE_PROVENANCE_KIND || o.opt("event") != WRITE_PROVENANCE_KIND) null
+            else {
+                fun str(k: String): String? = if (o.has(k)) o.get(k) as? String ?: throw IllegalArgumentException(k) else null
+                val bytes = if (o.has("bytes")) o.get("bytes") as? Int ?: throw IllegalArgumentException("bytes") else null
+                buildWriteProvenanceLine(
+                    ts, str("principal"), str("callId"), str("op"), str("instanceId"), str("state"), str("targetKind"),
+                    str("pathSha256"), str("agentId"), str("artifactId"), str("sha256"), bytes,
+                )
+            }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
     // ---- Launcher ingress lines (LauncherIngressProvider; pure) ---------------------
 
     /**
@@ -914,6 +1036,9 @@ object IngressAuditWriter {
             ?: (if (agentId == null && json.contains("\"$PIPELINE_REFIRE_KIND\"")) buildPipelineRefireLineFromJson(now, json) else null)
             ?: (if (agentId == null && json.contains("\"$STREAM_FEED_KIND\"")) buildStreamFeedLineFromJson(now, json) else null)
             ?: (if (agentId == null && json.contains("\"$ENV_SECRET_KIND\"")) buildEnvSecretLineFromJson(now, json) else null)
+            // Last of the kind branches: it only rebuilds kind == event == mcp_write_provenance,
+            // which none of the branches above or buildMcpLine accepts, so their lines are unchanged.
+            ?: (if (agentId == null && json.contains("\"$WRITE_PROVENANCE_KIND\"")) buildWriteProvenanceLineFromJson(now, json) else null)
             ?: buildMcpLine(now, agentId, json) ?: return false
         return append(context, agentId, MCP_AGENTLESS_FILE, line)
     }
