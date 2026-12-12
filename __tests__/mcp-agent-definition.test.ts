@@ -42,7 +42,7 @@ const kt = (name: string) =>
 
 function argsOf(raw: Record<string, unknown>): PutAgentDefinitionArgs {
   const v = validatePutAgentDefinitionArgs(raw);
-  if (!v.ok) throw new Error(v.refusal.message);
+  if ('refusal' in v) throw new Error(v.refusal.message);
   return v.args;
 }
 
@@ -53,8 +53,8 @@ describe('validatePutAgentDefinitionArgs (shared fixture)', () => {
 
   it.each(fixture.cases.map((c) => [c.name, c] as const))('%s', (_n, c) => {
     const v = validatePutAgentDefinitionArgs(c.args);
-    expect(v.ok ? 'ok' : v.refusal.code).toBe(c.ts);
-    if (v.ok && c.target) expect(agentDefinitionRuleTarget(v.args)).toBe(c.target);
+    expect('refusal' in v ? v.refusal.code : 'ok').toBe(c.ts);
+    if (!('refusal' in v) && c.target) expect(agentDefinitionRuleTarget(v.args)).toBe(c.target);
     if (c.target) expect(normalizeTarget('put_agent_definition', c.args)).toBe(c.target);
   });
 
@@ -69,7 +69,7 @@ describe('validatePutAgentDefinitionArgs (shared fixture)', () => {
     const base = { name: 'a', prompt: 'p', tool: { type: 'auto' } };
     const msg = (def: Record<string, unknown>) => {
       const v = validatePutAgentDefinitionArgs({ mode: 'create', definition: { ...base, ...def } });
-      return v.ok ? 'ok' : v.refusal.message;
+      return 'refusal' in v ? v.refusal.message : 'ok';
     };
     expect(msg({ autonomous: true })).toMatch(/autonomous: true is not accepted/);
     expect(msg({ autonomous: false })).toBe('ok');
@@ -193,7 +193,7 @@ function fake(over: Partial<{ markOk: boolean; recordOk: boolean; marked: boolea
     readPersisted: async (id: string) => f.disk.get(id) ?? null,
     serialize: (agent: Agent) => JSON.stringify(agent, null, 2),
     record: async (input: WriteProvenanceInput) => {
-      f.calls.push(`record:${input.agentId}`);
+      f.calls.push(`record:${'agentId' in input ? input.agentId : ''}`);
       f.records.push(input);
       return over.recordOk !== false && writeProvenancePayload(input) !== null;
     },
