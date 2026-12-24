@@ -203,7 +203,7 @@ Shelly に同梱している AI CLI は **Codex** です。**Claude Code** は `
 | **Codex CLI**（ChatGPT サブスクリプション） | `codex` を実行、または `codex-login --open` を直接実行 | APK に同梱。`~/.codex/auth.json` が無い、または無効な場合、`codex` ラッパーが Shelly のデバイスコードログインを開始し、OpenAI のデバイスコードページをアプリ内ブラウザペインで開き、成功したら `~/.codex/auth.json` をパーミッション `0600` で書き込んでから、通常の Codex TUI を起動します。OpenAI API キーは不要で、ChatGPT サブスクリプションに乗ります。 |
 | **Claude Code**（`claude-install`） | `claude` を実行してサインイン、または **Settings → Anthropic API Key** を設定 | サインインは `claude` の TUI の中で行います。サインイン URL はタップしたときだけ開きます（Shelly がターミナル出力の URL を勝手に開くことはありません）。エージェントのステップでは、Anthropic API キーがあればそれを使い、無ければ有人実行はサインイン中のサブスクリプション、無人実行は **Settings →「Claude subscription for unattended runs」**（既定 ON）に従います。 |
 | **Antigravity**（`agy`） | `agy-install` のあと `agy` | ターミナルの TUI 専用（ダウンロードは SHA-512 で検証）。エージェントやスケジュールから起動することはありません。 |
-| **API プロバイダ**（Gemini・Cerebras・Groq・Perplexity・OpenRouter・ローカル） | **Settings → API Keys** または `shelly config` | AI ペイン / `@mention` / `@team` / バックグラウンドエージェント用に、プロバイダごとにキーを貼り付けます（OpenRouter は有人時のみ）。キーは `expo-secure-store` に保存されます。ローカル / OpenAI 互換サーバーはベース URL だけで動きます。 |
+| **API プロバイダ**（Gemini・Cerebras・Groq・Perplexity・OpenRouter・ローカル） | **Settings → API Keys** または `shelly config` | AI ペイン / `@mention` / バックグラウンドエージェント用に、プロバイダごとにキーを貼り付けます（OpenRouter は有人時のみ）。キーは `expo-secure-store` に保存されます。ローカル / OpenAI 互換サーバーはベース URL だけで動きます。 |
 
 > **Codex ログインについて。** REPL 内の `codex /login` は Shelly でのサポート対象パスではありません。素の `codex` を実行して Shelly のラッパーにデバイスコード認証を任せるか、bash から `codex-login --open` を実行してください。
 
@@ -292,7 +292,7 @@ Termux や proot、あるいは別の Android ターミナル環境で AI コー
 | **Antigravity**（`agy`） | ターミナルのみ | `agy-install` / `agy`。エージェントのワーカーやロールのエンジンにはならず、エージェントやスケジュールから起動することもありません。Settings → Front agent で、最初のターミナルタブにその TUI（または `claude`）を開けます。 |
 | **AI ペインのチャット** | API 経由でサポート | 設定済みプロバイダ（Gemini API・Cerebras・Groq・Perplexity・OpenRouter〈有人の AI ペイン利用のみ〉・ローカルの OpenAI 互換サーバー）を使います。 |
 | **バックグラウンド / エージェントのステップ** | API・ローカル LLM・CLI ワーカー | API とローカルのステップは上のプロバイダを使います。CLI のステップは Codex（ChatGPT サインイン）か Claude Code（Anthropic API キー、または[サインイン](#サインイン)に書いたとおりサインイン中のサブスクリプション）で動き、すべて同じコマンドゲートを通ります。 |
-| **Gemini API** | 設定済みなら利用可 | Gemini API キーを設定すると、AI ペイン、`@gemini` ルーティング、`@team`、マルチモーダル / API ベースのタスク、バックグラウンドエージェントで使えます。（これは API プロバイダとしての話で、Gemini CLI は同梱していません。） |
+| **Gemini API** | 設定済みなら利用可 | Gemini API キーを設定すると、AI ペイン、`@gemini` ルーティング、マルチモーダル / API ベースのタスク、バックグラウンドエージェントで使えます。（これは API プロバイダとしての話で、Gemini CLI は同梱していません。） |
 
 ### Claude Code
 
@@ -755,13 +755,12 @@ Shelly はリリース前の Android ソフトウェアです。まだ完璧で�
 - **オフラインで動くのは会話と文章作成だけです** — ローカルモデルを入れれば、会話と、文章を書くだけのエージェントは機内モードでも動きます。コーディングエージェント、Web 調査、そのほかのクラウド AI 機能にはインターネット接続が必要です。`@local` によるローカル LLM は、同梱カタログと llama.cpp / llama-server のコントロールでオフラインでも動きます。実際のデフォルトは Qwen3.5-0.8B Q4_K_M、オンデマンド用途への推奨アップグレードが Qwen3.5-2B Q4_K_M、Qwen3 1.7B はその中間、4B / 9B は短時間の品質確認用です。
 - **同梱セット以外のツール** — Shelly には bash、Node.js、Python 3、git、curl、ssh、sqlite3、tmux、vim、less、jq、make、および GNU coreutils 一式が入っています。**入っていない**主なものは `busybox`、`watch`（procps-ng）、`htop`、そしてほとんどのネットワークデーモンです。`watch`が必要な場合は回避策`while true; do clear; <cmd>; sleep 1; done`を使う(bug #34として追跡中)か、Termuxを併用してください。それ以外が必要なら、`modules/terminal-emulator/android/src/main/jniLibs/` にバイナリを追加する PR を送ってください。
 - **`busybox` は同梱していません** — `busybox httpd`、`busybox nc` などの applet は `command not found` になります。使える範囲で単体版（`curl`、同梱の `nc`、`python3 -m http.server`）を使うか、自分で `busybox-static` を同梱してください。bug #35 として追跡中です。
-- **`@team` は複数の API に同時にルーティングします** — 実行前の確認ステップなしに、すべてのプロバイダのクレジットを一度に消費します。意識して使ってください。
 - **一部編集済みのファイルに対する複数 hunk の Accept** — hunk 単位の Accept はファジー再アンカーを使うので後続の hunk も着地しますが、AI の diff がすでに別内容へ編集済みのコンテキストを参照している場合、その hunk は拒否され、再生成を促すトーストが出ます。
 - **ターミナルフォントの不一致** — アップグレード後に保存済みのレガシーテーマの表示が崩れる場合は、Settings → Display → Theme で 5 つのカラープリセット（Case File、Blue、Red、Purple、Green）のいずれかに切り替えてください。
 - **Codex CLI は Shelly が管理するランタイムルーティングを通ります** — エージェントのワーカーは APK 同梱版で動き、その版はレビューを経た変更でしか動きません。ターミナルの Codex は、まず `~/.shelly-runtime/codex/current` の健全なアプリデータ側ランタイムを優先し、次に APK 同梱ランタイムにフォールバックします。`codex --version` が失敗する場合は `shelly-doctor`、`shelly-update-clis codex --check-only` を実行するか、**Settings → Updates → Repair Codex / Reset** を使ってください。
 - **Codex のログインはアプリ内デバイスコード OAuth フローです** — 任意のターミナルペインで素の `codex` か `codex-login --open` を実行します。Shelly は `~/.codex/auth.json` を検証し、無い / 無効なら OpenAI の検証ページをアプリ内ブラウザペインで開き、成功したら `~/.codex/auth.json` をパーミッション `0600` で書き込んでから、通常の Codex TUI を起動します。OpenAI API キーは不要で、ChatGPT の Plus / Pro / Business / Enterprise サブスクリプションに乗ります。デバイスコードには 15 分のタイムアウトがあるので、切れたら再実行してください。確認は `shelly-doctor` で行えます（`~/.codex/auth.json` の有無を報告します）。
 - **`/sdcard` へのアクセスには MANAGE_EXTERNAL_STORAGE が必要です** — Android 11 以降の Scoped Storage は、この権限なしでは `/sdcard` 配下への直接の `open(2)` をブロックします。Shelly は初回起動時に要求しますが、拒否すると `source /sdcard/Download/foo.sh` は `Permission denied` で失敗します。あとから付与する場合はシステムの 設定 → アプリ → Shelly → 権限 → ファイルとメディア → すべてのファイルの管理を許可 から。
-- **Gemini は API のみです** — Gemini はキーを設定した API プロバイダとして利用できます（AI ペイン、`@gemini`、`@team`、バックグラウンドエージェント）。このリリースには Gemini CLI の同梱も、対話的な `gemini` ログインフローもありません。
+- **Gemini は API のみです** — Gemini はキーを設定した API プロバイダとして利用できます（AI ペイン、`@gemini`、バックグラウンドエージェント）。このリリースには Gemini CLI の同梱も、対話的な `gemini` ログインフローもありません。
 - **非常に大きなペーストやバイナリのペースト** — ペースト経路は PTY への一発書き込みです。数 MB のクリップボードペイロードは目に見えて時間がかかり、UI が一瞬止まることがあります。バイナリ内容（非 UTF-8 バイト、ヌル文字）はサポートされた転送手段ではなく、シェルのバッファを壊す可能性があります。バイナリ転送には `curl -O` / `scp` / `/sdcard/Download/` の受け渡しを使ってください。
 - **CLI セッション中の折りたたみ / 回転 / 画面分割** — Shelly はレイアウト変更を生き延びますが、Android の Activity 再生成をまたいでターミナル状態が常に保持されるわけではありません。激しいマルチタスク（素早い折り曲げ ↔ 展開、フォアグラウンドジョブ実行中の画面分割ドラッグ）の前に、保存やコミットを済ませてください。特に AI CLI のストリーミングは、回転させる前に完了させるか Ctrl-C で中断するのが安全です。
 

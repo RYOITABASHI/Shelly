@@ -195,7 +195,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     perplexity: true,
     local: true,
   },
-  teamFacilitatorPriority: ['gemini', 'cerebras', 'groq', 'codex', 'perplexity', 'local'],
   defaultAgent: 'codex' as const,
   // N1: autonomous cloud opt-in — default OFF (fail-closed); on free-tier 429,
   // escalate to Codex by default.
@@ -315,12 +314,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   nacreBridgeEnabled: true,
 };
 
-const ACTIVE_TEAM_PRIORITY: AppSettings['teamFacilitatorPriority'] = ['gemini', 'cerebras', 'groq', 'codex', 'perplexity', 'local'];
-
-type LegacySettings = Omit<AppSettings, 'defaultAgent' | 'teamMembers' | 'teamFacilitatorPriority'> & {
+type LegacySettings = Omit<AppSettings, 'defaultAgent' | 'teamMembers'> & {
   defaultAgent?: AppSettings['defaultAgent'] | 'claude-code' | 'gemini-cli';
   teamMembers?: Partial<AppSettings['teamMembers']> & { claude?: boolean; gemini?: boolean };
-  teamFacilitatorPriority?: Array<AppSettings['teamFacilitatorPriority'][number] | 'claude' | 'gemini'>;
+  /** Facilitator order of the removed @team fan-out. */
+  teamFacilitatorPriority?: unknown;
   claudeAuthToken?: unknown;
   geminiAuthToken?: unknown;
 };
@@ -331,9 +329,10 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
   const {
     claudeAuthToken: oldClaudeAuthToken,
     geminiAuthToken: oldGeminiAuthToken,
+    teamFacilitatorPriority: oldTeamFacilitatorPriority,
     ...cleanedSettings
   } = legacy;
-  if (oldClaudeAuthToken !== undefined || oldGeminiAuthToken !== undefined) {
+  if (oldClaudeAuthToken !== undefined || oldGeminiAuthToken !== undefined || oldTeamFacilitatorPriority !== undefined) {
     changed = true;
   }
   const defaultAgent =
@@ -344,9 +343,6 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
     changed = true;
   }
   if (legacy.teamMembers?.claude !== undefined) {
-    changed = true;
-  }
-  if (legacy.teamFacilitatorPriority?.some((agent) => agent === 'claude')) {
     changed = true;
   }
 
@@ -361,20 +357,7 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
       perplexity: legacy.teamMembers?.perplexity ?? DEFAULT_SETTINGS.teamMembers.perplexity,
       local: legacy.teamMembers?.local ?? DEFAULT_SETTINGS.teamMembers.local,
     },
-    teamFacilitatorPriority: Array.isArray(legacy.teamFacilitatorPriority)
-      ? legacy.teamFacilitatorPriority.filter((agent): agent is AppSettings['teamFacilitatorPriority'][number] =>
-          agent === 'gemini' || agent === 'cerebras' || agent === 'groq' || agent === 'codex' || agent === 'perplexity' || agent === 'local',
-        )
-      : [...ACTIVE_TEAM_PRIORITY],
   };
-
-  const normalizedPriority = next.teamFacilitatorPriority.length > 0
-    ? next.teamFacilitatorPriority
-    : ACTIVE_TEAM_PRIORITY;
-  if (normalizedPriority.join('|') !== next.teamFacilitatorPriority.join('|')) {
-    next.teamFacilitatorPriority = normalizedPriority;
-    changed = true;
-  }
 
   return { settings: next, changed };
 }

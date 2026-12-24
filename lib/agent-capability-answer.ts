@@ -62,9 +62,7 @@ function finalize(raw: string, provider: CapabilityAnswerResult['provider']): Ca
  * (not the accumulated total) — same convention as groqChatStream/
  * geminiChatStream/cerebrasChatStream's own onChunk, and as the local
  * (non-streaming) branch's single one-shot "delta" of the full response —
- * so callers can accumulate however suits their UI (see
- * hooks/use-ai-pane-dispatch.ts's usage for the reference accumulation
- * pattern already used by its `@team` roundtable feature).
+ * so callers can accumulate however suits their UI.
  */
 export async function answerCapabilityQuestion(
   question: string,

@@ -21,14 +21,6 @@ echo "   「Get Started」ボタンが見える"
 wait_for "画面の準備OK？"
 take_screenshot "setup-wizard"
 
-# ── SS3: @team 複数AI応答 ──
-echo "📸 SS3: @team 複数AI応答"
-echo "   ファシリテーターサマリーが上部に表示"
-echo "   各AIの個別回答が折りたたみで下に"
-echo "   カラーバッジが見える（Claude=アンバー、Gemini=ブルー等）"
-wait_for "画面の準備OK？"
-take_screenshot "team-response"
-
 # ── SS4: DiffViewer ──
 echo "📸 SS4: DiffViewer モーダル"
 echo "   DiffViewerModal が開いている状態"

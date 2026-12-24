@@ -15,7 +15,7 @@
     {
       "name": "Chat & AI",
       "features": [
-        {"id": "multi-ai-router", "name": "マルチAIルーター", "description": "@mentionでAPIプロバイダーと支援ツールを使い分け", "usage": "@gemini, @local, @perplexity, @team, @git, @agent, @plan, @arena, @cerebras, @groq, @open, @actions"},
+        {"id": "multi-ai-router", "name": "マルチAIルーター", "description": "@mentionでAPIプロバイダーと支援ツールを使い分け", "usage": "@gemini, @local, @perplexity, @git, @agent, @plan, @arena, @cerebras, @groq, @open, @actions"},
         {"id": "chat-bubbles", "name": "チャットバブル", "description": "Markdown・コードブロック・実行ボタン付きリッチメッセージ", "usage": "チャット画面でメッセージ送信"},
         {"id": "message-editing", "name": "メッセージ編集", "description": "送信済みメッセージを編集して再生成", "usage": "メッセージを長押し → 編集"},
         {"id": "chat-onboarding", "name": "チャットオンボーディング", "description": "初回利用時に@mentionの使い方チュートリアル", "usage": "初回チャット画面表示時に自動"},
@@ -67,7 +67,6 @@
         {"id": "plan-mode", "name": "プランモード", "description": "ステップバイステップの構造化プランニング", "usage": "@plan でタスク計画を作成"},
         {"id": "arena-mode", "name": "アリーナモード", "description": "複数AIの匿名対決・投票で最良の回答を選択", "usage": "@arena で質問 → 匿名回答を比較投票"},
         {"id": "background-agents", "name": "バックグラウンドエージェント", "description": "スケジュール実行の自律タスク（論文収集、OSS監視等）", "usage": "@agent で作成、@agent list/run/stop/delete で管理"},
-        {"id": "team-roundtable", "name": "チームラウンドテーブル", "description": "複数AIでの合意形成（ファシリテーター要約付き）", "usage": "@team で質問 → 複数AIが議論"},
         {"id": "creator-engine", "name": "クリエイターエンジン", "description": "AI駆動プロジェクト生成（Web/Script/API/CLI/モバイル）", "usage": "チャットでプロジェクト作成を依頼"},
         {"id": "git-assistant", "name": "Gitアシスタント", "description": "初心者向けGit操作のステップバイステップ解説", "usage": "@git でGitの質問"},
         {"id": "perplexity-search", "name": "Perplexity検索", "description": "引用付きリアルタイムWeb検索", "usage": "@perplexity で検索（APIキー必要）"},

@@ -44,7 +44,7 @@ const ja: Record<string, string> = {
   // ── Welcome banner ────────────────────────────────────────────────
   'welcome.subtitle': 'Shelly — AI搭載Androidターミナル',
   'welcome.hint_help': "Type 'help' for available commands",
-  'welcome.hint_ai': '@agent / @local / @team でAIに直接指示',
+  'welcome.hint_ai': '@agent / @local でAIに直接指示',
   'welcome.hint_natural': '自然言語で入力するとAIがツールを提案します',
 
   // ── Command Palette ───────────────────────────────────────────────
@@ -1294,7 +1294,6 @@ const ja: Record<string, string> = {
   'onboard.terminal_title': 'ターミナルの基本',
   'onboard.terminal_desc': '普通のターミナルと同じようにコマンドを入力できます。\nデバイス上でそのまま動作 — セットアップ不要です。',
   'onboard.ai_title': 'AIアシスタント',
-  'onboard.ai_desc': '@codex、@local、@team でAIに直接質問できます。\n自然言語で入力すると、最適なツールを提案します。',
   'onboard.git_title': 'Git初心者ガイド',
   'onboard.git_desc': '@git の後にやりたいことを入力してください。\nわかりやすい言葉でステップバイステップで案内します。',
   'onboard.customize_title': 'カスタマイズ',
@@ -1549,7 +1548,6 @@ const ja: Record<string, string> = {
   'chat.not_connected': '接続されていません',
   'chat.no_ai_configured': 'AIが設定されていません。@メンションでツールを指定するか、設定でセットアップしてください。\n\n例: `@codex 質問`, `@local 質問`',
   'chat.opening_browser': 'ブラウザで開きます: {{url}}',
-  'chat.unsupported_agent': '未対応のエージェント: @{{target}}\n\n利用可能: @gemini, @codex, @local, @perplexity, @team, @git',
   'chat.delete_title': 'メッセージを削除',
   'chat.delete_confirm': 'このメッセージを削除しますか？',
   'chat.cancel': 'キャンセル',
@@ -1659,8 +1657,6 @@ const ja: Record<string, string> = {
   'dispatch.api_key_not_set': 'APIキーが未設定です',
   'dispatch.delegated_to': '{{tool}}に委譲しました。\n理由: {{reason}}',
   'dispatch.local_llm_error': 'ローカルLLMに接続できませんでした。設定で接続先を確認してください。',
-  'dispatch.team_no_agents': '@teamで利用できるエージェントがありません。\n設定でエージェントを有効にしてください。',
-  'dispatch.team_asking': '{{count}}個のエージェントに質問中...',
   'dispatch.claude_connect': 'このプロバイダーは削除済みです。@codex または @local を使ってください。',
   'dispatch.agent_no_key': '@agent用のAIプロバイダーが設定されていません。',
   'dispatch.agent_no_termux': '@agentを利用できません。設定を確認してください。',
@@ -1836,8 +1832,6 @@ const ja: Record<string, string> = {
   'settings.perplexity_subtitle': '論文・Web検索。@perplexityで呼び出し',
   'settings.gemini_api_title': 'Gemini API',
   'settings.gemini_api_subtitle': 'Google AI Studio のAPIキーでGeminiを使います。',
-  'settings.team_title': '@team テーブル',
-  'settings.team_subtitle': '複数のAIに同じ質問をして、ローカルLLMがまとめる',
   'settings.obsidian_title': 'Obsidian',
   'settings.obsidian_subtitle': '自動収集＆ナレッジ管理',
   'settings.snippets_title': 'スニペット',
@@ -2057,9 +2051,7 @@ const ja: Record<string, string> = {
   // ── Error Summary Bubble ───────────────────────────────────────
   'error_summary.header': 'エラーを検出しました',
   'error_summary.suggest_fix': '修正を提案',
-  'error_summary.ask_team': '@teamに聞く',
   'error_summary.suggest_fix_prompt': 'エラー修正を提案: {{errorText}}\n翻訳: {{translation}}',
-  'error_summary.ask_team_prompt': 'エラーについて相談: {{errorText}}\n翻訳: {{translation}}',
 
   // ── Approval Bubble ────────────────────────────────────────────
   'approval.header': 'AIが許可を求めています',
@@ -2067,8 +2059,6 @@ const ja: Record<string, string> = {
   'approval.denied': '拒否しました',
   'approval.allow': '許可',
   'approval.deny': '拒否',
-  'approval.ask_team': '@teamに聞く',
-  'approval.ask_team_prompt': '承認プロキシ: {{command}}\n翻訳: {{translation}}',
 
   // ── Edit Sheet ─────────────────────────────────────────────────
   'edit_sheet.preset_larger': '大きく',

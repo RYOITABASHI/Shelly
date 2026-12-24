@@ -44,7 +44,7 @@ const en: Record<string, string> = {
   // ── Welcome banner ────────────────────────────────────────────────
   'welcome.subtitle': 'Shelly (Unofficial) — Android Terminal Prototype',
   'welcome.hint_help': "Type 'help' for available commands",
-  'welcome.hint_ai': '@agent / @local / @team to direct AI',
+  'welcome.hint_ai': '@agent / @local to direct AI',
   'welcome.hint_natural': 'Natural language input triggers AI tool suggestions',
 
   // ── Command Palette ───────────────────────────────────────────────
@@ -1319,7 +1319,6 @@ const en: Record<string, string> = {
   'onboard.terminal_title': 'Terminal Basics',
   'onboard.terminal_desc': 'Type shell commands just like a regular terminal.\nRuns natively on your device — no setup required.',
   'onboard.ai_title': 'AI Assistants',
-  'onboard.ai_desc': 'Use @codex, @local, or @team to ask AI directly.\nOr just type in natural language — we\'ll suggest the right tool.',
   'onboard.git_title': 'Git for Beginners',
   'onboard.git_desc': 'Type @git followed by what you want to do.\nGets step-by-step guidance in plain language.',
   'onboard.customize_title': 'Make It Yours',
@@ -1577,7 +1576,6 @@ const en: Record<string, string> = {
   'chat.not_connected': 'Not connected',
   'chat.no_ai_configured': 'No AI configured. Use @mention to specify a tool, or set up in Settings.\n\nExamples: `@codex question`, `@local question`',
   'chat.opening_browser': 'Opening in browser: {{url}}',
-  'chat.unsupported_agent': 'Unsupported agent: @{{target}}\n\nAvailable agents: @gemini, @codex, @local, @perplexity, @team, @git',
   'chat.delete_title': 'Delete message',
   'chat.delete_confirm': 'Delete this message?',
   'chat.cancel': 'Cancel',
@@ -1695,8 +1693,6 @@ const en: Record<string, string> = {
   'dispatch.api_key_not_set': 'API key not set',
   'dispatch.delegated_to': 'Delegated to {{tool}}.\nReason: {{reason}}',
   'dispatch.local_llm_error': 'Could not connect to Local LLM. Check connection in Settings.',
-  'dispatch.team_no_agents': 'No agents available for @team.\nEnable agents in Settings.',
-  'dispatch.team_asking': 'Asking {{count}} agents...',
   'dispatch.claude_connect': 'This provider was removed. Use @codex or @local.',
   'dispatch.agent_no_key': 'No AI provider is configured for @agent.',
   'dispatch.agent_no_termux': '@agent is unavailable. Check setup in Settings.',
@@ -1872,8 +1868,6 @@ const en: Record<string, string> = {
   'settings.perplexity_subtitle': 'Paper & web search. Invoke with @perplexity',
   'settings.gemini_api_title': 'Gemini API',
   'settings.gemini_api_subtitle': 'Use a Google AI Studio API key for Gemini.',
-  'settings.team_title': '@team Table',
-  'settings.team_subtitle': 'Ask multiple AIs the same question, local LLM synthesizes results',
   'settings.obsidian_title': 'Obsidian',
   'settings.obsidian_subtitle': 'Auto-collection & knowledge management settings',
   'settings.snippets_title': 'Snippets',
@@ -2093,9 +2087,7 @@ const en: Record<string, string> = {
   // ── Error Summary Bubble ───────────────────────────────────────
   'error_summary.header': 'Error detected',
   'error_summary.suggest_fix': 'Suggest fix',
-  'error_summary.ask_team': 'Ask @team',
   'error_summary.suggest_fix_prompt': 'Suggest a fix for this error: {{errorText}}\nTranslation: {{translation}}',
-  'error_summary.ask_team_prompt': 'Help with this error: {{errorText}}\nTranslation: {{translation}}',
 
   // ── Approval Bubble ────────────────────────────────────────────
   'approval.header': 'AI is requesting permission',
@@ -2103,8 +2095,6 @@ const en: Record<string, string> = {
   'approval.denied': 'Denied',
   'approval.allow': 'Allow',
   'approval.deny': 'Deny',
-  'approval.ask_team': 'Ask @team',
-  'approval.ask_team_prompt': 'Approval proxy: {{command}}\nTranslation: {{translation}}',
 
   // ── Edit Sheet ─────────────────────────────────────────────────
   'edit_sheet.preset_larger': 'Larger',

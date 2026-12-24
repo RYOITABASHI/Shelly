@@ -4,7 +4,7 @@
  * Terminal input 4-layer routing parser.
  *
  * Priority:
- *   1. @mention    — @agent / @team / @local / API-backed agents for direct targeting
+ *   1. @mention    — @agent / @local / API-backed agents for direct targeting
  *   2. NL + tool   — Natural language containing tool name keywords
  *   3. NL only     — Natural language, handled by the caller
  *   4. Shell cmd   — ls / git status etc → Native shell direct execution
@@ -12,7 +12,7 @@
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type RouteTarget = 'local' | 'shell' | 'suggest' | 'gemini' | 'perplexity' | 'cerebras' | 'openrouter' | 'team' | 'agent' | 'codex';
+export type RouteTarget = 'local' | 'shell' | 'suggest' | 'gemini' | 'perplexity' | 'cerebras' | 'openrouter' | 'agent' | 'codex';
 
 export type InputLayer =
   | 'mention'        // @agent / @local / @perplexity / etc.
@@ -40,8 +40,6 @@ const MENTION_PATTERNS: Array<{ pattern: RegExp; target: RouteTarget; label: str
   { pattern: /^@pplx\s*/i,       target: 'perplexity', label: 'Perplexity' },
   { pattern: /^@search\s*/i,     target: 'perplexity', label: 'Perplexity' },
   { pattern: /^@openrouter\s*/i,  target: 'openrouter', label: 'OpenRouter' },
-  { pattern: /^@team\s*/i,         target: 'team',        label: 'Team Table' },
-  { pattern: /^@table\s*/i,       target: 'team',        label: 'Team Table' },
   { pattern: /^@cerebras\s*/i,    target: 'cerebras',    label: 'Cerebras' },
   { pattern: /^@agent\s*/i,        target: 'agent',       label: 'AI Agent' },
   { pattern: /^@edit\s*/i,         target: 'agent',       label: 'AI Agent' },
