@@ -1576,7 +1576,8 @@ patchCodex(libDir);
     //      the native claude_exec launcher for council-executor.
     // v295: optional Tailcat wrapper and private transfer helper.
     // v296: removed the shelly-cs / cs functions (GitHub Codespaces helper).
-    private const val BASHRC_VERSION = 296
+    // v297: removed agy-install / agy and the agy front agent (Antigravity CLI).
+    private const val BASHRC_VERSION = 297
 
     // v250: see BASHRC_VERSION 250 — bash-only sourcing of ~/.bashrc.
     internal const val SHELLY_PROFILE =
@@ -1845,7 +1846,7 @@ patchCodex(libDir);
             android.util.Log.e("HomeInitializer", "shelly-runtime-update.js extract failed: ${e.message}")
         }
 
-        // claude-install / agy-install / the Builds screen / the app-start update
+        // claude-install / the Builds screen / the app-start update
         // (scripts/shelly-cli-update.js). Extracted every launch like the above.
         val cliUpdateScript = File(home, ".shelly-cli-update.js")
         try {
@@ -4583,24 +4584,12 @@ patchCodex(libDir);
             sb.appendLine("  if [ -e \"\$HOME/.shelly-runtime/claude-glibc/claude\" ]; then shelly-claude-glibc \"\$@\"; return; fi")
             sb.appendLine("  echo \"claude: Claude Code is not installed. Run: claude-install\" >&2; return 127")
             sb.appendLine("}")
-            // v289: both installers live in the asset, shared with the Builds screen.
+            // v289: the installer lives in the asset, shared with the Builds screen.
             // Node's Android ESM main-file crash is why this is `node -e` (see 226).
             sb.appendLine("__shelly_cli_update() {")
             sb.appendLine("  SHELLY_CLI_UPDATE_SCRIPT=\"\$HOME/.shelly-cli-update.js\" SHELLY_CLI_UPDATE_MAIN=1 SHELLY_LIB_DIR=\"$libDir\" _run $libDir/node -e 'const p=process.env.SHELLY_CLI_UPDATE_SCRIPT; process.argv.splice(1, 0, p); require(p);' \"\$@\"")
             sb.appendLine("}")
             sb.appendLine("claude-install() { __shelly_cli_update claude install \"\$@\"; }")
-            // v282: Antigravity CLI (Google's official Android build).
-            sb.appendLine("agy-install() { __shelly_cli_update agy install \"\$@\"; }")
-            sb.appendLine("agy() {")
-            sb.appendLine("  local __bin=\"\$HOME/.shelly-runtime/agy/antigravity\" __dir")
-            sb.appendLine("  if [ ! -f \"\$__bin\" ]; then echo \"agy: Antigravity CLI is not installed. Run: agy-install\" >&2; return 127; fi")
-            sb.appendLine("  __dir=\"\$(builtin cd -P \"\$HOME/.shelly-runtime/agy/current\" 2>/dev/null && builtin pwd -P)\" && __bin=\"\$__dir/antigravity\"")
-            sb.appendLine("  __shelly_paste_tui_begin")
-            sb.appendLine("  AGY_CLI_DISABLE_AUTO_UPDATE=true LD_PRELOAD=\"\$SHELLY_LIB_DIR/libexec_wrapper.so\" _run \"\$__bin\" \"\$@\"")
-            sb.appendLine("  local __rc=\$?")
-            sb.appendLine("  __shelly_paste_tui_end")
-            sb.appendLine("  return \$__rc")
-            sb.appendLine("}")
         }
 
         private fun appendCodexRemote(sb: StringBuilder, libDir: String) {
@@ -5831,19 +5820,19 @@ patchCodex(libDir);
             sb.appendLine("# Shelly-managed Codex runtime helpers (explicit only)")
             sb.appendLine("shelly-update-clis() {")
             sb.appendLine("  case \"\${1:-codex}\" in")
-            sb.appendLine("    claude|agy) __shelly_cli_update \"\$1\" \"\${2:-install}\" \"\${@:3}\" ;;")
+            sb.appendLine("    claude) __shelly_cli_update \"\$1\" \"\${2:-install}\" \"\${@:3}\" ;;")
             sb.appendLine("    codex|all|--check-only|--force)")
             sb.appendLine("      SHELLY_RUNTIME_UPDATE_SCRIPT=\"\$HOME/.shelly-runtime-update.js\" SHELLY_LIB_DIR=\"$libDir\" _run $libDir/node -e 'const p=process.env.SHELLY_RUNTIME_UPDATE_SCRIPT; process.argv.splice(1, 0, p); require(p);' \"\$@\"")
             sb.appendLine("      ;;")
             sb.appendLine("    *)")
-            sb.appendLine("      echo 'shelly-update-clis: use codex, claude or agy' >&2")
+            sb.appendLine("      echo 'shelly-update-clis: use codex or claude' >&2")
             sb.appendLine("      return 2")
             sb.appendLine("      ;;")
             sb.appendLine("  esac")
             sb.appendLine("}")
             sb.appendLine("shelly-doctor() { SHELLY_LIB_DIR=\"$libDir\" _run $libDir/node \"\$HOME/.shelly-doctor.js\" \"\$@\"; }")
             sb.appendLine("shelly-runtime-canary() { shelly-codex-diagnose; }")
-            sb.appendLine("export -f shelly-update-clis __shelly_cli_update claude-install agy-install shelly-doctor shelly-runtime-canary")
+            sb.appendLine("export -f shelly-update-clis __shelly_cli_update claude-install shelly-doctor shelly-runtime-canary")
             sb.appendLine()
 
             sb.appendLine("# Prompt with dynamic HOME shortening")
@@ -5951,18 +5940,10 @@ patchCodex(libDir);
             // shells only); clear the shell variable before launching so a
             // later `source ~/.bashrc` can never re-launch it.
             //
-            // ToS (hard constraint): this starts the INTERACTIVE TUI only, with
-            // no arguments, in a terminal the user sees and types into. Shelly
-            // must never pipe prompts into `agy -p` / `agy --print`, route
-            // AI-pane chat to agy, or call agy from schedules / agents —
-            // Google's terms say third-party agents must not invoke agy
-            // programmatically. __tests__/front-agent.test.ts guards this.
+            // This starts the INTERACTIVE TUI only, with no arguments, in a
+            // terminal the user sees and types into.
             sb.appendLine("if [ -n \"\${__shelly_front_agent:-}\" ]; then")
             sb.appendLine("  case \"\$__shelly_front_agent\" in")
-            sb.appendLine("    agy)")
-            sb.appendLine("      unset __shelly_front_agent")
-            sb.appendLine("      if [ -f \"\$HOME/.shelly-runtime/agy/antigravity\" ] && declare -F agy >/dev/null; then agy")
-            sb.appendLine("      else printf '\\033[33m[shelly] Front agent: Antigravity is not installed. Run: agy-install\\033[0m\\n' >&2; fi ;;")
             sb.appendLine("    claude)")
             sb.appendLine("      unset __shelly_front_agent")
             sb.appendLine("      if [ -e \"\$HOME/.shelly-runtime/claude-glibc/claude\" ] && declare -F claude >/dev/null; then claude")
@@ -6396,6 +6377,7 @@ patchCodex(libDir);
             File(runtime, "claude"),
             File(runtime, "claude-extracted"),
             File(runtime, "gemini"),
+            File(runtime, "agy"),
             File(File(shellyCli, "node_modules/@anthropic-ai"), "claude-code"),
             File(File(shellyCli, "node_modules/@google"), "gemini-cli"),
             File(File(libRoot, "node_modules/@anthropic-ai"), "claude-code"),

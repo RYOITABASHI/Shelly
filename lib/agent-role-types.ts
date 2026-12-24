@@ -24,9 +24,8 @@ export const ROLE_KINDS: readonly RoleKind[] = ['implement', 'review', 'research
 export type TaskKind = RoleKind | 'publish';
 
 /**
- * Engines a role may use. `auto` and the A/B article evaluator are excluded;
- * Antigravity is unrepresentable (AgentCliId is codex | claude only), so a
- * role can never name it.
+ * Engines a role may use. `auto` and the A/B article evaluator are excluded.
+ * A CLI engine is an AgentCliId (codex | claude) only.
  */
 export type RoleEngine = Exclude<ToolChoice, { type: 'auto' } | { type: 'ab-article-eval' }>;
 

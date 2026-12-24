@@ -397,7 +397,7 @@ export type AppSettings = {
    *  SHELLY_CLAUDE_SUBSCRIPTION_UNATTENDED and enforced in
    *  scripts/shelly-agent-driver.js claudeAuthPlan(). */
   claudeSubscriptionUnattended?: boolean;
-  /** Update an installed Claude Code / Antigravity CLI at app start on unmetered
+  /** Update an installed Claude Code at app start on unmetered
    *  Wi-Fi. Default off for now. Agents stay on their reviewed build either way. */
   cliAutoUpdateWifi?: boolean;
   /** On cloud quota exhaustion (HTTP 429) during an autonomous web task:
@@ -460,9 +460,9 @@ export type AppSettings = {
   /**
    * Front agent (窓口): agent CLI auto-launched (interactive TUI only) in the
    * FIRST terminal tab at app start. 'none' (default) = plain bash. See
-   * lib/front-agent.ts; never used for `agy -p` / AI-pane / agents (ToS).
+   * lib/front-agent.ts; never used for the AI pane or agents.
    */
-  frontAgent?: 'none' | 'antigravity' | 'claude';
+  frontAgent?: 'none' | 'claude';
   /**
    * Minimum text contrast floor for the terminal (lib/terminal-contrast.ts).
    * 'auto' (default): 3:1 on light terminal surfaces (e.g. Case File beige),

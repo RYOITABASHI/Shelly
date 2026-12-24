@@ -96,14 +96,19 @@ describe('detectRoleIntent — create (design §2 examples)', () => {
   });
 });
 
-describe('detectRoleIntent — Antigravity', () => {
+describe('detectRoleIntent — a tool Shelly does not know', () => {
   it.each([
     'make a judge role using Antigravity',
     'make a judge role using Antigravity that compares two implementations',
     'Antigravityで審査役を作って',
-    'change the judge role to use Antigravity',
-  ])('refuses %s', (text) => {
-    expect(detectRoleIntent(text)).toEqual({ kind: 'antigravity-refused' });
+  ])('creates without an engine: %s', (text) => {
+    const i = create(text);
+    expect(i.engine).toBeUndefined();
+    expect(i.handles).toEqual(['judge']);
+  });
+
+  it('an edit naming only an unknown engine changes nothing', () => {
+    expect(detectRoleIntent('change the judge role to use Antigravity')).toBeNull();
   });
 });
 

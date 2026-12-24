@@ -410,11 +410,11 @@ describe('edit / level / delete / list', () => {
   });
 });
 
-describe('Antigravity', () => {
-  it('is refused and nothing is saved', async () => {
+describe('a tool Shelly does not know', () => {
+  it('is never the role engine: the draft states the default, and nothing is saved before OK', async () => {
     await say('make a judge role using Antigravity');
-    expect(lastPost().content).toBe(en['roles.antigravity_refused']);
-    expect(lastPost().extra?.pendingRoleChange).toBeUndefined();
+    const pending = lastPost().extra?.pendingRoleChange;
+    expect(pending?.op === 'create' && pending.role.engine).toEqual({ type: 'local' });
     expect(fs.existsSync(path.join(home, '.shelly/agents/roles.json'))).toBe(false);
   });
 });

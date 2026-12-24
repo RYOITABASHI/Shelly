@@ -17,8 +17,7 @@
  *
  * Extracted settings, each removed from the instructions:
  *   engine    the instrument phrase of a TOOL_MENTIONS tool ("using Claude
- *             Code", 「Codexで」, 「Codexを使う」); Antigravity is never an engine
- *             — naming it yields the `antigravity-refused` intent;
+ *             Code", 「Codexで」, 「Codexを使う」); any other name is not an engine;
  *   level     detectRunWithoutApprovalLevel ("run fully without approval");
  *   workspace deriveWorkspaceRootFromText (`~/demo`) → fixed;
  *   autoAttach "(don't) attach … automatically" / 「自動で付け(ない)で」.
@@ -41,7 +40,6 @@ import {
   stripRunWithoutApprovalPhrases,
 } from '@/lib/agent-run-without-approval';
 import { deriveWorkspaceRootFromText } from '@/lib/agent-workspace-from-request';
-import { mentionsAntigravityInstrument } from '@/lib/agent-antigravity';
 
 /** Settings an edit can change. `workspaceInvalid` = the user named a path
  *  that cannot be a workspace (the chat says why; nothing is changed). */
@@ -74,8 +72,7 @@ export type RoleIntent =
   | { kind: 'edit'; target: string; changes: RoleChanges; weak?: boolean }
   | { kind: 'list' }
   | { kind: 'delete'; target: string; weak?: boolean }
-  | { kind: 'reset' }
-  | { kind: 'antigravity-refused' };
+  | { kind: 'reset' };
 
 // ─── Vocabulary ────────────────────────────────────────────────────────────
 
@@ -128,7 +125,6 @@ const JA_NAME_CH = '[ァ-ヿ㐀-鿿Ａ-Ｚａ-ｚA-Za-z0-9ー_-]';
 // "role" as a noun of THIS feature: not "role of", "role in", "role-play",
 // "role model", "role-based", "role column".
 const EN_ROLE_NOUN_RE = /\broles?\b(?![-‐]|\s+(?:of|in|model|models|play(?:ing)?|based)\b)/i;
-const JA_ROLE_NOUN_RE = new RegExp(`ロール(?!プレ|アウト|バック|ケーキ)|(?:${JA_WORDS_SRC})役(?!割|者|員|職)`);
 
 // Database / access-control "roles" ("add an admin role to the users table").
 const TECH_ROLE_CONTEXT_RE =
@@ -190,23 +186,6 @@ function stripEnginePhrases(text: string): string {
     out = `${out.slice(0, hit.index)} ${out.slice(hit.index + hit.length)}`;
   }
   return out;
-}
-
-const ANTIGRAVITY_TOKEN_RE = /\bantigravity\b|アンチグラビティ|\bagy\b/i;
-const COMPARISON_WORDS_RE = /\bcompar(?:e|es|ed|ing|ison)\b|\bvs\.?(?=\s|$)|\bversus\b|比較|比べ|対決|どっち|どちら|違い/gi;
-const ANTIGRAVITY_EDIT_RE =
-  /\b(?:to|use|using|with|via)\s+(?:the\s+)?(?:antigravity|agy)\b|(?:antigravity|アンチグラビティ|agy)\s*(?:に|へ)\s*(?:変え|変更|切り替え|し)/i;
-
-/** The request names Antigravity as the role's engine. */
-function requestsAntigravity(text: string): boolean {
-  if (!ANTIGRAVITY_TOKEN_RE.test(text)) return false;
-  // A role's own instructions often compare things; the generic detector
-  // ignores the whole text then, so look again without the comparison words.
-  return (
-    mentionsAntigravityInstrument(text) ||
-    mentionsAntigravityInstrument(text.replace(COMPARISON_WORDS_RE, ' ')) ||
-    ANTIGRAVITY_EDIT_RE.test(text)
-  );
 }
 
 // ─── Other settings ────────────────────────────────────────────────────────
@@ -503,7 +482,7 @@ function detectDelete(text: string, own: string): RoleIntent | null {
 
 /**
  * The role operation the user's message asks for, or null. Pure.
- * Order: reset → list → Antigravity refusal → delete → edit → create.
+ * Order: reset → list → delete → edit → create.
  */
 export function detectRoleIntent(raw: string): RoleIntent | null {
   // NFKC: full-width latin / digits / `～` read like their ASCII forms.
@@ -513,7 +492,6 @@ export function detectRoleIntent(raw: string): RoleIntent | null {
   const own = stripQuotedText(text).trim();
   if (!own) return null;
   if (isRoleQuestion(own)) return null;
-  const hasRoleNoun = EN_ROLE_NOUN_RE.test(own) || JA_ROLE_NOUN_RE.test(own);
 
   if (EN_RESET_RE.test(own) || JA_RESET_RE.test(own)) return { kind: 'reset' };
   if (EN_LIST_RE.test(own) || JA_LIST_RE.test(own)) return { kind: 'list' };
@@ -522,10 +500,6 @@ export function detectRoleIntent(raw: string): RoleIntent | null {
   const jaCreate = JA_CREATE_RE.test(own) || JA_QUOTED_NAME_CREATE_RE.test(text);
   // "add an admin role to the users table" — a database / access role.
   if (TECH_ROLE_CONTEXT_RE.test(own) && enCreate && !jaCreate && !findRoleEngine(own)) return null;
-
-  if (hasRoleNoun && requestsAntigravity(own)) {
-    if (enCreate || jaCreate || EN_EDIT_RE.test(own) || JA_EDIT_RE.test(own)) return { kind: 'antigravity-refused' };
-  }
 
   // Detection is gated on the user's own words; extraction reads the raw
   // text (a quoted name / instruction stays as typed).

@@ -1664,8 +1664,8 @@ export function BuildsModal({ visible, onClose, onStatusChange }: Props) {
 
   const confirmManagedCliInstall = useCallback((cli: ManagedCli) => {
     Alert.alert(
-      t(cli === 'claude' ? 'updates.claude_install_title' : 'updates.agy_install_title'),
-      t(cli === 'claude' ? 'updates.claude_install_body' : 'updates.agy_install_body'),
+      t('updates.claude_install_title'),
+      t('updates.claude_install_body'),
       [
         { text: t('common.cancel'), style: 'cancel' },
         { text: t('updates.cli_install'), onPress: () => void installManagedCli(cli) },
@@ -1689,7 +1689,7 @@ export function BuildsModal({ visible, onClose, onStatusChange }: Props) {
     const busy = managedCliBusy === status.cli;
     const blocked = managedCliBusy !== null;
     const enabled = !blocked && (action === 'install' || action === 'update' || action === 'held');
-    const name = t(status.cli === 'claude' ? 'updates.claude_name' : 'updates.agy_name');
+    const name = t('updates.claude_name');
     const label = busy
       ? t('updates.cli_working')
       : action === 'install'
@@ -1727,9 +1727,6 @@ export function BuildsModal({ visible, onClose, onStatusChange }: Props) {
                   ? t('updates.claude_agents_on', { version: agent.reviewed })
                   : t('updates.claude_agents_off', { version: agent.reviewed })}
               </Text>
-            )}
-            {status.cli === 'agy' && (
-              <Text style={styles.updateHint} numberOfLines={3}>{t('updates.agy_terminal_only')}</Text>
             )}
           </View>
           <View style={styles.actionGroup}>
@@ -2232,7 +2229,6 @@ export function BuildsModal({ visible, onClose, onStatusChange }: Props) {
             </View>
 
             {managedClis && renderManagedCli(managedClis.claude)}
-            {managedClis && renderManagedCli(managedClis.agy)}
             {managedClis && (
               <View style={styles.updateBox}>
                 <View style={styles.updateHead}>

@@ -1,6 +1,6 @@
 /**
- * The app's side of scripts/shelly-cli-update.js: Claude Code and the Antigravity
- * CLI, which the device fetches from their vendors. All the checking lives in
+ * The app's side of scripts/shelly-cli-update.js: Claude Code, which the
+ * device fetches from its vendor. All the checking lives in
  * that script, so `claude-install` and the Builds screen cannot disagree.
  *
  * This file only decides when to call it. The app-start pass is off unless the
@@ -12,7 +12,7 @@ import { execCommand } from '@/hooks/use-native-exec';
 import { logError, logInfo } from '@/lib/debug-logger';
 import TerminalEmulator from '@/modules/terminal-emulator/src/TerminalEmulatorModule';
 
-export type ManagedCli = 'claude' | 'agy';
+export type ManagedCli = 'claude';
 
 export type ManagedCliStatus = {
   cli: ManagedCli;
@@ -36,7 +36,7 @@ const AUTO_UPDATE_TIMEOUT_MS = 45 * 60 * 1000;
 // `node -e`, as in HomeInitializer's __shelly_cli_update: a direct `node file.js`
 // hits Node's ESM main-file crash on Android. The CA bundle has to be named here,
 // since execCommand's environment is not the terminal's.
-export function managedCliCommand(args: readonly ('claude' | 'agy' | 'install' | 'rollback' | 'status' | 'check' | 'auto' | '--agent' | '--force')[]): string {
+export function managedCliCommand(args: readonly (ManagedCli | 'install' | 'rollback' | 'status' | 'check' | 'auto' | '--agent' | '--force')[]): string {
   return [
     'lib="${SHELLY_LIB_DIR:-${LD_LIBRARY_PATH%%:*}}"',
     'SHELLY_CLI_UPDATE_SCRIPT="$HOME/.shelly-cli-update.js" SHELLY_CLI_UPDATE_MAIN=1 SHELLY_LIB_DIR="$lib"'
@@ -51,7 +51,7 @@ export function parseManagedCliStatuses(stdout: string): ManagedCliStatuses | nu
   if (!line) return null;
   try {
     const parsed = JSON.parse(line) as Partial<ManagedCliStatuses>;
-    return parsed.claude && parsed.agy ? (parsed as ManagedCliStatuses) : null;
+    return parsed.claude ? (parsed as ManagedCliStatuses) : null;
   } catch {
     return null;
   }
@@ -82,7 +82,7 @@ export function managedCliAction(status: ManagedCliStatus): ManagedCliAction {
   return 'update';
 }
 
-/** Reads local state only: nothing is started, Antigravity included. */
+/** Reads local state only: nothing is started. */
 export async function fetchManagedCliStatuses(mode: 'status' | 'check' = 'check'): Promise<ManagedCliStatuses | null> {
   const result = await execCommand(managedCliCommand([mode]), STATUS_TIMEOUT_MS);
   // A killed `check` must reach the caller, which still has the local status.
@@ -91,7 +91,7 @@ export async function fetchManagedCliStatuses(mode: 'status' | 'check' = 'check'
 }
 
 export async function runManagedCliInstall(cli: ManagedCli, options: { agent?: boolean; force?: boolean } = {}): Promise<string> {
-  const args: ('claude' | 'agy' | 'install' | '--agent' | '--force')[] = [cli, 'install'];
+  const args: (ManagedCli | 'install' | '--agent' | '--force')[] = [cli, 'install'];
   if (options.agent) args.push('--agent');
   if (options.force) args.push('--force');
   const result = await execCommand(managedCliCommand(args), MANAGED_CLI_INSTALL_TIMEOUT_MS, 'long');

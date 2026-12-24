@@ -1,6 +1,6 @@
 /**
- * scripts/shelly-cli-update.js: the device-side installer for Claude Code and the
- * Antigravity CLI (plan 2026-11-07, sections 4 to 6).
+ * scripts/shelly-cli-update.js: the device-side installer for Claude Code
+ * (plan 2026-11-07, sections 4 to 6).
  *
  * Everything runs against a temporary HOME with fake network and probes. The
  * real vendor files were checked by hand on 2026-11-07, which no test here can
@@ -211,43 +211,6 @@ describe('the signed Claude manifest', () => {
   });
 });
 
-describe('the Antigravity manifest', () => {
-  const sha512 = 'a'.repeat(128);
-  const url = 'https://storage.googleapis.com/antigravity-public/1.5.2/cli_android_arm64.tar.gz';
-
-  it('accepts Google storage only', () => {
-    expect(update.readAgyManifest(JSON.stringify({ version: '1.5.2', url, sha512 })).version).toBe('1.5.2');
-    expect(() => update.readAgyManifest(JSON.stringify({ version: '1.5.2', url: 'https://evil.example/a', sha512 }))).toThrow(/URL/);
-    expect(() => update.readAgyManifest(JSON.stringify({ version: '1.5.2', url: `${url}/../../x`, sha512 }))).toThrow(/URL/);
-    expect(() => update.readAgyManifest(JSON.stringify({ version: '1.5.2', url: 'http://storage.googleapis.com/antigravity-public/a', sha512 }))).toThrow(/URL/);
-  });
-
-  it('judges the URL as the server would read it, not as text', () => {
-    const base = 'https://storage.googleapis.com/antigravity-public';
-    for (const bad of [
-      `${base}/%2e%2e/other-bucket/evil`,
-      `${base}/%2E%2E/%2e%2e/evil`,
-      `${base}/a%2fb`,
-      `${base}/.%2e/evil`,
-      'https://storage.googleapis.com.evil.example/antigravity-public/a',
-      'https://user@storage.googleapis.com/antigravity-public/a',
-      'https://storage.googleapis.com:8443/antigravity-public/a',
-      `${base}/a?x=1`,
-      `${base}/a#b`,
-      'https://storage.googleapis.com/antigravity-publicity/a',
-      'HTTPS://STORAGE.GOOGLEAPIS.COM/antigravity-public/a',
-    ]) {
-      expect(() => update.readAgyManifest(JSON.stringify({ version: '1.5.2', url: bad, sha512 }))).toThrow(/URL/);
-    }
-    expect(() => update.readAgyManifest(JSON.stringify({ version: '1.5.2', url: 7, sha512 }))).toThrow(/URL/);
-  });
-
-  it('wants a whole SHA-512 and a plain version', () => {
-    expect(() => update.readAgyManifest(JSON.stringify({ version: '1.5.2', url, sha512: 'abc' }))).toThrow(/sha512/);
-    expect(() => update.readAgyManifest(JSON.stringify({ version: '../1', url, sha512 }))).toThrow(/version/);
-  });
-});
-
 // ─── Archives ───────────────────────────────────────────────────────────────
 
 function tarHeader(name: string, type: string, size: number, link = ''): Buffer {
@@ -289,6 +252,8 @@ describe('where the network may go', () => {
       'https://downloads.claude.ai:8443/x',
       'https://u:p@downloads.claude.ai/x',
       'https://127.0.0.1/x',
+      // No vendor here serves from shared storage hosts.
+      'https://storage.googleapis.com/x',
     ]) {
       expect(() => update.checkFetchUrl(bad)).toThrow(update.TrustError);
     }
@@ -471,7 +436,6 @@ describe('decideUpdate', () => {
 // ─── Installing, against a fake network ─────────────────────────────────────
 
 const CLAUDE_BASE = 'https://downloads.claude.ai/claude-code-releases';
-const AGY_MANIFEST = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json';
 
 function debFor(xz: Buffer): Buffer {
   const member = (name: string, data: Buffer) => {
@@ -482,6 +446,22 @@ function debFor(xz: Buffer): Buffer {
     return Buffer.concat([header, data, Buffer.alloc(data.length & 1, 10)]);
   };
   return Buffer.concat([Buffer.from('!<arch>\n'), member('debian-binary', Buffer.from('2.0\n')), member('data.tar.xz', xz)]);
+}
+
+/** An xz stream of uncompressed LZMA2 chunks, with no integrity check. */
+function storedXz(data: Buffer): Buffer {
+  const chunks: Buffer[] = [];
+  for (let at = 0; at < data.length; at += 65536) {
+    const part = data.subarray(at, at + 65536);
+    chunks.push(Buffer.from([at === 0 ? 1 : 2, (part.length - 1) >> 8, (part.length - 1) & 0xff]), part);
+  }
+  const block = Buffer.concat([...chunks, Buffer.from([0])]);
+  return Buffer.concat([
+    Buffer.from([0xfd, 0x37, 0x7a, 0x58, 0x5a, 0, 0, 0, 0, 0, 0, 0]),
+    Buffer.from([2, 0, 0x21, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+    block, Buffer.alloc((4 - (block.length % 4)) % 4),
+    Buffer.alloc(24),
+  ]);
 }
 
 type Options = { reviewed?: { version: string; sha256: string; size: number } };
@@ -519,14 +499,14 @@ function makeWorld(options: Options = {}) {
       fs.mkdirSync(lib, { recursive: true });
       for (const name of update.GLIBC_REQUIRED) fs.writeFileSync(path.join(lib, name), 'x');
     },
-    paths(cli: 'claude' | 'agy') {
+    paths(cli: 'claude') {
       return update.cliPaths(world.ctx, cli);
     },
-    current(cli: 'claude' | 'agy' = 'claude') {
+    current(cli: 'claude' = 'claude') {
       const dir = update.linkedVersion(world.paths(cli), world.paths(cli).current);
       return dir ? path.basename(dir).split('-')[0] : null;
     },
-    state(cli: 'claude' | 'agy' = 'claude') {
+    state(cli: 'claude' = 'claude') {
       return JSON.parse(fs.readFileSync(world.paths(cli).state, 'utf8'));
     },
     cleanup() {
@@ -634,6 +614,24 @@ describe('claude install', () => {
     await expect(update.install(world.ctx, 'claude', { force: true })).resolves.toMatchObject({ installed: true });
     expect(world.current()).toBe('2.1.321');
     expect(world.state().failed['2.1.321']).toBeUndefined();
+  });
+
+  it('refuses a file that is not an aarch64 executable, without running it', async () => {
+    const x86 = minimalElf(2, null);
+    x86.writeUInt16LE(62, 18);
+    world.addClaude('2.1.320', x86);
+    await expect(update.install(world.ctx, 'claude')).rejects.toThrow(/not an aarch64/);
+    expect(world.probes).toEqual([]);
+    expect(world.current()).toBeNull();
+    expect(world.state().failed['2.1.320']).toMatchObject({ stage: 'trust', hold: true });
+  });
+
+  it('the only thing the script can start is the probe', () => {
+    expect(source.match(/spawnSync|execSync|execFile|spawn\(/g)).toEqual(['spawnSync']);
+    const start = source.indexOf('function probeClaude');
+    const end = source.indexOf('function assertProbe');
+    expect(source.indexOf('childProcess.spawnSync')).toBeGreaterThan(start);
+    expect(source.indexOf('childProcess.spawnSync')).toBeLessThan(end);
   });
 
   it('refuses a binary whose --version disagrees with the manifest', async () => {
@@ -846,7 +844,6 @@ describe('claude install', () => {
       }
       return realFetch(url, cap);
     };
-    world.routes.set(AGY_MANIFEST, Buffer.from('{}'));
     const result = await update.check(world.ctx);
     expect(result.claude.latest).toBe('2.1.320');
     expect(world.state().failed['2.1.321'].hold).toBe(true);
@@ -858,7 +855,6 @@ describe('claude install', () => {
     const before = fs.readFileSync(world.paths('claude').state, 'utf8');
     fs.writeFileSync(world.paths('claude').lock, `${process.pid} `);
     world.setChannel('latest', '2.1.999');
-    world.routes.set(AGY_MANIFEST, Buffer.from('{}'));
     await expect(update.check(world.ctx)).resolves.toMatchObject({ claude: { latest: '2.1.999' } });
     expect(fs.readFileSync(world.paths('claude').state, 'utf8')).toBe(before);
   });
@@ -1005,10 +1001,6 @@ describe('agents stay on the reviewed build', () => {
     expect(fs.readdirSync(paths.versions).some((name) => name.startsWith('2.1.314-'))).toBe(true);
     expect(update.cliStatus(world.ctx, 'claude').agent.enabled).toBe(true);
   });
-
-  it('Antigravity can never be enabled for agents', async () => {
-    await expect(update.install(world.ctx, 'agy', { agent: true })).rejects.toThrow(/never an agent worker/);
-  });
 });
 
 describe('glibc from Termux', () => {
@@ -1016,9 +1008,9 @@ describe('glibc from Termux', () => {
   const xz = Buffer.from(fs.readFileSync(path.join(__dirname, 'fixtures/cli-update-glibc.tar.xz.b64'), 'utf8'), 'base64');
   const deb = debFor(xz);
   const sha256 = (data: Buffer) => crypto.createHash('sha256').update(data).digest('hex');
-  const stanza = (name: string) => [
+  const stanza = (name: string, data = deb) => [
     `Package: ${name}`, 'Version: 2.44', `Filename: pool/stable/g/${name}/${name}_2.44_aarch64.deb`,
-    `Size: ${deb.length}`, `SHA256: ${sha256(deb)}`,
+    `Size: ${data.length}`, `SHA256: ${sha256(data)}`,
   ].join('\n');
   const packages = zlib.gzipSync(Buffer.from(`${stanza('glibc')}\n\n${stanza('gcc-libs-glibc')}\n`));
   const release = (hash: string, origin = 'termux-glibc glibc') => clearsign([
@@ -1110,92 +1102,60 @@ describe('glibc from Termux', () => {
     await expect(update.install(world.ctx, 'claude')).rejects.toThrow(/hash mismatch/);
   });
 
+  // A correctly signed package: only the archive checks can stop it.
+  function serve(data: Buffer) {
+    const index = zlib.gzipSync(Buffer.from(`${stanza('glibc', data)}\n\n${stanza('gcc-libs-glibc', data)}\n`));
+    world.routes.set(`${MIRROR}/dists/glibc/InRelease`, Buffer.from(release(sha256(index))));
+    world.routes.set(`${MIRROR}/dists/glibc/stable/binary-aarch64/Packages.gz`, index);
+    world.routes.set(`${MIRROR}/pool/stable/g/glibc/glibc_2.44_aarch64.deb`, data);
+    world.routes.set(`${MIRROR}/pool/stable/g/gcc-libs-glibc/gcc-libs-glibc_2.44_aarch64.deb`, data);
+  }
+
+  it.each([
+    ['a traversal', [tarFile(`${LIB}libc.so.6`, 'x'), tarFile('../../.bashrc', 'evil')], /unsafe path/],
+    ['a link out of the library directory', [tarHeader(`${LIB}libc.so.6`, '2', 0, '/system/bin/sh')], /leaves the library directory/],
+    ['a required library missing', [tarFile(`${LIB}libm.so.6`, 'x')], /missing from the Termux packages/],
+  ])('an archive with %s is refused whole', async (_name, parts, message) => {
+    serve(debFor(storedXz(tar(...parts))));
+    await expect(update.install(world.ctx, 'claude')).rejects.toThrow(message);
+    const paths = world.paths('claude');
+    expect(world.current()).toBeNull();
+    expect(world.probes).toEqual([]);
+    expect(fs.existsSync(paths.lib)).toBe(false);
+    expect(fs.existsSync(paths.glibc)).toBe(false);
+    expect(fs.existsSync(path.join(world.home, '.bashrc'))).toBe(false);
+  });
+
   it('an index whose hash is not the signed one is refused', async () => {
     world.routes.set(`${MIRROR}/dists/glibc/InRelease`, Buffer.from(release('0'.repeat(64))));
     await expect(update.install(world.ctx, 'claude')).rejects.toThrow(/index hash mismatch/);
   });
 });
 
-describe('Antigravity', () => {
-  const elf = minimalElf(3, '/system/bin/linker64');
-  const sha512 = (data: Buffer) => crypto.createHash('sha512').update(data).digest('hex');
-  const url = (version: string) => `https://storage.googleapis.com/antigravity-public/${version}/cli_android_arm64.tar.gz`;
-
-  function publish(world: World, version: string, archive: Buffer, hash = sha512(archive)) {
-    world.routes.set(AGY_MANIFEST, Buffer.from(JSON.stringify({ version, url: url(version), sha512: hash })));
-    world.routes.set(url(version), archive);
-  }
-  const archive = (...parts: Buffer[]) => zlib.gzipSync(tar(...parts));
-
-  let world: World;
+describe('the command line', () => {
+  let home: string;
   beforeEach(() => {
-    world = makeWorld();
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'shelly-cli-update-main-'));
   });
-  afterEach(() => world.cleanup());
+  afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+  const run = (...args: string[]) => childProcess.spawnSync(
+    process.execPath, [path.join(root, 'scripts/shelly-cli-update.js'), ...args],
+    { encoding: 'utf8', env: { ...process.env, HOME: home } },
+  );
 
-  it('installs by checksum and ELF check, and is never executed', async () => {
-    publish(world, '1.5.2', archive(tarFile('antigravity', elf), tarFile('install', 'vendor step')));
-    await expect(update.install(world.ctx, 'agy')).resolves.toMatchObject({ installed: true, version: '1.5.2' });
-    expect(world.probes).toEqual([]);
-    expect(world.current('agy')).toBe('1.5.2');
-    const paths = world.paths('agy');
-    expect(fs.readlinkSync(paths.entry).replace(/\\/g, '/')).toBe('current/antigravity');
-    const dir = update.linkedVersion(paths, paths.current);
-    expect(JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).probe).toBe('checksum+elf');
-    expect(fs.readdirSync(dir)).not.toContain('install');
-  });
-
-  it('nothing in the script can run it: the only spawn is the Claude probe', () => {
-    expect(source.match(/spawnSync|execSync|execFile|spawn\(/g)).toEqual(['spawnSync']);
-    const start = source.indexOf('function probeClaude');
-    const end = source.indexOf('function assertProbe');
-    expect(source.indexOf('childProcess.spawnSync')).toBeGreaterThan(start);
-    expect(source.indexOf('childProcess.spawnSync')).toBeLessThan(end);
-    const agy = source.slice(source.indexOf('async function stageAgy'), source.indexOf('// A version is deleted only'));
-    expect(agy).not.toContain('probeClaude');
+  it('status reports Claude Code only', () => {
+    const result = run('status');
+    expect(result.status).toBe(0);
+    const parsed = JSON.parse(result.stdout);
+    expect(Object.keys(parsed)).toEqual(['claude']);
+    expect(parsed.claude).toMatchObject({ cli: 'claude', installed: false, managed: false, channel: 'latest' });
   });
 
-  it('a wrong SHA-512 installs nothing and holds the version', async () => {
-    publish(world, '1.5.2', archive(tarFile('antigravity', elf)), 'a'.repeat(128));
-    await expect(update.install(world.ctx, 'agy')).rejects.toThrow(/SHA-512 mismatch/);
-    expect(world.current('agy')).toBeNull();
-    expect(world.state('agy').failed['1.5.2'].hold).toBe(true);
-  });
-
-  it('an archive with a traversal is refused whole', async () => {
-    publish(world, '1.5.2', archive(tarFile('antigravity', elf), tarFile('../../.bashrc', 'evil')));
-    await expect(update.install(world.ctx, 'agy')).rejects.toThrow(/unsafe path/);
-    expect(world.current('agy')).toBeNull();
-    expect(fs.existsSync(path.join(world.home, '.bashrc'))).toBe(false);
-  });
-
-  it('refuses a link named antigravity, and a glibc build', async () => {
-    publish(world, '1.5.2', archive(tarHeader('antigravity', '2', 0, '/system/bin/sh')));
-    await expect(update.install(world.ctx, 'agy')).rejects.toThrow(/not a plain file/);
-    publish(world, '1.5.3', archive(tarFile('antigravity', minimalElf(3, '/lib/ld-linux-aarch64.so.1'))));
-    await expect(update.install(world.ctx, 'agy')).rejects.toThrow(/Android PIE/);
-  });
-
-  it('keeps the old version when the new one is bad, and refuses to go back', async () => {
-    publish(world, '1.5.2', archive(tarFile('antigravity', elf)));
-    await update.install(world.ctx, 'agy');
-    publish(world, '1.5.3', archive(tarFile('notit', 'x')));
-    await expect(update.install(world.ctx, 'agy')).rejects.toThrow(/missing/);
-    expect(world.current('agy')).toBe('1.5.2');
-    publish(world, '1.5.1', archive(tarFile('antigravity', elf)));
-    await expect(update.install(world.ctx, 'agy')).resolves.toMatchObject({ installed: false, reason: 'older' });
-  });
-
-  it('adopts the file the old agy-install left', async () => {
-    const paths = world.paths('agy');
-    fs.mkdirSync(paths.root, { recursive: true });
-    fs.writeFileSync(paths.entry, elf);
-    fs.writeFileSync(path.join(paths.root, 'VERSION'), '1.5.1\n');
-    publish(world, '1.5.2', archive(tarFile('antigravity', elf)));
-    await update.install(world.ctx, 'agy');
-    expect(fs.lstatSync(paths.entry).isSymbolicLink()).toBe(true);
-    expect(world.current('agy')).toBe('1.5.2');
-    expect(update.cliStatus(world.ctx, 'agy').previous).toBe('1.5.1');
+  it.each([['install'], ['install', '--agent'], ['rollback']])('a removed or unknown CLI is a usage error: %s %s', (...args) => {
+    const result = run('agy', ...args.filter(Boolean));
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('usage:');
+    expect(fs.readdirSync(home)).toEqual([]);
   });
 });
 
@@ -1218,7 +1178,7 @@ describe('the app-start pass', () => {
 
   it('never fetches a CLI nobody installed', async () => {
     const results = await update.autoUpdate(world.ctx);
-    expect(results).toEqual({ claude: { skipped: 'not-managed' }, agy: { skipped: 'not-managed' } });
+    expect(results).toEqual({ claude: { skipped: 'not-managed' } });
     expect(world.current()).toBeNull();
   });
 
@@ -1386,16 +1346,16 @@ describe('shelly-claude-glibc()', () => {
   });
 });
 
-describe('agy()', () => {
-  const fn = emitted('agy');
-
-  it('stops the CLI updating itself, on its own command line only', () => {
-    expect(fn).toContain('AGY_CLI_DISABLE_AUTO_UPDATE=true LD_PRELOAD="$SHELLY_LIB_DIR/libexec_wrapper.so" _run "$__bin" "$@"');
-    expect(homeKt).not.toContain('export AGY_CLI_DISABLE_AUTO_UPDATE');
-  });
-
-  it('resolves the real directory before starting', () => {
-    expect(fn).toContain('builtin cd -P "$HOME/.shelly-runtime/agy/current"');
+describe('the removed Antigravity CLI', () => {
+  it('has no shell functions, and its download is deleted at launch', () => {
+    expect(emitted('agy')).toBe('');
+    expect(homeKt).not.toContain('sb.appendLine("agy');
+    const cleanup = homeKt.slice(homeKt.indexOf('private fun cleanupRemovedCliRuntime'));
+    const targets = cleanup.slice(0, cleanup.indexOf('for (target in targets)'));
+    expect(targets).toContain('File(runtime, "agy"),');
+    // Never the live Claude runtime, nor a login folder.
+    expect(targets).not.toContain('claude-glibc');
+    expect(targets).not.toContain('.gemini');
   });
 });
 

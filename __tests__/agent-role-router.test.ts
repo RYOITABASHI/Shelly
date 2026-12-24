@@ -331,7 +331,6 @@ describe('exclusions', () => {
   it.each([
     ['explicit tool', 'Right now, using Codex, build a brick breaker game in ~/demo', 'tool-explicit'],
     ['Inc4 pinned steps', 'Right now, in parallel, using Codex list 3 improvement ideas for ~/demo/src/task.ts, using Claude Code explain how to fix the type errors in ~/demo/user.ts, then combine the two results into one memo', 'tool-explicit'],
-    ['Antigravity', 'Right now, build a brick breaker game in ~/demo using Antigravity', 'antigravity'],
   ])('%s → not routed', (_l, u, skipped) => {
     const d = parseAgentNL(u);
     const r = routeDraftToRoles(d, ROLES, ctx());

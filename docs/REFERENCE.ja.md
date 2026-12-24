@@ -196,13 +196,12 @@ Termux は不要です。bash、Node.js、Python 3、git、curl、ssh、sqlite3�
 
 ### サインイン
 
-Shelly に同梱している AI CLI は **Codex** です。**Claude Code** は `claude-install` の 1 コマンドで導入できます（[Claude Code](#claude-code) 参照）。Google の **Antigravity** CLI（`agy`）もターミナル用にインストールできます。それ以外はすべて、キーを設定して使う API プロバイダです。
+Shelly に同梱している AI CLI は **Codex** です。**Claude Code** は `claude-install` の 1 コマンドで導入できます（[Claude Code](#claude-code) 参照）。それ以外はすべて、キーを設定して使う API プロバイダです。
 
 | 対象 | サインイン方法 | 補足 |
 |---|---|---|
 | **Codex CLI**（ChatGPT サブスクリプション） | `codex` を実行、または `codex-login --open` を直接実行 | APK に同梱。`~/.codex/auth.json` が無い、または無効な場合、`codex` ラッパーが Shelly のデバイスコードログインを開始し、OpenAI のデバイスコードページをアプリ内ブラウザペインで開き、成功したら `~/.codex/auth.json` をパーミッション `0600` で書き込んでから、通常の Codex TUI を起動します。OpenAI API キーは不要で、ChatGPT サブスクリプションに乗ります。 |
 | **Claude Code**（`claude-install`） | `claude` を実行してサインイン、または **Settings → Anthropic API Key** を設定 | サインインは `claude` の TUI の中で行います。サインイン URL はタップしたときだけ開きます（Shelly がターミナル出力の URL を勝手に開くことはありません）。エージェントのステップでは、Anthropic API キーがあればそれを使い、無ければ有人実行はサインイン中のサブスクリプション、無人実行は **Settings →「Claude subscription for unattended runs」**（既定 ON）に従います。 |
-| **Antigravity**（`agy`） | `agy-install` のあと `agy` | ターミナルの TUI 専用（ダウンロードは SHA-512 で検証）。エージェントやスケジュールから起動することはありません。 |
 | **API プロバイダ**（Gemini・Cerebras・Groq・Perplexity・OpenRouter・ローカル） | **Settings → API Keys** または `shelly config` | AI ペイン / `@mention` / バックグラウンドエージェント用に、プロバイダごとにキーを貼り付けます（OpenRouter は有人時のみ）。キーは `expo-secure-store` に保存されます。ローカル / OpenAI 互換サーバーはベース URL だけで動きます。 |
 
 > **Codex ログインについて。** REPL 内の `codex /login` は Shelly でのサポート対象パスではありません。素の `codex` を実行して Shelly のラッパーにデバイスコード認証を任せるか、bash から `codex-login --open` を実行してください。
@@ -214,11 +213,10 @@ Shelly に同梱している AI CLI は **Codex** です。**Claude Code** は `
 | `codex` | ネイティブターミナル内でフォアグラウンドの Codex TUI を起動。認証が無い場合は、先にデバイスコードログインを開始します。 |
 | `codex-login --open` | ChatGPT サブスクリプションのデバイスコード認証を開始し、Shelly のブラウザペインで検証ページを開きます。 |
 | `claude-install` | 公式の Claude Code と、必要な glibc ライブラリをダウンロードして検証し、`claude` を使える状態にします（[Claude Code](#claude-code) 参照）。`--channel stable` で遅いチャンネルに、`--agent` でエージェント用のレビュー済みの版も入れます。 |
-| `claude` | Claude Code の TUI を起動。未導入なら `claude-install` を案内します。 |
-| `agy-install` / `agy` | Google の Antigravity CLI をインストールまたは更新（SHA-512 検証）し、その TUI を起動。ターミナル専用で、エージェントやスケジュールからは起動しません。**Settings → Front agent（起動時の窓口）** で、起動時に最初のターミナルタブで `agy` か `claude` の TUI を開けます。 |
+| `claude` | Claude Code の TUI を起動。未導入なら `claude-install` を案内します。**Settings → Front agent（起動時の窓口）** で、起動時に最初のターミナルタブで開けます。 |
 | `shelly-doctor` / `shelly doctor [--report]` | シェル / ネイティブバイナリの有無、同梱 Codex バイナリ、JS ディスパッチャ、ローカル LLM エンドポイント、Codex 認証ファイルの有無をチェック。`shelly doctor` も同じチェックで、`--report` は端末レポートにそのまま貼れる形で出力します。 |
 | `shelly-codex-diagnose` | Codex のスモーク / カナリア / 編集 / パッチのより深い診断を実行。 |
-| `shelly-update-clis claude rollback` / `agy rollback` | Claude Code または Antigravity を 1 つ前の版に戻します。離れた版は保留になるので、更新ですぐ戻ってくることはありません。 |
+| `shelly-update-clis claude rollback` | Claude Code を 1 つ前の版に戻します。離れた版は保留になるので、更新ですぐ戻ってくることはありません。 |
 | `shelly-update-clis codex --check-only` | 現在の Codex ランタイムをプローブ。ランタイムのインストールは通常 Updates UI から行います。 |
 | `shelly teach start [name]` / `stop` / `cancel` / `status` | 実行したコマンドを再利用可能なワークフローとして記録します（[学習ループ](#学習ループ)参照）。 |
 | `shelly install <pack>` / `shelly install --list` / `shelly uninstall <pack>` | 追加ツールパック（`dev-tools`: python3, sqlite3, jq, make, gh / `editor-tools`: vim, tmux, nano, less, unzip, rg）。各リリースビルドがパックアーカイブの sha256 を固定しており、ダウンロード後に検証してから展開します。インストールしたツールはオフラインでも、開いたままのタブでもすぐ使えます。パックのツールが無いときは `<cmd> is available: shelly install <pack>` と表示され、コマンドを実行しない限り何もダウンロードしません。現状これらのツールは APK にも同梱されているため、パックが意味を持つのはコピーが欠けている場合だけです。 |
@@ -288,7 +286,6 @@ Termux や proot、あるいは別の Android ターミナル環境で AI コー
 |---|---|---|
 | **Codex CLI** | サポート対象（同梱） | 素の `codex` は、Shelly がアプリ内デバイスコード認証で `~/.codex/auth.json` を検証・作成したあと、ネイティブ PTY 上で通常の Codex TUI を起動します。エージェントのワーカーにもなります。 |
 | **Claude Code** | サポート対象、1 コマンドで導入 | 同梱しません。`claude-install` で端末が Anthropic から公式の無改変の linux-arm64 版を取得します（[詳細](#claude-code)）。`claude` で TUI が起動し、エージェントのステップはレビュー済みの版を、Codex と同じゲートを通るワーカーとして使えます。 |
-| **Antigravity**（`agy`） | ターミナルのみ | `agy-install` / `agy`。エージェントのワーカーやロールのエンジンにはならず、エージェントやスケジュールから起動することもありません。Settings → Front agent で、最初のターミナルタブにその TUI（または `claude`）を開けます。 |
 | **AI ペインのチャット** | API 経由でサポート | 設定済みプロバイダ（Gemini API・Cerebras・Groq・Perplexity・OpenRouter〈有人の AI ペイン利用のみ〉・ローカルの OpenAI 互換サーバー）を使います。 |
 | **バックグラウンド / エージェントのステップ** | API・ローカル LLM・CLI ワーカー | API とローカルのステップは上のプロバイダを使います。CLI のステップは Codex（ChatGPT サインイン）か Claude Code（Anthropic API キー、または[サインイン](#サインイン)に書いたとおりサインイン中のサブスクリプション）で動き、すべて同じコマンドゲートを通ります。 |
 | **Gemini API** | 設定済みなら利用可 | Gemini API キーを設定すると、AI ペイン、`@gemini` ルーティング、マルチモーダル / API ベースのタスク、バックグラウンドエージェントで使えます。（これは API プロバイダとしての話で、Gemini CLI は同梱していません。） |
@@ -310,10 +307,6 @@ Shelly は自前のユーザーランドのローダで Claude Code を起動し
 **エージェントが使うのは最新版ではなく、レビュー済みの版です。** エージェントの安全性は Claude Code の細かな動作に依存していて、その確認は 1 つの版（2.1.314）に対して行っています。更新でエージェントの版が変わることはありません。`claude-install --agent` を実行するか **エージェントで使う** をタップするまで、Claude Code を使うエージェントのステップは止まり、その手順を案内します。このときレビュー済みの版も別に約 300 MB ダウンロードします。
 
 以前に手動で配置した Claude Code は、`claude` ではそのまま動きます。エージェントは `claude-install` を一度実行するまで止まります。実行すると手元のファイルを管理下に入れ、それがレビュー済みの版と完全に同じなら、ダウンロードなしでエージェントも使えるようになります。違う場合は `claude-install --agent` でレビュー済みの版をダウンロードします。
-
-### Antigravity
-
-`agy-install` は Google の公式 Android 版を取得し、Google のマニフェストにある SHA-512 を確かめて、同じ形で版を管理します。更新の仕組みは同じで、Antigravity 内蔵のアップデータは止めています。このファイルに Google の署名は無いので、検証の強さは HTTPS とそのマニフェストの範囲です。Shelly は更新の確認のために Antigravity を起動しません。ハッシュと、Android ARM64 の実行ファイルであることだけを確かめます。そのため起動しない版は `agy` を実行したときに分かり、`shelly-update-clis agy rollback` で戻せます。
 
 ---
 
@@ -459,7 +452,7 @@ Codexを使う実装役というロールを作って。ワークスペースの
 - ツールを指定していない `@agent` の依頼は登録済みのロールに割り当てられ、確認文に `[ロール · エンジン]` の行として表示されます。使わないときは「ロールなしで」と言うか、ツールを自分で指定してください。
 - 実装役のあとにレビュー役が続く場合は、実装 → レビュー → 修正を最大 2 往復し、レビューが `VERDICT: PASS` と答えた時点で打ち切ります。
 - 「競わせて」/ "both ... and compare" では 2〜3 の実装役が並列に、それぞれ別のフォルダ（`~/demo/a`、`~/demo/b`）で作業し、審査役がエンジン名もロール名も伏せた「Candidate A/B」として比べます。
-- MONITOR は各チャンネルをロール名で表示します（2 往復目は `REVIEWER·R2` など）。「ロール一覧」で確認できます。Antigravity はロールのエンジンにできません。
+- MONITOR は各チャンネルをロール名で表示します（2 往復目は `REVIEWER·R2` など）。「ロール一覧」で確認できます。
 - ロールは `~/.shelly/agents/roles.json` に保存され、Keystore で守られたストレージにあるハッシュで封印されます（ファイルが書き換わるとリセットするまでロールは無効）。レベルはそのストレージにだけ保存され、エージェントには割り当てられたロールのうち最も低いレベルが使われます。
 
 **承認なしで実行** はエージェントごとの設定で、既定は OFF、効くのは有人実行だけです。*標準* は場所を問わない純粋な読み取り、エージェントのワークスペース内への書き込み、エージェントの `draft` / `notify` のアクション承認を自動で許可します（command-safety が CRITICAL / HIGH と判定したコマンドは対象外）。*すべて* ——チャットで「すべて承認なしで実行」と打ったときだけ、Web・URL・通知の入力を読むエージェントには適用されない——は、ワークスペース・ホーム・`$TMPDIR`・`/tmp` でのファイルの作成・編集・移動・削除（そこでの `rm -rf` を含む。隠しフォルダ・鍵・`.env` 系は除く）と、読み取り専用の構文チェック（`node --check`、`python3 -m py_compile`、`bash -n`）も許可します。どちらのレベルでも、スクリプトの実行、ネットワーク、秘密情報、Shelly 自身のランタイムのパス、リンクを作る操作は人に聞き、外部送信や投稿も人に聞きます。無人実行では自動許可は一切せず、自動許可した内容はエージェントのチャットに残ります。依頼文のパスが 1 つのフォルダにまとまる場合（例: `~/demo/a.html` と `~/demo/b.html`）は、そのフォルダがエージェントのワークスペースになり、確認文に表示されます。
@@ -548,9 +541,8 @@ Scouter は Shelly のホーム画面エージェント起動パッド兼ヘル�
 | Shelly を閉じた・端末を折りたたんだ状態での有人実行 — 実行が続き、「承認なしで実行」の自動応答も動く | ✅ 実機検証済み（Galaxy Z Fold6、N=1、build 2815 / 2818）: 6 ステップのレビューループの実行が Shelly がバックグラウンドの間に完了し、MONITOR は `DONE 6/6` |
 | STOP-ALL が実行中の run も止める（今後のアラームだけでなく）、RESUME で復帰 | ✅ 実機検証済み（Galaxy Z Fold6、N=1、build 2818）: 実行中の Codex ステップが 10 秒以内に終了 |
 | 打って承認 — エージェントのチャットか MONITOR で OK / NO（2 件待ちなら `ok <hash>`）、有人の CLI ステップは最大 10 分待つ | ✅ 通知からの承認は実機検証済み |
-| Antigravity の `agy-install` / `agy` | ✅ `agy --version` は実機で確認済み |
 | 以前のバージョンが追加したサンプルエージェントを更新時に一度だけオフにする | 🟡 このビルドで追加。テストは端末外で実施、実機は未確認 |
-| `claude-install`、Builds 画面からの Claude Code / Antigravity の更新 | 🟡 このビルドで追加。検証は PC 上で公式の配布物に対して実施、実機は未確認 |
+| `claude-install`、Builds 画面からの Claude Code の更新 | 🟡 このビルドで追加。検証は PC 上で公式の配布物に対して実施、実機は未確認 |
 | Codex リモート操作のホスト — `shelly codex pair` が公式の `codex remote-control --no-daemon` を動かし、ChatGPT アプリの Codex からこの端末を操作できる（ChatGPT サインインが必要） | 🟡 Experimental — ペアリング、コマンド実行、「ChatGPT との接続を維持」でのアプリ内アップデート後の再接続は実機検証済み |
 | ローカルモデル MiniCPM5-2B | 🟡 Experimental。評価したうえで不採用: Fold6 でルーティングは Qwen3.5-2B の 100% に対し 83%、ネイティブのツール呼び出しは 88% に対し 50% |
 | ChatGPT からのスマホアプリ操作 — Codex が `shelly closepaw --wait "<ゴール>"` を実行 → 持ち主がスマホで承認 → Shelly 用 ClosePaw ビルドがバックグラウンドの仮想ディスプレイで操作 → 結果が ChatGPT に返る | ✅ 実機検証済み（Galaxy Z Fold6、N=1）。例: Spotify のプレイリスト保存、Google マップのリストへの保存。長い多段のゴールはまだ不安定 |

@@ -824,7 +824,7 @@ export default function RootLayout() {
         .catch((e: any) => logError('RootLayout', 'stale APK cleanup failed', e));
     }, 15_000);
 
-    // Claude Code / Antigravity follow their vendors on unmetered Wi-Fi. Late, so
+    // Claude Code follows its vendor on unmetered Wi-Fi. Late, so
     // it never competes with boot work; the script limits how often it checks.
     const managedCliUpdateTimer = setTimeout(() => {
       if (disposed) return;

@@ -1332,11 +1332,10 @@ const VoiceInputSection = React.memo(function VoiceInputSection() {
 //
 // settings.frontAgent: which agent CLI's interactive TUI is started in the
 // first terminal tab at app start (lib/front-agent.ts). Takes effect on the
-// next app start. Never used to call `agy -p` / `--print` (ToS).
+// next app start.
 
 const FRONT_AGENT_UI_OPTIONS: { value: FrontAgentSetting; labelKey: string }[] = [
   { value: 'none', labelKey: 'settings.front_agent_none' },
-  { value: 'antigravity', labelKey: 'settings.front_agent_antigravity' },
   { value: 'claude', labelKey: 'settings.front_agent_claude' },
 ];
 
