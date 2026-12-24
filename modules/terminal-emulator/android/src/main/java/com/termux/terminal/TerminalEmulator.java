@@ -2825,7 +2825,7 @@ public final class TerminalEmulator {
     }
 
     /**
-     * shelly-hayato-bridge #6 (2026-11-28): true when a program other than a
+     * internal tracker #6 (2026-11-28): true when a program other than a
      * Shelly bash owns the terminal's foreground process group, so that
      * program, not readline, reads the paste.
      *

@@ -13,7 +13,7 @@ Without "On this phone … Spotify app" Codex looked for a Spotify plugin; witho
 ## State of the fixes (all reviewed; on-device verification pending)
 
 1. **Shelly `7cda9fbb2` on main** (SHELLY_HELPER_SHIM v19 / BASHRC_VERSION 267): `shelly closepaw --wait` now prints a model-directed "keep waiting, don't end your turn" line, 10 s progress lines, and only prints the "ask the user to approve" text after the 100 s budget. Root cause: Codex exec yields after ~10 s and GPT-6.1 Sol (low) ended the turn on the approval hint. CI build run `38874773653` (check `gh run list --branch main`). Install via the in-app updater, then open a NEW terminal tab so `.bashrc` v267 regenerates.
-2. **ClosePaw fork `RYOITABASHI/closepaw`, branch `fix/vd-text-input`** (local clone `C:/Users/<user>/closepaw-work` on the office PC only), commits `296dc4b6` (VD text input via Shizuku `input -d <vdDisplayId> text`, clipboard paste for non-ASCII) and `9bca1199` (foreground-mode runs return to the app that was in front at hand-off, e.g. ChatGPT). Root cause: Spotify's Compose name field rejects ACTION_SET_TEXT and VD mode disables tap-to-focus → no input path. Test APK = CI artifact of run `38868318063`:
+2. **ClosePaw fork `RYOITABASHI/closepaw`, branch `fix/vd-text-input`**, commits `296dc4b6` (VD text input via Shizuku `input -d <vdDisplayId> text`, clipboard paste for non-ASCII) and `9bca1199` (foreground-mode runs return to the app that was in front at hand-off, e.g. ChatGPT). Root cause: Spotify's Compose name field rejects ACTION_SET_TEXT and VD mode disables tap-to-focus → no input path. Test APK = CI artifact of run `38868318063`:
    ```bash
    gh run download 38868318063 -R RYOITABASHI/closepaw -n closepaw-shelly-apk
    adb install -r ClosePaw-shelly-10.apk

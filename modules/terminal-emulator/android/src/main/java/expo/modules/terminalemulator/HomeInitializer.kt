@@ -6364,7 +6364,7 @@ patchCodex(libDir);
     }
 
     /**
-     * On-device Claude Code, musl channel (shelly-hayato-bridge #6, Step 2):
+     * On-device Claude Code, musl channel (internal tracker #6, Step 2):
      * shelly-claude-musl(), DERIVED from shelly-claude-glibc() so the proxy /
      * token / TMPDIR / CLAUDE_CODE_SHELL / CLAUDE_ENV_FILE / Grep-Glob recipe
      * stays one definition. Only where the binary and its loader live change:

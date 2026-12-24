@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The pure part of the residency ledger (shelly-hayato-bridge #6 item 2,
+ * The pure part of the residency ledger (internal tracker #6 item 2,
  * "residency evidence"): what one line of `<home>/.shelly/services/<id>/
  * residency.jsonl` looks like, how lines chain, how a chain is verified and
  * how a truncated or replaced tail is detected against the anchor kept in
