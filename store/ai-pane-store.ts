@@ -69,6 +69,8 @@ function isCarryForwardEligible(m: ChatMessage): boolean {
   if (m.scheduleReadinessCard || m.agentRollbackOffer) return false;
   if (m.approvalData || m.wizardType || m.autoCheckState) return false;
   if (m.agentRunLogId) return false;
+  // "⏳ Running" notice, or a copy an older build carried into another thread.
+  if ((m.carriedFromId ?? m.id).startsWith('agent-run-started-')) return false;
   return true;
 }
 

@@ -109,7 +109,7 @@ The server listens on every network interface over plain HTTP, so the token is w
 - **Tested on one phone.** Everything marked verified was checked on a Galaxy Z Fold6. If you use another phone, a [device report](https://github.com/RYOITABASHI/Shelly/issues/new?template=device-report.yml) helps a lot.
 - **Offline covers chat and writing.** With airplane mode on, chat, a run started by hand and a scheduled run on a locked screen all finished on that phone. Coding agents and web research need a network.
 - **A small model makes small-model mistakes.** Check what it writes before you use it.
-- **The AI pane may use the cloud first.** If you saved an API key, "Local" chat tries that provider before the phone. Set **Companion brain** to **On-device only** to stop that.
+- **"Local" chat stays on the phone**, even if you saved a cloud API key. You can let it use the cloud in **Settings → Agents**; the pane then reads **Local+Cloud**. Voice input is separate: with a Groq key saved, recordings go to Groq for transcription unless you set **Voice Input** to **Device**.
 - **Schedules depend on the maker.** Some phones freeze background work. Allow Shelly to ignore battery optimization, and check the first few runs.
 - **Run records are not in one place yet**, and continuous mode does not write to the audit log.
 

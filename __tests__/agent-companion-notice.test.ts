@@ -8,7 +8,7 @@ import {
   postSeededAgentsOffNotice,
   runResultFallbackKey,
 } from '@/lib/agent-companion-notice';
-import { COMPANION_CONVERSATION_KEY, useAIPaneStore } from '@/store/ai-pane-store';
+import { COMPANION_CONVERSATION_KEY, carryForwardOnThreadSwitch, isPromptHistoryEligible, useAIPaneStore } from '@/store/ai-pane-store';
 import { useAgentStore } from '@/store/agent-store';
 import type { AgentRunLog } from '@/store/types';
 import * as fs from 'fs';
@@ -39,6 +39,12 @@ describe('attended Sidebar run completion', () => {
       content: 'Morning Brief: ⏳ Running',
     }));
     expect(messages[0].agentRunLogId).toBeUndefined();
+    // The model must never see it, nor a copy saved by a build without the marker.
+    expect(isPromptHistoryEligible(messages[0])).toBe(false);
+    expect(isPromptHistoryEligible({ ...messages[0], flowTurn: undefined })).toBe(false);
+    expect(isPromptHistoryEligible({ ...messages[0], id: 'carry-1', carriedFromId: messages[0].id, flowTurn: undefined })).toBe(false);
+    expect(carryForwardOnThreadSwitch(COMPANION_CONVERSATION_KEY, 'agent:other')).toBe(false);
+    expect(isPromptHistoryEligible({ ...messages[0], id: 'reply-1', flowTurn: undefined })).toBe(true);
 
     const source = fs.readFileSync(path.join(__dirname, '..', 'components', 'layout', 'Sidebar.tsx'), 'utf8');
     const handler = source.slice(

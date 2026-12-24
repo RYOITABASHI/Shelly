@@ -283,13 +283,12 @@ const ja: Record<string, string> = {
   'agents.title': 'AIエージェント',
   'agents.default': 'デフォルト',
   // Fable5 品質改善 Design C (2026-08-28) — lib/companion-brain.ts の
-  // resolveCompanionBrain。ON（既定）= 'auto': 相棒（既定のShellyペルソナ）
-  // スレッドの返信は、設定済みの Cerebras/Groq/Gemini/OpenRouter のいずれか
-  // のキーがあればそれを使って生成し、なければオンデバイスにフォールバック
-  // する。OFF = 'local-only': 相棒は常に端末内で完結する。
-  'agents.companion_brain': '相棒の頭脳',
-  'agents.companion_brain_hint_auto': 'Auto: 設定済みのクラウドキー（Cerebras → Groq → Gemini → OpenRouterの順）があれば相棒の応答に使用し、未設定またはクラウド応答失敗時はオンデバイスにフォールバックします。',
-  'agents.companion_brain_hint_local': 'On-device only: クラウドキーが設定されていても、相棒は常にローカルモデルで応答します。',
+  // resolveCompanionBrain。OFF（既定）= 'local-only': 「Local」の AI ペインは
+  // 端末内で完結する。ON = 'auto': 保存済みの Cerebras/Groq/Gemini/OpenRouter
+  // のキーがあれば先に使い、なければ端末内のモデルで答える。
+  'agents.companion_brain': 'Localの会話でクラウドAIを使う',
+  'agents.companion_brain_hint_auto': 'オン: Localの会話を、キーを保存したクラウドのサービスへ送ります（Cerebras → Groq → Gemini → OpenRouterの順）。キーがないときや失敗したときは、端末内のモデルが答えます。',
+  'agents.companion_brain_hint_local': 'オフ: クラウドのキーを保存していても、Localの会話には端末内のモデルだけが答えます。',
   'agents.autonomous_cloud': '自律クラウド',
   'agents.cloud_on_exhaustion': 'クォータ枯渇時',
   'agents.cloud_exhaust_escalate': 'Codexへ昇格',
@@ -3055,7 +3054,7 @@ const ja: Record<string, string> = {
   'agent_action_confirm_browserpane_extracted_empty': '（一致した要素にテキストはありませんでした）',
   'tts_code_block_omitted': 'コードブロック省略。',
   'tts_truncated_suffix': '。以下省略。',
-  'ai_pane_images_require_gemini': '画像の添付にはGeminiプロバイダが必要です — このペインをGeminiに切り替える（または設定でGemini APIキーを追加する）か、対応するペインで送信し直してください。',
+  'ai_pane_images_require_gemini': '画像の添付にはGeminiが必要です。このペインをGeminiに切り替えて（設定でGemini APIキーの登録が必要です）、もう一度送信してください。',
   'ai_pane_local_reasoning_only': 'ローカルモデルが内部の推論（思考）だけを出力し、返答本文がありませんでした（思考中にトークン上限に達した可能性があります）。もう一度送信するか、設定 → ローカルLLM で思考モードのないモデルに切り替えてください。',
   'ai_pane_local_empty_reply': 'ローカルLLMから空の返答が返されました。もう一度送信してください。繰り返し起きる場合は 設定 → ローカルLLM から llama.cpp を再起動してください。',
   'ai_pane_empty_reply': '返答を受け取れませんでした。もう一度メッセージを送信してください。',

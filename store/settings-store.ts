@@ -301,12 +301,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentOnboardingNudgeShown: false,
   companionJournalDormancyNoticeShown: false,
   seededAgentsNoticeShown: false,
-  // Fable5 quality-floor Design C (2026-08-28): 'auto' = companion reply
-  // GENERATION cascades to a configured cloud key (Cerebras → Groq → Gemini →
-  // OpenRouter) when available, falling back to on-device otherwise — see
-  // lib/companion-brain.ts's resolveCompanionBrain. 'local-only' opts back
-  // out to byte-identical pre-Design-C behavior.
-  companionBrainMode: 'auto',
+  // 'local-only' = a "Local" AI pane never leaves the phone. 'auto' (opt-in)
+  // answers with a saved cloud key first — see lib/companion-brain.ts.
+  companionBrainMode: 'local-only',
+  companionBrainLocalDefaultApplied: false,
   // Nacre Bridge (feature B) — default ON, opt-out. See AppSettings.nacreBridgeEnabled
   // for what this shares and lib/nacre-bridge-context.ts for the sanitization contract.
   // 2026-08-30: briefly defaulted OFF while a reported settings-screen scroll
@@ -523,6 +521,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       // so upgrading it is strictly an improvement regardless of intent.
       if (settings.groqModel === 'llama-3.3-70b-versatile') {
         settings.groqModel = GROQ_DEFAULT_MODEL;
+        shouldPersist = true;
+      }
+      // Migration, once: 'auto' was the default until 2026-12-24 and every saved
+      // blob carries it, so a stored 'auto' does not mean the user chose the
+      // cloud. Move it to the on-device default; turning it on again sticks.
+      if (!settings.companionBrainLocalDefaultApplied) {
+        settings.companionBrainMode = 'local-only';
+        settings.companionBrainLocalDefaultApplied = true;
         shouldPersist = true;
       }
       // Front agent: a value outside the known options (hand-edited / future

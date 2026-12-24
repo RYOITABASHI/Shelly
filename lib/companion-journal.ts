@@ -91,6 +91,7 @@ function isDigestEligible(m: ChatMessage): boolean {
   // reply that resolved it) must never feed the digest — otherwise the
   // journal note itself could immortalize the confirmation phrasing.
   if (m.flowTurn) return false;
+  if ((m.carriedFromId ?? m.id).startsWith('agent-run-started-')) return false;
   return true;
 }
 
