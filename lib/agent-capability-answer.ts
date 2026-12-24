@@ -133,6 +133,8 @@ export async function answerCapabilityQuestion(
   if (config.localLlmEnabled && config.localLlmUrl && config.localLlmModel) {
     try {
       const { ollamaChat } = await import('./local-llm');
+      const { ensureLocalLlmServerRunning } = await import('./local-llm-autostart');
+      await ensureLocalLlmServerRunning({ waitForReady: true, reason: 'capability-answer' });
       const localConfig: LocalLlmConfig = {
         baseUrl: config.localLlmUrl,
         model: config.localLlmModel,

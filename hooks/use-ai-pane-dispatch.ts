@@ -52,7 +52,7 @@ import '@/lib/agent-policy-device';
 import type { PolicyChatFn } from '@/lib/agent-policy-rule-intent';
 import { trustAllowSeal } from '@/lib/agent-trust-allow-seal';
 import type { OllamaMessage } from '@/lib/local-llm';
-import { ensureLocalLlmServerRunning } from '@/lib/local-llm-autostart';
+import { ensureLocalLlmServerRunning, refreshLocalModelPresence } from '@/lib/local-llm-autostart';
 import { parseInput } from '@/lib/input-router';
 import {
   createAgent,
@@ -3154,6 +3154,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
             // real connectorId) are read here and passed in explicitly — same
             // pattern as slotFillCtx below reading agentVaultPath/agentTopicFolder
             // from the store for lib/agent-slot-fill.ts's SlotFillContext.
+            await refreshLocalModelPresence();
             let draft = parseAgentNL(promptText, useSettingsStore.getState().socialConnectors ?? [], articlePreset);
             // The legacy `@agent autonomous …` alias only PRE-SETS the toggle (per
             // the comment above) — it must never clobber a true value parseAgentNL

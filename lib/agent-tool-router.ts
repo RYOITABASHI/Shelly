@@ -8,6 +8,7 @@ import { autonomousWebConsentCovers, consentSignalsFor, credentialClass } from '
 import { scanForSecrets } from './secret-guard';
 import { detectExplicitToolUsage } from './agent-tool-mentions';
 import { AGENT_CLI_WORKERS, cliIdOf } from './agent-cli-workers';
+import { localModelKnownMissing } from './local-model-presence';
 import { continuousExcludesPaidApi, guardContinuousTool, isPaidApiTool } from './agent-continuous';
 import {
   scoreRoutes,
@@ -76,8 +77,19 @@ export function suggestTool(prompt: string): ToolSuggestion {
     };
   }
 
-  // Default: Gemini API. It keeps background agents on an API path without
-  // reintroducing the removed Gemini CLI/OAuth surface.
+  // Default: on-device, so a new agent works without a network, an account or
+  // a key. Not for a task that needs live information (a local model would make
+  // it up), one the scorer finds too heavy, or a device without a model.
+  const signals = detectRouteSignals(prompt);
+  const needsLiveInfo = signals.needsWeb || signals.needsSearch || signals.collects === true;
+  if (!needsLiveInfo && !localModelKnownMissing() && scoreRoutes(prompt).tool.type === 'local') {
+    return {
+      tool: { type: 'local' },
+      label: 'Local LLM',
+      reason: 'General-purpose — runs on this device, no network needed',
+    };
+  }
+
   return {
     tool: { type: 'gemini-api' },
     label: 'Gemini API',

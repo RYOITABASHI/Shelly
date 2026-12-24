@@ -110,6 +110,7 @@ jest.mock('@/lib/gemini', () => ({
 jest.mock('@/lib/local-llm-autostart', () => ({
   ensureLocalLlmServerRunning: jest.fn(async () => ({ ok: true, status: 'ready' })),
   kickLocalLlmAutoStart: jest.fn(),
+  refreshLocalModelPresence: jest.fn(async () => {}),
 }));
 
 jest.mock('@/lib/sounds', () => ({
