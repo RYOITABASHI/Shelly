@@ -523,7 +523,6 @@ Full verification log with dates, devices, and evidence for every area: **[docs/
 
 | Area | State |
 |---|---|
-| Tailcat temporary file transfer | 🧪 Implemented, not verified on Android. Settings → Temporary file transfer. Optional verified download; one file up to 1 GiB, receiver digest receipt, stop, 30 s idle timeout and 10-minute expiry (keeps running in the background). Shelly protocol, separate from `tailcat cp`. [Usage and validation](tailcat-transfer.md). |
 | MCP agent action consent | ✅ A matching always-allow rule carries the action authorization: rule-matched agent runs execute headlessly in the background, including their declared actions (each still subject to its runtime gates). New consent binds the agent and verified safety policy; legacy rules stay dialog-only. Verified on device (Galaxy Z Fold6, N=1). [Contract and limits](mcp-agent-action-consent.md). |
 | MCP approval switches — owner-armed (Settings only), headless raw exec incl. locked screen | ✅ `run_command` / `write_file` run without the popup, executed natively, including in the background and on a locked screen; the safety gate still denies under the switches; STOP-ALL turns both switches OFF. Verified on device (Galaxy Z Fold6, N=1), 2026-11-19. |
 | Core terminal — native PTY, multi-pane layout, AI Edit golden path, FileTree/git, Command Palette | ✅ shipping, broadly on-device verified |

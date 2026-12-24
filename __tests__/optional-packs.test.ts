@@ -46,11 +46,11 @@ describe('OPTIONAL_PACKS manifest', () => {
     }
   });
 
-  it('together the packs cover the bundled tools plus the optional Tailcat tool', () => {
+  it('together the packs cover exactly the 11 bundled tools', () => {
     const allTools = Object.values(OPTIONAL_PACKS)
       .flatMap((pack) => pack.tools)
       .sort();
-    const expected = ['gh', 'jq', 'less', 'make', 'nano', 'python3', 'rg', 'sqlite3', 'tmux', 'unzip', 'vim', 'tailcat'].sort();
+    const expected = ['gh', 'jq', 'less', 'make', 'nano', 'python3', 'rg', 'sqlite3', 'tmux', 'unzip', 'vim'].sort();
     expect(allTools).toEqual(expected);
   });
 
@@ -131,8 +131,9 @@ describe('getOptionalPack / isValidOptionalPackId', () => {
     expect(pack?.id).toBe('dev-tools');
   });
 
-  it('returns null for an unknown id', () => {
+  it('returns null for an unknown id, including the removed tailcat pack', () => {
     expect(getOptionalPack('does-not-exist')).toBeNull();
+    expect(getOptionalPack('tailcat')).toBeNull();
   });
 
   it('isValidOptionalPackId agrees with getOptionalPack', () => {

@@ -12,7 +12,7 @@
 - MEMORY.md や README.md に反映すべきものは **`→ sync:`** で明記
 - 新しい項目を追加するときは `## History
 
-- 2026-12-24: C 分類の削除を開始した（オーナーの合図による）。済み: `@team`（#323）、MCP クライアント設定画面（#324）、Telegram 受信（#325）、Antigravity CLI（`agy` / `agy-install` / 窓口エージェントの選択肢、BASHRC_VERSION 297。起動時に `~/.shelly-runtime/agy` を消し、ログイン情報には触らない。実機未確認）、Ask ペインと Codespaces 補助 `shelly-cs`（#327。起動時に `~/.shelly-cs` のスクリプト・既定値・GitHub トークンを消す。保存済みの Ask ペインは AI ペインに置き換える。未着手だった SSH トンネルと Issue 作成の項目も終わりにする）、メッセージ返信（DM ペアリング、`dm-reply` アクション。保存済みのエージェントは残し、実行時は送信せずスキップして編集を促す。通知トリガーはそのまま。起動時にペアリング情報と返信用の設定を消す。実機未確認）、音声（音声会話・音声入力・Gemini Live。キーボードの音声入力を使ってもらう。マイク権限も外し、起動時に `~/.shelly-gemini-live-client.js` と古い設定を消す。`shelly device tts` は残す。実機未確認）、開発用の口（adb からの文字入力の受信口、オーバーレイ表示の監視、どこからも使われていないロック解除の試験用画面。開発ビルドを分けずに削除した。PC 側の `tools/overlay-guard` は残す。実機未確認）。残りは、利用者のデータがある機能（SSH 接続先・スキル・スニペット類・dotfiles）は書き出しと告知を 1 版はさみ、作者個人の利用に使う機能は拡張へ移してから削る。
+- 2026-12-24: C 分類の削除を開始した（オーナーの合図による）。済み: `@team`（#323）、MCP クライアント設定画面（#324）、Telegram 受信（#325）、Antigravity CLI（`agy` / `agy-install` / 窓口エージェントの選択肢、BASHRC_VERSION 297。起動時に `~/.shelly-runtime/agy` を消し、ログイン情報には触らない。実機未確認）、Ask ペインと Codespaces 補助 `shelly-cs`（#327。起動時に `~/.shelly-cs` のスクリプト・既定値・GitHub トークンを消す。保存済みの Ask ペインは AI ペインに置き換える。未着手だった SSH トンネルと Issue 作成の項目も終わりにする）、メッセージ返信（DM ペアリング、`dm-reply` アクション。保存済みのエージェントは残し、実行時は送信せずスキップして編集を促す。通知トリガーはそのまま。起動時にペアリング情報と返信用の設定を消す。実機未確認）、音声（音声会話・音声入力・Gemini Live。キーボードの音声入力を使ってもらう。マイク権限も外し、起動時に `~/.shelly-gemini-live-client.js` と古い設定を消す。`shelly device tts` は残す。実機未確認）、開発用の口（adb からの文字入力の受信口、オーバーレイ表示の監視、どこからも使われていないロック解除の試験用画面。開発ビルドを分けずに削除した。PC 側の `tools/overlay-guard` は残す。実機未確認）、Tailcat 転送（設定の「一時ファイル転送」と追加パック `tailcat`、BASHRC_VERSION 298。起動時に `~/.shelly-tailcat.js` と導入済みのパック `packs/tailcat` を消し、受信したファイルのある `~/tailcat-inbox` は残す。実機未確認）。残りは、利用者のデータがある機能（SSH 接続先・スキル・スニペット類・dotfiles）は書き出しと告知を 1 版はさみ、作者個人の利用に使う機能は拡張へ移してから削る。
 - 2026-12-24: **P1** `Bump Codex Runtime` が連続して失敗している。Termux の新しい codex が `libssl.so.4` / `libcrypto.so.4` を要求し、同梱の `libssl3.so` / `libcrypto3.so` と合わないため。OpenSSL 4 系の同梱か、対応する版での据え置きを決めるまで、端末に届く Codex は今の版のまま。
 - 2026-12-24: オーナーが再集中の 9 論点を決定した（すべて推奨どおり）。**C 分類の削除は 2026-12-24 に着手した（1 件 1 PR）。** (Q1) Codex / Claude Code は残し、説明では「端末で動かせるエージェントの例」にする。(Q2、P1) `shelly codex pair` は核から外して任意の拡張へ。公式の `codex remote-control` を直接起動しており、Codex のコマンドは Shelly のゲートを通らない。説明に明記する。(Q3、P2) ClosePaw 連携は任意の拡張へ分離。(Q4、P1) 承認の省略は「相手×操作×対象」の常時許可とエージェント単位の「標準」に統合。全省略（`approveAllWithoutAsking`）は、常時許可で同じ作業が通ることを確かめてから廃止。(Q5、P2) ランチャー連携は、名前と対象を汎用化できれば任意の拡張、できなければ個人用へ。(Q6、P2) 通知からの実行は既定 OFF のまま残す。MONITOR は状態と停止理由の一覧だけを Agent Runs へ統合。(Q7、P2) 台帳の改ざん検知の方式を監査ログへ移し、musl 版 Claude・常駐の台帳・`stage_install` は個人用の拡張へ。(Q8、P2) `shelly device` は残し、読み取りを承認つきの型付き MCP 操作へ寄せる。(Q9、P2) 出典の照合と履歴表示は残す。記憶は既定 OFF の拡張へ。継続モードは監査ログに記録が付くまで既定 OFF。AI 主導の登録はローカル LLM で成立する範囲だけ残す
 - 2026-12-24: README を新しい位置づけに合わせて書き直し、詳細を `docs/REFERENCE.md`、ストーリーを `docs/STORY.md` へ移した（日英）。特定の利用環境向けの操作は公開ドキュメントから外した。**残り（P2）**: 機内モードの予約実行のデモを撮り、先頭のデモと差し替える
@@ -41,7 +41,7 @@
 
 - 2026-12-02: Codex recorded the remaining MCP ingress front-independence work and device verification under P1.
 
-- 2026-12-01: Codex (`feat/tailcat-transfer`) added the optional Tailcat pack, settings transfer screen, and single-file transfer helper. Android/APK verification remains open; see P1 “Tailcat temporary file transfer”.
+- 2026-12-01: Codex (`feat/tailcat-transfer`) added the optional Tailcat pack, settings transfer screen, and single-file transfer helper. (Obsolete: Tailcat removed 2026-12.)
 - 2026-12-01: PC CC rebased it onto main, ran the official Android Tailcat on the Fold (adb shell, real DERP relay) and fixed seven defects found there (linker64 argv, hard-link EACCES, stdin-close data loss, stalled-peer hang, stderr re-announce, picker cache name, missing `SHELLY_LIB_DIR` in `execCommand`); sessions now continue in the background (owner decision). Details in `docs/tailcat-transfer.md`.
 
 - 2026-11-29: ハヤト（Shelly開発）が AIPane の一時ジッター計装（2026-11-17 導入の `logAIPaneJitter`）を除去し、下記「AI ペインの前面ジッター perfetto 検証」を P3 に登録（計装なしで測る形に変更）。
@@ -4461,7 +4461,7 @@ coreutils: /sdcard/Download/patch-codex.sh: Permission denied
 - **Unit 3** covers the raw `run_command` and `write_file` presentation switch, as scoped by the owner.
 
 
-### Tailcat temporary file transfer (2026-12-01)
+### Tailcat temporary file transfer (2026-12-01) — 廃止（2026-12 に機能ごと削除。以下の未了項目も終わり）
 
 - Implemented in `feat/tailcat-transfer`: optional Android arm64 Tailcat 0.8.0 with an upstream SHA-256 pin; Settings transfer sheet; explicit send/receive confirmation; one file up to 1 GiB, app-private session state, SHA-256 receipt, no overwrite, cancellation, 30 s idle timeout, and 10-minute lease. Sessions keep running in the background (owner decision 2026-12-01).
 - Verified on the Fold as the adb shell user (2026-12-01): official binary through linker64, relay discovery, encrypted transfer between two processes on one phone (1 MiB to 100 MiB, empty file), waiting and mid-transfer cancellation, and the settings sheet's command string.
