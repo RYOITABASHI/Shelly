@@ -306,6 +306,8 @@ export const convertWithLlm: TeachConverter = async (steps, requestedName) => {
   const runners: Record<'local' | 'cerebras' | 'groq', () => Promise<string | null>> = {
     local: async () => {
       const { ollamaChat } = await import('./local-llm');
+      const { ensureLocalLlmServerRunning } = await import('./local-llm-autostart');
+      await ensureLocalLlmServerRunning({ waitForReady: true, reason: 'teach-convert' });
       const messages: ChatTurn[] = [
         { role: 'system', content: TEACH_LLM_SYSTEM_PROMPT },
         { role: 'user', content: userPrompt },

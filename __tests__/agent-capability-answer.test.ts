@@ -12,6 +12,9 @@ jest.mock('@/lib/cerebras', () => ({
   cerebrasChatStream: jest.fn(),
   CEREBRAS_DEFAULT_MODEL: 'gpt-oss-120b',
 }));
+jest.mock('@/lib/local-llm-autostart', () => ({
+  ensureLocalLlmServerRunning: jest.fn(async () => ({ ok: true, status: 'ready' })),
+}));
 jest.mock('@/lib/local-llm', () => ({
   ollamaChat: jest.fn(),
 }));

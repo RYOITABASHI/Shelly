@@ -6,6 +6,16 @@ All notable changes to Shelly are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- **New writing agents run on this device by default.** A writing or reminder
+  task is now given to the local model instead of Gemini or, unattended, Codex,
+  so it needs no network, account or key. Tasks that need files, commands, the
+  device or live information keep their engine, a named engine still wins,
+  existing agents keep theirs, and a device without a local model behaves as
+  before. The Local LLM setting is on for new
+  installs.
+
 ### Fixed
 
 - **STOP-ALL covers MCP commands and file writes.** While it is on,

@@ -74,7 +74,7 @@ import {
   isAiPaneAgent,
   pickDefaultAiPaneAgent,
 } from '@/lib/ai-pane-agents';
-import { kickLocalLlmAutoStart } from '@/lib/local-llm-autostart';
+import { kickLocalLlmAutoStart, refreshLocalModelPresence } from '@/lib/local-llm-autostart';
 import { useTranslation } from '@/lib/i18n';
 import { openFile } from '@/lib/open-file';
 import { AgentUndoButton } from '@/components/panes/AgentUndoButton';
@@ -816,20 +816,22 @@ export default function AIPane() {
     if (pendingInboundCount === 0) return;
     const item = useInboundStore.getState().consume();
     if (!item) return;
-    // Inbound text is not the user's own words in this chat: it never turns
-    // on "承認なしで実行" (security review H2).
-    const draft = {
-      ...parseAgentNL(item.text, useSettingsStore.getState().socialConnectors ?? []),
-      runWithoutApproval: undefined,
-      runWithoutApprovalLevel: undefined,
-    };
-    useAIPaneStore.getState().addMessage(resolveAiPaneStoreKey(paneId), {
-      id: `inb-card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      role: 'assistant',
-      content: '',
-      timestamp: Date.now(),
-      agentDraft: draft,
-      agentCardState: 'pending',
+    void refreshLocalModelPresence().then(() => {
+      // Inbound text is not the user's own words in this chat: it never turns
+      // on "承認なしで実行" (security review H2).
+      const draft = {
+        ...parseAgentNL(item.text, useSettingsStore.getState().socialConnectors ?? []),
+        runWithoutApproval: undefined,
+        runWithoutApprovalLevel: undefined,
+      };
+      useAIPaneStore.getState().addMessage(resolveAiPaneStoreKey(paneId), {
+        id: `inb-card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        role: 'assistant',
+        content: '',
+        timestamp: Date.now(),
+        agentDraft: draft,
+        agentCardState: 'pending',
+      });
     });
   }, [pendingInboundCount, paneId]);
 

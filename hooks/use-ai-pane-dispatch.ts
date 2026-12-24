@@ -52,7 +52,7 @@ import '@/lib/agent-policy-device';
 import type { PolicyChatFn } from '@/lib/agent-policy-rule-intent';
 import { trustAllowSeal } from '@/lib/agent-trust-allow-seal';
 import type { OllamaMessage } from '@/lib/local-llm';
-import { ensureLocalLlmServerRunning } from '@/lib/local-llm-autostart';
+import { ensureLocalLlmServerRunning, refreshLocalModelPresence } from '@/lib/local-llm-autostart';
 import { parseInput } from '@/lib/input-router';
 import {
   createAgent,
@@ -3154,6 +3154,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
             // real connectorId) are read here and passed in explicitly — same
             // pattern as slotFillCtx below reading agentVaultPath/agentTopicFolder
             // from the store for lib/agent-slot-fill.ts's SlotFillContext.
+            await refreshLocalModelPresence();
             let draft = parseAgentNL(promptText, useSettingsStore.getState().socialConnectors ?? [], articlePreset);
             // The legacy `@agent autonomous …` alias only PRE-SETS the toggle (per
             // the comment above) — it must never clobber a true value parseAgentNL
@@ -3164,10 +3165,6 @@ export function useAIPaneDispatch(paneIdRaw: string) {
             // unconditional overwrite.
             // A longform chain is never autonomous (the executor refuses one).
             draft.autonomous = !draft.longform && (draft.autonomous || agentResult.data?.autonomous === true);
-            if (draft.autonomous && agentResult.data?.suggestion?.tool) {
-              draft.tool = agentResult.data.suggestion.tool;
-              draft.toolLabel = agentResult.data.suggestion.label ?? draft.toolLabel;
-            }
             // `shelly agent add`: stamp the request id on THIS draft only (it
             // survives slot-fill/patch because those copy the draft), so the
             // binding + shell-readable summary can never cover another draft.
