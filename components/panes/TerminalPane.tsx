@@ -1568,17 +1568,11 @@ export default function TerminalScreen() {
                 const trimmedCmd = command.trim();
 
                 // 2026-08-07 on-device QA finding (docs/superpowers/DEFERRED.md):
-                // store/terminal-store.ts's runCommand() records this same
-                // choke point for the OLD block-terminal UI (TerminalBlock.tsx /
-                // FirstMateOverlay.tsx), but NativeTerminalView writes typed
-                // input straight to the PTY fd and never calls runCommand() —
-                // so lib/agent-suggestion-engine.ts's profile-driven suggestions
-                // (which need learnFromCommand's top-command/skill-detection
-                // stats) could never accumulate from real usage of the terminal
-                // people actually type in. onBlockCompleted is already the
-                // earliest JS-visible point a completed native command reaches
-                // (see bug #59 below), so it doubles as this store's choke
-                // point too. Fire-and-forget, same as terminal-store's own call.
+                // NativeTerminalView writes typed input straight to the PTY fd,
+                // so onBlockCompleted is the earliest JS-visible point a
+                // completed native command reaches (see bug #59 below).
+                // lib/agent-suggestion-engine.ts's profile-driven suggestions
+                // need learnFromCommand's stats from it. Fire-and-forget.
                 void learnFromCommand(trimmedCmd).catch(() => {});
 
                 // bug #59: Intercept @mention commands (@agent / ...)

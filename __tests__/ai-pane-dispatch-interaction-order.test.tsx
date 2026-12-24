@@ -119,7 +119,7 @@ jest.mock('@/lib/sounds', () => ({
 // Same pattern as __tests__/AgentConfirmCard.test.tsx: the real module's
 // bottom-of-file `requireNativeModule('TerminalEmulator')` throws under Jest
 // (no native module registered) — this is a transitive import via
-// lib/home-path.ts / store/terminal-store.ts / lib/pseudo-shell.ts /
+// lib/home-path.ts / store/terminal-store.ts /
 // hooks/use-multi-pane.ts / lib/scouter-telemetry.ts, all reached from
 // hooks/use-ai-pane-dispatch.ts's own import graph even though none of
 // those native calls are actually exercised by the @agent-only scenarios in

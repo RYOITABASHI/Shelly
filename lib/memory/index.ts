@@ -2,8 +2,8 @@
 //
 // Dormant Phase 1 primitive: a thin namespaced get/put/query memory store over
 // FS-001 scoped.fs, reproducing G2's recall ranking. Flag-OFF (see wiring.ts);
-// no production path imports it yet. The deferred sqlite-FTS5 and llama
-// embedding adapters are intentionally NOT re-exported until the flag-ON cutover.
+// no production path imports it yet. The deferred llama embedding adapter is
+// intentionally NOT re-exported until the flag-ON cutover.
 
 export * from './types';
 export { deriveKey, tokenize, scoreRecord, rankHits } from './ranking';

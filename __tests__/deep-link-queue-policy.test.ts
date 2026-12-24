@@ -134,12 +134,7 @@ describe('shelly-xdg-open.c — native emitter agrees with the TS policy', () =>
     expect(src).toMatch(/starts_with\(url, "http:\/\/"\).*\n?.*starts_with\(url, "https:\/\/"\)/);
   });
 
-  it('uses the same two-host allowlist as the TS policy and the gemini emitter', () => {
+  it('allows exactly the two Google sign-in hosts', () => {
     expect([...EXTERNAL_BROWSER_HOSTS].sort()).toEqual(['accounts.google.com', 'codeassist.google.com']);
-    const gemini = fs.readFileSync(
-      path.resolve(__dirname, '../modules/terminal-emulator/android/src/main/assets/shelly-gemini-auth.js'),
-      'utf8',
-    );
-    expect(gemini).toMatch(/GOOGLE_OAUTH_HOSTS = new Set\(\['accounts\.google\.com', 'codeassist\.google\.com'\]\)/);
   });
 });

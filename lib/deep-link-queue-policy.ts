@@ -38,8 +38,7 @@
 /**
  * Hosts allowed to reach the external browser / Custom Tabs.
  *
- * Mirrors shelly-xdg-open.c's `is_google_auth_url()` and
- * assets/shelly-gemini-auth.js's `GOOGLE_OAUTH_HOSTS` exactly. These are the
+ * Mirrors shelly-xdg-open.c's `is_google_auth_url()` exactly. These are the
  * Google sign-in hosts that refuse to render inside an Android WebView (they
  * detect it via the `X-Requested-With` header Chromium injects unconditionally,
  * which UA spoofing cannot remove).

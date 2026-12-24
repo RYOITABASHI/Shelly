@@ -85,12 +85,12 @@
  * from argv.
  *
  * No npm dependencies — Node built-ins only, same reasoning as
- * scripts/shelly-gemini-live-client.js / shelly-a2a-server.js. (The
+ * scripts/shelly-gemini-live-client.js. (The
  * official TS SDK supports 2026-07-28 but pulls express/hono/ajv/zod — not
  * shippable as the single APK asset the bundled node runs.)
  *
- * IPC with the RN app: the SAME bidirectional file-queue bridge pattern as
- * shelly-a2a-server.js (this process can't reach RN's JS state directly).
+ * IPC with the RN app: a bidirectional file-queue bridge
+ * (this process can't reach RN's JS state directly).
  *
  * Queue requests are signed (DEFERRED.md「MCP の入口（ingress）」 Inc 2): any
  * process running as the app uid can write into requests/, so every request
@@ -905,8 +905,7 @@ function streamFeedRequestTooLarge(serialized, toolName) {
     : { ok: false, error: `the request is over ${TYPED_REQUEST_MAX_BYTES} bytes once encoded (escaping inflates the feed); send fewer items`, code: 'too_large' };
 }
 
-// Same request/result file-queue round trip as shelly-a2a-server.js — see
-// that script's waitForResult for the full rationale.
+// Request/result file-queue round trip.
 function createFileQueueCallTool(queueDir, bridgeKey) {
   if (typeof bridgeKey !== 'string' || !/^[0-9a-f]{64}$/.test(bridgeKey)) {
     throw new Error('createFileQueueCallTool: a 64-hex bridge key is required');

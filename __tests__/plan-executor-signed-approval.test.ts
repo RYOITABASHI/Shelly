@@ -11,7 +11,7 @@
 //     SIGNED_APPROVAL_ENABLED still gates all production use of these exports).
 //     Covers: valid signed reply -> ok:true; tampered request/reply/signature/
 //     expired/wrong-key/nonce-replay/wrong-sigAlg each -> ok:false with the
-//     specific VerifyReason, mirroring __tests__/signed-approval/verify.test.ts.
+//     specific VerifyReason, one case per reason.
 
 jest.mock('@/lib/home-path', () => ({
   getHomePath: () => '/home/shelly-test',
@@ -155,7 +155,7 @@ describe('shelly-plan-executor signed-approval dormancy (SIGNED_APPROVAL_ENABLED
     server.close(done);
   });
 
-  it('exports SIGNED_APPROVAL_ENABLED = false (mirrors lib/signed-approval/wiring.ts)', () => {
+  it('exports SIGNED_APPROVAL_ENABLED = false (dormant)', () => {
     expect(executor.SIGNED_APPROVAL_ENABLED).toBe(false);
   });
 
@@ -439,7 +439,7 @@ describe('shelly-plan-executor signed-approval enabled (fail-closed on unsigned 
 // ─── Pure unit tests for the ported canonical/verify functions ───
 //
 // These call the executor's exports directly (no process spawn), mirroring
-// __tests__/signed-approval/verify.test.ts's cases against the TS source, to
+// the removed TS reference's cases, to
 // prove the executor's plain-JS port has the same behavior as the policy it
 // mirrors. SIGNED_APPROVAL_ENABLED remains false; these exports are inert in
 // production and only reachable in tests / at a future flag-ON cutover.

@@ -4,21 +4,20 @@
  * Terminal input 4-layer routing parser.
  *
  * Priority:
- *   1. @mention    — @codex / @local / API-backed agents for direct targeting
+ *   1. @mention    — @agent / @team / @local / API-backed agents for direct targeting
  *   2. NL + tool   — Natural language containing tool name keywords
- *   3. NL only     — Natural language → AI suggests best tool
+ *   3. NL only     — Natural language, handled by the caller
  *   4. Shell cmd   — ls / git status etc → Native shell direct execution
  */
-import { t } from '@/lib/i18n';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export type RouteTarget = 'local' | 'shell' | 'suggest' | 'gemini' | 'perplexity' | 'groq' | 'cerebras' | 'openrouter' | 'team' | 'browser' | 'git' | 'agent' | 'codex' | 'plan' | 'arena' | 'actions';
+export type RouteTarget = 'local' | 'shell' | 'suggest' | 'gemini' | 'perplexity' | 'cerebras' | 'openrouter' | 'team' | 'agent' | 'codex';
 
 export type InputLayer =
-  | 'mention'        // @codex / @local / @perplexity / etc.
+  | 'mention'        // @agent / @local / @perplexity / etc.
   | 'nl_with_tool'   // 自然言語 + ツール名キーワード
-  | 'natural'        // 自然言語のみ → ツール提案
+  | 'natural'        // 自然言語のみ
   | 'command';       // シェルコマンド → ネイティブシェル直接実行
 
 export interface ParsedInput {
@@ -28,31 +27,6 @@ export interface ParsedInput {
   prompt: string;
   /** 元の入力テキスト */
   raw: string;
-  /** ツール提案（layer === 'natural' の場合に設定） */
-  suggestions?: ToolSuggestion[];
-  /** 実行ログに表示するサマリー（1行） */
-  logSummary: string;
-  /** ヒント表示用: 初心者向け @mention 学習ヒント */
-  mentionHint?: MentionHint;
-}
-
-export interface ToolSuggestion {
-  target: RouteTarget;
-  label: string;
-  reason: string;
-  /** タップで入力欄に挿入する @mention コマンド例 */
-  mentionExample: string;
-  /** 推奨度（0-1） */
-  confidence: number;
-}
-
-export interface MentionHint {
-  /** ヒントのキー（AsyncStorageで表示回数を管理） */
-  key: string;
-  /** ヒントテキスト */
-  text: string;
-  /** @mention の例 */
-  example: string;
 }
 
 // ─── @mention パターン ────────────────────────────────────────────────────────
@@ -66,22 +40,12 @@ const MENTION_PATTERNS: Array<{ pattern: RegExp; target: RouteTarget; label: str
   { pattern: /^@pplx\s*/i,       target: 'perplexity', label: 'Perplexity' },
   { pattern: /^@search\s*/i,     target: 'perplexity', label: 'Perplexity' },
   { pattern: /^@openrouter\s*/i,  target: 'openrouter', label: 'OpenRouter' },
-  { pattern: /^@open\s*/i,        target: 'browser',    label: 'Browser' },
-  { pattern: /^@browse\s*/i,      target: 'browser',    label: 'Browser' },
   { pattern: /^@team\s*/i,         target: 'team',        label: 'Team Table' },
   { pattern: /^@table\s*/i,       target: 'team',        label: 'Team Table' },
-  { pattern: /^@git\s*/i,          target: 'git',         label: 'Git Guide' },
-  { pattern: /^@codex\s*/i,        target: 'codex',       label: 'Codex CLI' },
   { pattern: /^@cerebras\s*/i,    target: 'cerebras',    label: 'Cerebras' },
   { pattern: /^@agent\s*/i,        target: 'agent',       label: 'AI Agent' },
   { pattern: /^@edit\s*/i,         target: 'agent',       label: 'AI Agent' },
   { pattern: /^@code\s*/i,         target: 'agent',       label: 'AI Agent' },
-  { pattern: /^@plan\s*/i,         target: 'plan',        label: 'Plan Mode' },
-  { pattern: /^@arena\s*/i,        target: 'arena',       label: 'Arena Mode' },
-  { pattern: /^@battle\s*/i,       target: 'arena',       label: 'Arena Mode' },
-  { pattern: /^@compare\s*/i,      target: 'arena',       label: 'Arena Mode' },
-  { pattern: /^@actions\s*/i,      target: 'actions',     label: 'GitHub Actions' },
-  { pattern: /^@ci\s*/i,           target: 'actions',     label: 'GitHub Actions' },
 ];
 
 // ─── 自然言語 + ツール名キーワード ────────────────────────────────────────────
@@ -210,176 +174,6 @@ function matchLightweightTask(input: string): LightweightMatch | null {
   return null;
 }
 
-// ─── ターミナル参照パターン（クロスペインインテリジェンス） ─────────────────────
-
-const TERMINAL_REFERENCE_PATTERNS = [
-  // 日本語
-  /右の(画面|エラー|出力)/,
-  /ターミナル(の|にある|に出てる)(エラー|出力|結果|ログ)/,
-  /さっきの(エラー|出力|結果)/,
-  /このエラー(を|)(直して|修正して|説明して|教えて)/,
-  // 英語
-  /right\s*(panel|screen|side|pane)/i,
-  /(fix|explain|what('s| is))\s*(the|this)\s*(error|output|result)/i,
-  /terminal\s*(output|error|result|log)/i,
-  /(look at|check|see|read)\s*(the\s*)?(terminal|right)/i,
-  // セカンドオピニオン (5-3)
-  /右で(やってる|やっている)こと(を|)(レビュー|評価|確認|チェック)/,
-  /Codexが(やってる|やっている)こと(どう|どう思う)/,
-  /(別の|他の)AI(に|で)(聞|確認|レビュー)/,
-  /review what('s| is) (happening|going on) (on the|in the) (right|terminal)/i,
-  /second opinion/i,
-  /what do you think (about|of) (the|this) (approach|code|change)/i,
-  // セッションサマリー (5-4)
-  /さっきの作業(を|)(まとめ|要約|サマリ)/,
-  /作業(内容|ログ|履歴)(を|)(まとめ|教えて)/,
-  /summarize (the|this|my) (session|work|changes)/i,
-  /what did (I|we) (do|change|modify)/i,
-];
-
-/**
- * ユーザー入力がターミナル出力を参照しているかチェック。
- * クロスペインインテリジェンスの起点。
- */
-export function hasTerminalReference(input: string): boolean {
-  return TERMINAL_REFERENCE_PATTERNS.some((p) => p.test(input));
-}
-
-export type TerminalIntent = 'reference' | 'second-opinion' | 'session-summary';
-
-const SECOND_OPINION_PATTERNS = [
-  /右で(やってる|やっている)こと(を|)(レビュー|評価|確認|チェック)/,
-  /Codexが(やってる|やっている)こと(どう|どう思う)/,
-  /(別の|他の)AI(に|で)(聞|確認|レビュー)/,
-  /review what('s| is) (happening|going on) (on the|in the) (right|terminal)/i,
-  /second opinion/i,
-  /what do you think (about|of) (the|this) (approach|code|change)/i,
-];
-
-const SESSION_SUMMARY_PATTERNS = [
-  /さっきの作業(を|)(まとめ|要約|サマリ)/,
-  /作業(内容|ログ|履歴)(を|)(まとめ|教えて)/,
-  /summarize (the|this|my) (session|work|changes)/i,
-  /what did (I|we) (do|change|modify)/i,
-];
-
-/**
- * ターミナル参照のインテントを判定する。
- * セカンドオピニオンやサマリーは異なるシステムプロンプトを使うため。
- */
-export function getTerminalIntent(input: string): TerminalIntent | null {
-  if (SECOND_OPINION_PATTERNS.some((p) => p.test(input))) return 'second-opinion';
-  if (SESSION_SUMMARY_PATTERNS.some((p) => p.test(input))) return 'session-summary';
-  if (hasTerminalReference(input)) return 'reference';
-  return null;
-}
-
-// ─── GitHub Actions インテント検出 ────────────────────────────────────────────
-
-const GITHUB_ACTIONS_PATTERNS = [
-  /ビルド(して|を実行|走らせて)/,
-  /テスト(を|)(実行|走らせて|回して)/,
-  /デプロイ(して|を実行)/,
-  /CI(を|)(設定|セットアップ)/,
-  /build (this|the|my) (app|project)/i,
-  /run (the |my )?(tests?|test suite)/i,
-  /set ?up CI/i,
-];
-
-/**
- * Check if the input expresses intent to use GitHub Actions
- * (build, test, deploy, CI setup).
- */
-export function hasGitHubActionsIntent(input: string): boolean {
-  return GITHUB_ACTIONS_PATTERNS.some((p) => p.test(input));
-}
-
-// ─── 自然言語タスク分類（ツール提案用） ──────────────────────────────────────
-
-/**
- * 自然言語入力から最適ツールの提案を生成する。
- * classifyTask（local-llm.ts）と連携するが、こちらはUI表示用の提案リストを返す。
- */
-export function buildToolSuggestions(input: string): ToolSuggestion[] {
-  const lower = input.toLowerCase();
-  const suggestions: ToolSuggestion[] = [];
-
-  // コード生成・実装系 → Codex 推奨
-  const codeSignals = [
-    'コードを', '実装して', '作って', '書いて', 'プログラム', 'スクリプト',
-    'バグ', 'エラー', 'リファクタ', 'テスト', 'デバッグ',
-    'typescript', 'javascript', 'python', 'react', 'html', 'css',
-    '.ts', '.js', '.py', '.tsx', 'コンポーネント', '関数', 'クラス', 'api',
-    'implement', 'create', 'build', 'write', 'fix', 'refactor',
-  ];
-  const codeScore = codeSignals.filter((k) => lower.includes(k)).length;
-  if (codeScore > 0) {
-    suggestions.push({
-      target: 'codex',
-      label: 'Codex CLI',
-      reason: t('router.code_reason'),
-      mentionExample: `@codex ${input}`,
-      confidence: Math.min(0.95, 0.5 + codeScore * 0.15),
-    });
-  }
-
-  // 調査・検索・情報収集系 → Perplexity 推奨
-  const researchSignals = [
-    '調べて', '検索して', '最新', 'ニュース', '情報', 'ドキュメント',
-    '説明して', 'とは', 'について', '比較', 'メリット', 'デメリット',
-    'search', 'research', 'find', 'explain', 'what is', 'how does',
-    'documentation', 'spec', '仕様', '調査',
-  ];
-  const researchScore = researchSignals.filter((k) => lower.includes(k)).length;
-  if (researchScore > 0) {
-    suggestions.push({
-      target: 'perplexity',
-      label: 'Perplexity',
-      reason: t('router.research_reason'),
-      mentionExample: `@perplexity ${input}`,
-      confidence: Math.min(0.9, 0.5 + researchScore * 0.15),
-    });
-  }
-
-  // 会話・質問・アドバイス系 → Local LLM 推奨
-  const chatSignals = [
-    'こんにちは', 'ありがとう', '教えて', '質問', '相談', 'どう思う',
-    'アドバイス', 'おすすめ', 'hello', 'hi', 'thanks', 'help',
-    'どうすれば', 'どうやって', 'なぜ', 'なんで',
-  ];
-  const chatScore = chatSignals.filter((k) => lower.includes(k)).length;
-  if (chatScore > 0) {
-    suggestions.push({
-      target: 'local',
-      label: 'Local LLM',
-      reason: t('router.chat_reason'),
-      mentionExample: `@local ${input}`,
-      confidence: Math.min(0.85, 0.4 + chatScore * 0.15),
-    });
-  }
-
-  // Default suggestion if nothing matched
-  if (suggestions.length === 0) {
-    suggestions.push({
-      target: 'codex',
-      label: 'Codex CLI',
-      reason: t('router.default_reason'),
-      mentionExample: `@codex ${input}`,
-      confidence: 0.6,
-    });
-    suggestions.push({
-      target: 'local',
-      label: 'Local LLM',
-      reason: t('router.research_fallback'),
-      mentionExample: `@local ${input}`,
-      confidence: 0.4,
-    });
-  }
-
-  // confidenceで降順ソート
-  return suggestions.sort((a, b) => b.confidence - a.confidence);
-}
-
 // ─── メインパーサー ───────────────────────────────────────────────────────────
 
 /**
@@ -395,7 +189,7 @@ export function parseInput(input: string): ParsedInput {
   const trimmed = input.trim();
 
   // ── 1. @mention ──────────────────────────────────────────────────────────────
-  for (const { pattern, target, label } of MENTION_PATTERNS) {
+  for (const { pattern, target } of MENTION_PATTERNS) {
     if (pattern.test(trimmed)) {
       const prompt = trimmed.replace(pattern, '').trim();
       return {
@@ -403,26 +197,19 @@ export function parseInput(input: string): ParsedInput {
         target,
         prompt,
         raw: trimmed,
-        logSummary: `[${label}] ${prompt.slice(0, 60)}${prompt.length > 60 ? '…' : ''}`,
       };
     }
   }
 
   // ── 2. 自然言語 + ツール名 ────────────────────────────────────────────────────
   const lower = trimmed.toLowerCase();
-  for (const { keywords, target, label } of NL_TOOL_PATTERNS) {
+  for (const { keywords, target } of NL_TOOL_PATTERNS) {
     if (keywords.some((k) => lower.includes(k))) {
       return {
         layer: 'nl_with_tool',
         target,
         prompt: trimmed,
         raw: trimmed,
-        logSummary: `[${label}] ${trimmed.slice(0, 60)}${trimmed.length > 60 ? '…' : ''}`,
-        mentionHint: {
-          key: `hint_mention_${target}`,
-          text: t('router.mention_hint', { target }),
-          example: `@${target} ${trimmed.replace(/codexで|ローカルllmで|perplexityで|パープレで/gi, '').trim()}`,
-        },
       };
     }
   }
@@ -434,18 +221,6 @@ export function parseInput(input: string): ParsedInput {
       target: 'shell',
       prompt: trimmed,
       raw: trimmed,
-      logSummary: `[Shell] ${trimmed}`,
-    };
-  }
-
-  // ── 4.1 GitHub Actions インテント検出 ──────────────────────────────────────
-  if (hasGitHubActionsIntent(trimmed)) {
-    return {
-      layer: 'mention',
-      target: 'actions',
-      prompt: trimmed,
-      raw: trimmed,
-      logSummary: `[GitHub Actions] ${trimmed.slice(0, 60)}`,
     };
   }
 
@@ -457,113 +232,14 @@ export function parseInput(input: string): ParsedInput {
       target: 'shell',
       prompt: shellShortcut.command,
       raw: trimmed,
-      logSummary: `[Shell] ${shellShortcut.label}`,
     };
   }
 
-  // ── 3. 自然言語のみ → ツール提案 ─────────────────────────────────────────────
-  const suggestions = buildToolSuggestions(trimmed);
-  const topSuggestion = suggestions[0];
+  // ── 3. 自然言語のみ ─────────────────────────────────────────────
   return {
     layer: 'natural',
     target: 'suggest',
     prompt: trimmed,
     raw: trimmed,
-    suggestions,
-    logSummary: t('router.log_suggest', { tool: topSuggestion.label, text: trimmed.slice(0, 40) + (trimmed.length > 40 ? '…' : '') }),
-    mentionHint: {
-      key: 'hint_mention_suggest',
-      text: t('router.mention_hint', { target: 'mention' }),
-      example: topSuggestion.mentionExample,
-    },
   };
-}
-
-// ─── ログ表示ユーティリティ ───────────────────────────────────────────────────
-
-/**
- * ルーティングログの詳細テキストを生成する。
- * タップで展開される詳細パネルに表示。
- */
-export function buildRoutingDetail(parsed: ParsedInput): string {
-  const lines: string[] = [];
-
-  switch (parsed.layer) {
-    case 'mention':
-      lines.push(t('router.detail_mention'));
-      lines.push(t('router.detail_target', { target: getTargetLabel(parsed.target) }));
-      lines.push(t('router.detail_prompt', { prompt: parsed.prompt }));
-      break;
-
-    case 'nl_with_tool':
-      lines.push(t('router.detail_nl_tool'));
-      lines.push(t('router.detail_detected', { tool: getTargetLabel(parsed.target) }));
-      lines.push(t('router.detail_prompt', { prompt: parsed.prompt }));
-      if (parsed.mentionHint) {
-        lines.push(t('router.detail_hint', { hint: parsed.mentionHint.example }));
-      }
-      break;
-
-    case 'natural':
-      lines.push(t('router.detail_natural'));
-      if (parsed.suggestions) {
-        parsed.suggestions.slice(0, 3).forEach((s, i) => {
-          const pct = Math.round(s.confidence * 100);
-          lines.push(`${i + 1}. ${s.label} (${pct}%) — ${s.reason}`);
-        });
-      }
-      break;
-
-    case 'command':
-      lines.push(t('router.detail_command'));
-      lines.push(t('router.detail_target', { target: 'Shell' }));
-      lines.push(t('router.detail_prompt', { prompt: parsed.prompt }));
-      break;
-  }
-
-  return lines.join('\n');
-}
-
-export function getTargetLabel(target: RouteTarget): string {
-  const labels: Record<RouteTarget, string> = {
-    local: 'Local LLM',
-    shell: 'Shell',
-    suggest: t('router.suggest'),
-    gemini: 'Gemini API',
-    perplexity: 'Perplexity',
-    team: 'Team Table',
-    browser: 'Browser',
-    git: 'Git Guide',
-    agent: 'AI Agent',
-    codex: 'Codex CLI',
-    groq: 'Groq',
-    cerebras: 'Cerebras',
-    openrouter: 'OpenRouter',
-    plan: 'Plan Mode',
-    actions: 'Actions',
-    arena: 'Arena Mode',
-  };
-  return labels[target];
-}
-
-export function getTargetColor(target: RouteTarget): string {
-  const colors: Record<RouteTarget, string> = {
-    local:      '#8B5CF6', // パープル
-    shell:      '#00D4AA', // ティール（既存ブランドカラー）
-    suggest:    '#6B7280', // グレー
-    gemini:     '#60A5FA', // ブルー（Gemini API）
-    perplexity: '#20B2AA', // ティールグリーン（Perplexityブランドカラー）
-    groq:       '#F97316', // オレンジ（Groqブランドカラー）
-    team:       '#EC4899', // ピンク（Team Tableブランドカラー）
-    browser:    '#4ADE80', // グリーン
-    git:        '#F97316', // オレンジ（Git公式カラー）
-    actions:    '#10B981', // グリーン（Actions）
-    agent:      '#EF4444', // レッド（AI Agent）
-    codex:      '#10B981', // グリーン（Codex）
-    cerebras:   '#FF6B35', // オレンジレッド（Cerebras）
-    openrouter: '#6366F1', // インディゴ（OpenRouter）
-    plan:       '#06B6D4', // シアン（Plan Mode）
-    arena:      '#D946EF', // フューシャ（Arena Mode）
-  };
-  return colors[target];
 }

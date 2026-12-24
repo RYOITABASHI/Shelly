@@ -805,21 +805,6 @@ class TerminalEmulatorModule : Module() {
             SpeechRecognizerBridge.cancel(sessionId)
         }
 
-        // A2A (Agent2Agent) protocol server — see A2ABridge.kt.
-        AsyncFunction("startA2AServer") {
-            val context = appContext.reactContext
-                ?: throw IllegalStateException("no react context")
-            A2ABridge.start(context)
-        }
-
-        AsyncFunction("stopA2AServer") {
-            A2ABridge.stop()
-        }
-
-        AsyncFunction("isA2AServerRunning") {
-            A2ABridge.isRunning()
-        }
-
         // MCP (Model Context Protocol) server — see MCPBridge.kt and
         // McpServerSupervisor.kt (which owns the process lifecycle and the
         // McpServerService foreground service).

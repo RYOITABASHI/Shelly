@@ -105,7 +105,6 @@ Shelly/
 │   ├── config/
 │   │   └── ConfigTUI.tsx           # 設定ボトムシート（全設定移植済み）
 │   ├── CrtOverlay.tsx              # CRTエフェクト（scanlines+phosphor+flicker）
-│   ├── ContextHint.tsx             # 行動トリガーヒント
 │   ├── CommandPalette.tsx          # コマンドパレット（recent+suggested+search）
 │   └── VoiceChat.tsx               # フルスクリーン音声モード
 │   # 旧 AuthWizard / WelcomeWizard は廃止。API キーは Settings → API Keys の
@@ -123,18 +122,13 @@ Shelly/
 │   ├── workflow-manager.ts         # `shelly workflow` CRUD
 │   ├── ai-pane-context.ts          # AIペインへのターミナルコンテキスト注入
 │   ├── feature-catalog.ts          # 167機能カタログ（AI Discovery用）
-│   ├── context-hint-manager.ts     # 行動トリガーヒント管理
 │   ├── font-manager.ts             # フォント選択（CRT連動）
-│   ├── sound-profiles.ts           # Modern/Retro/Silent
 │   ├── haptics.ts                  # ハプティクスフィードバック
 │   ├── local-llm.ts                # ローカルLLMオーケストレーション
 │   ├── groq.ts                     # Groq API (SSEストリーミング)
 │   ├── gemini.ts                   # Gemini API
 │   ├── perplexity.ts               # Perplexity API
-│   ├── cli-runner.ts               # CLIツール管理（claude/gemini/codex）
-│   ├── cli-auth.ts                 # CLI認証（SecureStore）
 │   ├── secure-store.ts             # APIキー暗号化（expo-secure-store）
-│   ├── pseudo-shell.ts             # `shelly` コマンドハンドラ
 │   ├── command-safety.ts           # コマンド安全チェック（5段階）
 │   ├── input-router.ts             # 自然言語→コマンドルーティング
 │   ├── theme-engine.ts             # テーマエンジン（30種）
@@ -193,7 +187,7 @@ Shelly/
 | バイナリAPK同梱（LibExtractor） | bash/node/git/python等をAPK内に.soとして同梱、初回起動時に展開 | LibExtractor.kt |
 | NativeTerminalView = PTY直結 | ユーザー入力はPTY fd直接。terminal-storeは補助（ブロック記録、cwd追跡） | terminal.tsx, terminal-store.ts |
 | execCommand = 別fork+exec | runCommandとは別系統。非インタラクティブコマンド用 | use-native-exec.ts |
-| shellyコマンド → pseudo-shell | `shelly config/workflow/voice`等はアプリ内処理 | pseudo-shell.ts |
+| `shelly` コマンドは `$HOME/bin/shelly` の shim 経由 | `shelly config/workflow/voice` 等は shim がキューファイルに書き、`app/_layout.tsx` が受けてアプリ内で処理する（旧 pseudo-shell は 2026-12 に削除） | HomeInitializer.kt, app/_layout.tsx |
 | 設定タブ廃止 → ConfigTUI | 歯車ボタン or `shelly config`。全設定をボトムシートに集約 | ConfigTUI.tsx |
 | APIキーはSecureStore | settings-store.updateSettingsが自動ルーティング | secure-store.ts, settings-store.ts |
 | AI Paneルーティングは明示的 API provider のみ | Gemini API / Cerebras / Groq / Perplexity / OpenAI-compatible local を use-ai-pane-dispatch.ts で分岐。（2026-10-30 訂正: 以前ここにあった「Claude Code subscription/CLI は hidden background worker として使わない」はプロダクトオーナーの方針ではなかったため撤回。CLI をエージェントのワーカーとして裏で使うこと自体は禁止しない。Claude Code CLI の端末上での実行可否は DEFERRED.md bug #117 を参照） | use-ai-pane-dispatch.ts, agent-executor.ts |

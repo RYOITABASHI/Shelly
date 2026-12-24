@@ -56,7 +56,7 @@ export interface ImportedSkill {
  * Same shape as TerminalEmulator.execCommand / hooks/use-native-exec's
  * execCommand: resolves with the raw result (never throws on a non-zero
  * exit), so callers pass e.g. `(cmd) => TerminalEmulator.execCommand(cmd, 30_000)`
- * directly. Every caller of this module (lib/pseudo-shell.ts, Sidebar.tsx)
+ * directly. Every caller of this module (app/_layout.tsx, Sidebar.tsx)
  * passes exactly that.
  */
 export type RunCommand = (cmd: string) => Promise<{

@@ -2962,7 +2962,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
       // registration drafts: only fires for the default `local` persona
       // (never an explicit @gemini/@cerebras/... conversation — those are
       // clearly "just talk to this provider"), never for a mention layer
-      // (so `@agent`/`@team`/`@git`/etc keep their own explicit routing
+      // (so `@agent`/`@team`/etc keep their own explicit routing
       // unchanged), never for a capability question ("can you check the
       // weather?" must get an answer, not a draft), and requires BOTH (a)
       // `scheduleConfident === true` — a genuine, unambiguous recurrence/

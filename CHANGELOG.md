@@ -35,6 +35,19 @@ All notable changes to Shelly are documented here. Format loosely follows
   While Shelly is closed, exec/write requests still wait for your approval in
   the app (and time out); reads from the signed snapshot and `git_status` work.
 
+### Removed
+
+- **Features that did nothing or could not be reached.** The unused GPU
+  terminal renderer, the old block-terminal shell and setup wizard, the A2A
+  server (off by default, one read-only skill), the plugin registry, the unused
+  Gemini sign-in helper, the `@git`, `@open`, `@browse`, `@codex`, `@plan`,
+  `@arena`, `@battle`, `@compare`, `@actions` and `@ci` prefixes (they had no
+  handler), and dormant internal modules.
+- **Settings with no effect.** Command Safety, CLI Approval Level
+  (Auto-approve), Experience Mode, AI Interpreter and Realtime Translate. No
+  protection changes: agent commands are always judged by the approval gate,
+  which never read these switches.
+
 ### Changed
 
 - **Typed and pasted text stays out of the logs.** The terminal logged the start

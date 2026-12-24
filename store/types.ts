@@ -314,16 +314,11 @@ export type AppSettings = {
    *  the file is only ever written while the app is foregrounded and is
    *  deleted (or left to expire within 5 minutes) once it backgrounds. */
   nacreBridgeEnabled?: boolean;
-  /** A2A (Agent2Agent) protocol server (hooks/use-a2a-bridge.ts,
-   *  A2ABridge.kt) — exposes a read-only `list_agents` skill to any A2A
-   *  client on the same network (LAN / VPN). Off by default: unlike
-   *  Nacre Bridge this opens a real HTTP listener. */
-  a2aServerEnabled?: boolean;
   /** MCP (Model Context Protocol) server (hooks/use-mcp-server-bridge.ts,
    *  MCPBridge.kt) — exposes read-only tools (git_status, list_agents,
    *  list_repos; read_terminal_output only with mcpReadTerminalEnabled) to
    *  MCP clients (Claude Code, Claude Desktop) on the same network. Off by
-   *  default: opens a real HTTP listener, same as the A2A server. */
+   *  default: opens a real HTTP listener. */
   mcpServerEnabled?: boolean;
   /** Offers the MCP tool `read_terminal_output` (default false). Separate
    *  from the other read tools because the terminal can show tokens or
@@ -450,26 +445,12 @@ export type AppSettings = {
   teamFacilitatorPriority: Array<'local' | 'gemini' | 'cerebras' | 'groq' | 'codex' | 'perplexity'>;
   /** Codex CLIコマンド名 (default: codex) */
   codexCmd?: string;
-  // ─── コマンド安全システム ─────────────────────────────────────────────────────────────────────────────────────
-  /** コマンド安全システムを有効にする (default: true) */
-  enableCommandSafety: boolean;
-  /** 確認ダイアログを表示する最低危険度 (default: 'HIGH') */
-  safetyConfirmLevel: 'CRITICAL' | 'HIGH' | 'MEDIUM';
-  /** 体験モード: 初心者向け詳細表示 / 経験者向け高速モード */
-  experienceMode: 'learning' | 'fast';
-  // ─── CLI Permission Proxy ────────────────────────────────────────────────────
-  /** Chatタブ経由でのCLI自動承認レベル (default: 'safe') */
-  autoApproveLevel: 'none' | 'safe' | 'all';
   // ─── Default Agent ─────────────────────────────────────────────────────────
   /** Default agent for chat / AI pane. Legacy removed-agent values
    * are migrated to codex when old settings are loaded. */
   defaultAgent: 'cerebras' | 'groq' | 'codex';
   /** Enables local user-profile learning and prompt personalization. */
   profileLearningEnabled?: boolean;
-  /** リアルタイム翻訳ON/OFF（デフォルト: false） */
-  realtimeTranslateEnabled?: boolean;
-  /** LLM出力通訳（学習モード）ON/OFF（デフォルト: false） */
-  llmInterpreterEnabled?: boolean;
   // ─── Terminal Appearance ──────────────────────────────────────────────────
   /** Terminal ANSI color theme (default: 'shelly') */
   terminalTheme: string;
@@ -1541,8 +1522,7 @@ export interface AgentOrchestrationConfig {
 // store/chat-store.ts (the old Chat-first UI store, `useChatStore`) was deleted
 // as dead code — it had zero call sites for its hook. These types, however,
 // are still consumed by components/panes/AIPane.tsx, hooks/use-ai-pane-
-// dispatch.ts, store/ai-pane-store.ts, lib/arena-selector.ts and
-// lib/github-actions.ts, so they were preserved here rather than deleted
+// dispatch.ts, and store/ai-pane-store.ts, so they were preserved here rather than deleted
 // along with the store body.
 
 export type ChatAgent = 'local' | 'gemini' | 'groq' | 'cerebras' | 'perplexity' | 'team' | 'git' | 'codex';

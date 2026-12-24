@@ -1,7 +1,7 @@
 import { MemoryStore } from '@/lib/memory/memory-store';
 import { InMemoryMemoryStorage } from '@/lib/memory/storage-memory';
 import { deriveKey, MEMORY_SCHEMA_VERSION } from '@/lib/memory';
-import { FakeClock } from '../support/event-queue-harness';
+import { FakeClock } from '../support/fake-clock';
 
 function makeStore(start = 1000) {
   const clock = new FakeClock(start);

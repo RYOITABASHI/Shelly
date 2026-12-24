@@ -4,10 +4,7 @@
  * scripts/shelly-mcp-server.js runs as a separate Node process (spawned by
  * MCPBridge.kt) and can't reach RN's JS state directly, so it writes a
  * tool-call request file to $HOME/.shelly-mcp-queue/requests/<callId>.json
- * and polls for .../results/<callId>.json — the same file-queue IPC
- * pattern as lib/a2a-bridge.ts (see that file's header for the fuller
- * rationale; this is a near-duplicate poller, just dispatching to MCP
- * tools instead of A2A skills).
+ * and polls for .../results/<callId>.json.
  *
  * The read-only tools are scoped to data the user already exposed through
  * Shelly's own UI (registered agents, Sidebar repo paths; terminal session

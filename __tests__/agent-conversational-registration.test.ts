@@ -789,7 +789,7 @@ describe('runConversationalRegistrationTurn', () => {
 
 // ─── runConversationalRegistrationTurn cloud fallback (2026-08-02 Phase 1.5) ─
 //
-// Order matches lib/llm-interpreter.ts's interpretWithFallback: Cerebras ->
+// Order: Cerebras ->
 // Groq -> local. The local model is the OFFLINE FLOOR, never removed —
 // every test here that reaches it still goes through the exact same
 // ollamaChat call the local-only tests above assert on.

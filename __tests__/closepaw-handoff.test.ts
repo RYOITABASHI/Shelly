@@ -18,15 +18,8 @@ import {
 } from '@/lib/agent-intent-review';
 import { validatePlanIntentAction } from '@/lib/agent-plan-spec';
 import { detectAction, detectClosePawGoal, parseAgentNL } from '@/lib/agent-nl-parser';
-import { canonicalRequest } from '@/lib/signed-approval/canonical';
-import { buildApprovalRequest, signApprovalReply } from '@/lib/signed-approval/sign';
-import { verifyApprovalReply } from '@/lib/signed-approval/verify';
-import { InMemoryNonceStore } from '@/lib/signed-approval/nonce-store';
-import type { ApprovalRequest } from '@/lib/signed-approval';
 import { tFor } from '@/lib/i18n';
 import { Agent } from '@/store/types';
-import { FakeClock } from './support/event-queue-harness';
-import { makeFakeCrypto } from './support/signed-approval-crypto';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const planExecutor = require('../scripts/shelly-plan-executor.js');
@@ -115,7 +108,7 @@ describe('ClosePaw intent mode helpers', () => {
 });
 
 describe('ClosePaw approval canonicalization', () => {
-  const base = (over: Partial<ApprovalRequest> = {}): Omit<ApprovalRequest, 'requestSha256'> => ({
+  const base = (over: Record<string, unknown> = {}) => ({
     runId: 'ag-1-1',
     agentId: 'ag',
     agentName: 'Agent',
@@ -141,28 +134,11 @@ describe('ClosePaw approval canonicalization', () => {
   });
 
   it('binds the exact goal text and mode', () => {
-    const c = canonicalRequest(base());
-    expect(canonicalRequest(base({ intentShareText: 'open Chrome and search the weather in Osaka' }))).not.toBe(c);
-    expect(canonicalRequest(base({ intentShareText: 'open Chrome and search the weather in Tokyo ' }))).not.toBe(c);
-    expect(canonicalRequest(base({ intentMode: 'share' }))).not.toBe(c);
-    expect(canonicalRequest(base())).toBe(c);
-  });
-
-  it('rejects a signed approval once the goal is changed after signing', () => {
-    const { signer, verifier, hasher, keySha } = makeFakeCrypto();
-    const req = buildApprovalRequest(base(), hasher);
-    const reply = signApprovalReply(req, 'accept', { signer, clock: new FakeClock(1000) });
-    const deps = {
-      verifier,
-      clock: new FakeClock(2000),
-      hasher,
-      expectedKeySha256: keySha,
-      allowedSigAlgs: ['FAKE-SHA256'],
-    };
-    expect(verifyApprovalReply(req, reply, { ...deps, nonceStore: new InMemoryNonceStore() }).ok).toBe(true);
-    const tampered = buildApprovalRequest(base({ intentShareText: 'delete all my photos' }), hasher);
-    const res = verifyApprovalReply(tampered, reply, { ...deps, nonceStore: new InMemoryNonceStore() });
-    expect(res.ok).toBe(false);
+    const c = planExecutor.canonicalApprovalRequest(base());
+    expect(planExecutor.canonicalApprovalRequest(base({ intentShareText: 'open Chrome and search the weather in Osaka' }))).not.toBe(c);
+    expect(planExecutor.canonicalApprovalRequest(base({ intentShareText: 'open Chrome and search the weather in Tokyo ' }))).not.toBe(c);
+    expect(planExecutor.canonicalApprovalRequest(base({ intentMode: 'share' }))).not.toBe(c);
+    expect(planExecutor.canonicalApprovalRequest(base())).toBe(c);
   });
 });
 

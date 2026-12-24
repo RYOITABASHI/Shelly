@@ -89,8 +89,7 @@ export interface Clock {
   now(): number;
 }
 
-// Adapter boundary port for file-backed storage. Mirrors EVENT-001's FsPort so
-// the same node-fs / expo-file-system implementations satisfy both by shape.
+// Adapter boundary port for file-backed storage.
 export interface FsPort {
   readFile(path: string): Promise<string | null>;
   writeFileAtomic(path: string, data: string): Promise<void>;

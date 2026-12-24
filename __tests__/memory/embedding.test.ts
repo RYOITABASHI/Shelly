@@ -7,7 +7,7 @@ import {
   recordsToRecallContext,
 } from '@/lib/memory';
 import { scanForSecrets } from '@/lib/secret-guard';
-import { FakeClock } from '../support/event-queue-harness';
+import { FakeClock } from '../support/fake-clock';
 
 // Fake embedding: maps a text to a fixed vector by lookup, else zeros. Lets the
 // test control cosine ordering deterministically.

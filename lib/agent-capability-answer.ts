@@ -14,8 +14,7 @@
  * answer a capability question typed into the main AI Chat pane with
  * whatever provider the user already has configured there — not just Groq.
  *
- * Provider order mirrors lib/llm-interpreter.ts's interpretWithFallback
- * (Cerebras/Groq-class fast cloud APIs before the on-device model) — the
+ * Provider order (Cerebras/Groq-class fast cloud APIs before the on-device model) is the
  * project's established "fast general-purpose text task" tier ordering; the
  * local model is the fallback of last resort, same as everywhere else this
  * pattern appears in the codebase. Every branch fails closed (never throws)

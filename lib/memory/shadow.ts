@@ -347,9 +347,7 @@ export async function activateMemoryWrite(
     // text — pii-guard.ts's own contract) so a future recall/routing
     // consumer can see "this record was flagged" without this write path
     // itself deciding what to do about it (fail-closed policy enforcement is
-    // explicitly out of scope for Track C — see the recall-boundary wiring in
-    // lib/model-router/wiring.ts's touchesPii for where the signal is
-    // actually surfaced for a future routing decision).
+    // explicitly out of scope for Track C).
     const pii = scanForPii(record.text);
     await deps.store.put({
       namespace: record.namespace,

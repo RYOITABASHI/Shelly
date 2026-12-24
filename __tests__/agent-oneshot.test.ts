@@ -27,7 +27,6 @@ import {
   resolveOneShotSchedule,
 } from '@/lib/agent-oneshot';
 import { installSchedule, isScheduleMissed, lastTriggerMs, nextTriggerMs, cronToIntervalMs } from '@/lib/agent-scheduler';
-import { planBootOneShot, planBootRearm } from '@/lib/boot-autostart/plan';
 import {
   hasDraftAssumptions,
   humanizeAgentSchedule,
@@ -294,30 +293,7 @@ describe('lifecycle — fires once, then retired, never re-armed', () => {
   });
 });
 
-describe('boot re-arm (reference planner) + native parity', () => {
-  it('future → re-arm; within grace → catch-up; older → missed (not in the plan)', () => {
-    expect(planBootOneShot(encodeOnceOneShot(NOW + HOUR), NOW)).toEqual({ action: 'arm', triggerAt: NOW + HOUR });
-    expect(planBootOneShot(encodeOnceOneShot(NOW - 9 * MIN), NOW)).toEqual({
-      action: 'catch-up',
-      triggerAt: NOW + ONE_SHOT_CATCHUP_DELAY_MS,
-    });
-    expect(planBootOneShot(encodeOnceOneShot(NOW - 11 * MIN), NOW)).toEqual({ action: 'missed' });
-    expect(planBootOneShot('0 9 * * *', NOW)).toBeNull();
-
-    const plan = planBootRearm(
-      [
-        { agentId: 'future', cron: encodeOnceOneShot(NOW + HOUR), intervalMs: 0 },
-        { agentId: 'late', cron: encodeOnceOneShot(NOW - 2 * MIN), intervalMs: 0 },
-        { agentId: 'stale', cron: encodeOnceOneShot(NOW - 2 * HOUR), intervalMs: 0 },
-      ],
-      NOW,
-    );
-    expect(plan.map((p) => [p.agentId, p.triggerAt, p.intervalMs])).toEqual([
-      ['future', NOW + HOUR, 0],
-      ['late', NOW + ONE_SHOT_CATCHUP_DELAY_MS, 0],
-    ]);
-  });
-
+describe('boot re-arm: native parity', () => {
   const root = path.resolve(__dirname, '..');
   const kt = (f: string) =>
     fs.readFileSync(path.join(root, 'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator', f), 'utf8');
@@ -446,11 +422,6 @@ describe('H2 — a start marker (written before the run) counts as fired', () =>
     const inProgress = oneShotAgent({ schedule: encodeOnceOneShot(NOW - 2 * MIN), oneShotFiredAt: NOW - 2 * MIN });
     expect(reconcileOneShotAgent(inProgress, NOW)).toBeNull();
     expect(reconcileOneShotAgent(inProgress, NOW + 45 * MIN)?.oneShotStatus).toBe('done');
-  });
-
-  it('boot reference: already-fired evidence → done (not re-armed, not caught up)', () => {
-    expect(planBootOneShot(encodeOnceOneShot(NOW - 2 * MIN), NOW, true)).toEqual({ action: 'done' });
-    expect(planBootOneShot(encodeOnceOneShot(NOW + HOUR), NOW, true)).toEqual({ action: 'done' });
   });
 });
 

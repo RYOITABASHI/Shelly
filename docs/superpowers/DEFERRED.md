@@ -16,6 +16,8 @@
 
 ## History
 
+- 2026-12-24: CC（ブランチ `chore/remove-dead-features`、オーナー決定の D 分類 11 件）が、到達できない・効かない部品を削除した。GPU 描画、旧 pseudo-shell / セットアップ / FirstMate、AiBlock / GitGuide、処理の無い @ 指定、`shelly-gemini-auth.js`、休眠部品（`lib/{event-queue,signed-approval,boot-autostart,model-router}`、`capability-exec`、`memory/storage-sqlite`）、効かない設定（Command Safety / CLI Approval Level / Experience Mode / AI Interpreter / Realtime Translate）、A2A サーバー、プラグイン API、Web 専用キー割り当て、未到達ファイル。以下の過去の項目がこれらのパスを指していても、履歴としてそのまま残す。**残したもの**: executor と Kotlin の署名付き承認の実装（executor 側は `SIGNED_APPROVAL_ENABLED=false` のまま、TS の参照実装だけ削除）、`BootCompletedReceiver` と再アーム、記憶（MEMORY-001）、`lib/connectivity-guardian-core.ts`。
+
 - 2026-12-12: ハヤト（Shelly開発）が MCP ingress の stage-2 縮小スコープ（RS-1 来歴記録 PR #309／RS-2 `put_file` PR #314／RS-3 `put_agent_definition` PR #310）の main 着地を下記「MCP の入口」項目に記録。verified-clean 発行・送信ゲートは将来増分として同項目に残置。
 - 2026-12-08: Codex recorded the owner's option Z decision closing MCP ingress bundles 2h-2 and 2h-3 and retaining the `update_pipeline_config` foreground handoff as a deliberate exception.
 - 2026-12-06: ハヤト（Shelly開発、メインの棚卸し連絡を受けて）が「同梱 Codex CLI ピン（0.167.0）の正本 0.173.0 への promote 要否レビュー」を P2 に登録。供給形態が異なる（deb 系統 vs tarball）ため自動追随はせず、レビューゲート付きが意図的設計。

@@ -687,19 +687,10 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   /** Tears the session down without emitting a final result. */
   cancelOnDeviceStt?(sessionId: string | null): Promise<void>;
   /**
-   * A2A (Agent2Agent) protocol server (A2ABridge.kt / scripts/shelly-a2a-server.js).
-   * Long-lived, not session-scoped like voice: starts on toggle-on and runs
-   * for as long as the app process is alive, listening on the LAN for A2A
-   * clients. Resolves true if the server is (now) running.
-   */
-  startA2AServer(): Promise<boolean>;
-  stopA2AServer(): Promise<void>;
-  isA2AServerRunning(): Promise<boolean>;
-  /**
    * MCP (Model Context Protocol) server (MCPBridge.kt /
    * scripts/shelly-mcp-server.js). Read-only tools only (see the script's
    * own header for why exec/write tools aren't exposed yet). Long-lived
-   * like the A2A server, not session-scoped like voice. `token` is the
+   * for the app process, not session-scoped like voice. `token` is the
    * pre-shared bearer token the caller must send as `Authorization: Bearer
    * <token>` — generate and persist it via lib/secure-store.ts, never pass
    * a hardcoded value. `exec` / `readTerminal` / `diagnostics` / `typedOps` are
