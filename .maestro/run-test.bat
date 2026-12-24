@@ -6,8 +6,8 @@ REM         run-test.bat all
 
 setlocal
 
-set MAESTRO_BIN=C:\Users\ryoxr\maestro\maestro\bin\maestro.bat
-set TEST_DIR=C:\Users\ryoxr\Shelly\.maestro
+set MAESTRO_BIN=%USERPROFILE%\maestro\maestro\bin\maestro.bat
+set TEST_DIR=%USERPROFILE%\Shelly\.maestro
 
 if "%1"=="" (
     echo Usage: run-test.bat [test_name]

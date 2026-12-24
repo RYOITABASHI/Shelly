@@ -12,7 +12,7 @@
 
 ```bash
 # 1. worktree に入る（あるいは自分で main から branch out して作業）
-cd C:\Users\ryoxr\Shelly
+cd C:\Users\<user>\Shelly
 git fetch origin
 git checkout claude/elegant-chatterjee-814adb
 git pull
@@ -117,7 +117,7 @@ Aborted                    /system/bin/linker64 "$@"
 手元 PoC バイナリを Python で in-place 編集、GNU_EH_FRAME エントリ（例外処理、musl C code では未使用）を PT_PHDR に書き換え:
 
 ```python
-# C:\Users\ryoxr\shelly-musl-poc\patch-phdr.py 参照
+# C:\Users\<user>\shelly-musl-poc\patch-phdr.py 参照
 new_phdr = struct.pack('<IIQQQQQQ',
     6,              # p_type = PT_PHDR
     4,              # p_flags = R
@@ -327,7 +327,7 @@ $ shelly-musl-exec /path/to/ld-musl /path/to/claude [args...]
 ## 7. 手元の成果物 (PC, uncommitted)
 
 ```
-C:\Users\ryoxr\shelly-musl-poc\
+C:\Users\<user>\shelly-musl-poc\
 ├── libc.musl-aarch64.so.1          # 元 PoC build、PT_PHDR 無し (633 KB)
 ├── libc.musl-aarch64-phdr.so.1     # PT_PHDR patch 済み (633 KB)、実機で SIGSEGV を引いた版
 ├── resolvconf.patched.c            # musl に当てた sed patch 結果の写し

@@ -188,9 +188,9 @@ describe('sanitizeTerms — dedup and 20-item cap', () => {
 
 describe('sanitizeCwdSegments', () => {
   it('splits an absolute path into safe segments', () => {
-    expect(sanitizeCwdSegments('/Users/info/Shelly/components')).toEqual([
+    expect(sanitizeCwdSegments('/Users/alice/Shelly/components')).toEqual([
       'Users',
-      'info',
+      'alice',
       'Shelly',
       'components',
     ]);
@@ -208,7 +208,7 @@ describe('sanitizeCwdSegments', () => {
   });
 
   it('drops a segment containing disallowed characters', () => {
-    expect(sanitizeCwdSegments('/Users/info/weird name/proj')).toEqual(['Users', 'info', 'proj']);
+    expect(sanitizeCwdSegments('/Users/alice/weird name/proj')).toEqual(['Users', 'alice', 'proj']);
   });
 
   it('returns an empty array for empty/invalid input', () => {
@@ -216,13 +216,13 @@ describe('sanitizeCwdSegments', () => {
   });
 
   it('drops a segment that looks like a secret, even though it passes the char-class gate (Codex review)', () => {
-    expect(sanitizeCwdSegments('/Users/info/sk-testtoken/proj')).toEqual(['Users', 'info', 'proj']);
+    expect(sanitizeCwdSegments('/Users/alice/sk-testtoken/proj')).toEqual(['Users', 'alice', 'proj']);
   });
 
   it('drops a high-entropy-looking segment, even though it passes the char-class gate (Codex review)', () => {
-    expect(sanitizeCwdSegments('/Users/info/AAAAAAAAAAAAAAAAAAAA/proj')).toEqual([
+    expect(sanitizeCwdSegments('/Users/alice/AAAAAAAAAAAAAAAAAAAA/proj')).toEqual([
       'Users',
-      'info',
+      'alice',
       'proj',
     ]);
   });
@@ -261,7 +261,7 @@ describe('buildNacreBridgeContext', () => {
   it('assembles the full contract shape with a 5-minute TTL', () => {
     const now = 1_735_500_000_000;
     const ctx = buildNacreBridgeContext({
-      cwd: '/Users/info/Shelly/components',
+      cwd: '/Users/alice/Shelly/components',
       repo: 'Shelly',
       branch: 'main',
       recentCommands: ['pnpm jest', 'git status'],
@@ -273,7 +273,7 @@ describe('buildNacreBridgeContext', () => {
       expiresAt: now + NACRE_BRIDGE_TTL_MS,
       repo: 'Shelly',
       branch: 'main',
-      cwdSegments: ['Users', 'info', 'Shelly', 'components'],
+      cwdSegments: ['Users', 'alice', 'Shelly', 'components'],
       terms: expect.arrayContaining(['pnpm', 'jest', 'git', 'status']),
     });
     expect(NACRE_BRIDGE_TTL_MS).toBe(300_000);
@@ -281,7 +281,7 @@ describe('buildNacreBridgeContext', () => {
 
   it('omits repo/branch fields entirely when not resolvable', () => {
     const ctx = buildNacreBridgeContext({
-      cwd: '/Users/info/Shelly',
+      cwd: '/Users/alice/Shelly',
       recentCommands: [],
       now: 0,
     });

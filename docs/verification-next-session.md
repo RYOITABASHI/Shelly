@@ -16,7 +16,7 @@
 自動 install script が走ってたはず:
 ```bash
 # 結果確認:
-cat "C:\Users\info\AppData\Local\Temp\claude\C--Users-info-Desktop\d40507f4-6c36-4d6e-8d20-fb41d38e4179\tasks\b4d8gz945.output"
+cat "C:\Users\<user>\AppData\Local\Temp\claude\C--Users-<user>-Desktop\d40507f4-6c36-4d6e-8d20-fb41d38e4179\tasks\b4d8gz945.output"
 # 末尾に "=== AUTO-INSTALL COMPLETE ===" があれば install 済み
 ```
 
@@ -67,7 +67,7 @@ cat "C:\Users\info\AppData\Local\Temp\claude\C--Users-info-Desktop\d40507f4-6c36
 **もし失敗 (Not authenticated のまま)**:
 ```bash
 # logcat で原因確認
-"/c/Users/info/Downloads/platform-tools-latest-windows/platform-tools/adb.exe" logcat -d -s ReactNativeJS:* 2>&1 | grep "github-issues\|token read" | tail -20
+"/c/Users/<user>/Downloads/platform-tools-latest-windows/platform-tools/adb.exe" logcat -d -s ReactNativeJS:* 2>&1 | grep "github-issues\|token read" | tail -20
 ```
 
 期待ログ:
@@ -137,7 +137,7 @@ a43c0adf  docs: Ask Pane Stage 2 + SSH tunneling
 
 **scrcpy 起動**:
 ```bash
-cd "/c/Users/info/Downloads/scrcpy/scrcpy-win64-v3.3.4" && ./scrcpy.exe
+cd "/c/Users/<user>/Downloads/scrcpy/scrcpy-win64-v3.3.4" && ./scrcpy.exe
 ```
 
 **Rate limit (GitHub API)**:
