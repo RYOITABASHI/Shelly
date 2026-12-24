@@ -66,8 +66,9 @@ import org.json.JSONObject
  * raw-requests/). The last re-check (epoch, exec, the switch, STOP-ALL,
  * deadline) and the "executing" audit line happen inside [commitLock];
  * [stop] takes it after setting `stopped`, so nothing new starts once stop()
- * returned. A command already running is not killed (its own timeout ends
- * it, as on the RN path); its result is not written when the epoch ended.
+ * returned. A revoked token does not kill a running command (its own timeout
+ * ends it, as on the RN path); its result is not written when the epoch
+ * ended. STOP-ALL does kill it (IngressHaltCoordinator.execRaw).
  *
  * STOP-ALL turns the switch OFF ([McpSkipApprovalStore.setOff]) the moment
  * this consumer sees the `.halted` sentinel (each request and each rescan).
@@ -430,6 +431,7 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
     }
 
     private fun runCommand(request: McpTypedOpDecision.Request, claimed: File, event: String) {
+        val accepted = IngressHaltCoordinator.generation()
         val args = McpRawToolDecision.parseRunCommand(request.args)
             ?: return finish(request, claimed, event, "mcp_raw_tool_refused", "invalid_params", McpRawToolDecision.errorResult(McpRawToolDecision.COMMAND_REQUIRED))
         val (policyText, sealOk) = policyForGate()
@@ -468,7 +470,7 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
         }
         if (refusal != null) return finish(request, claimed, event, "mcp_raw_tool_refused", refusal.first, McpRawToolDecision.errorResult(refusal.second))
         val ran = try {
-            IngressHaltCoordinator.execRaw(app, bashPath, libPath, homePath, script, timeout.toInt())
+            IngressHaltCoordinator.execRaw(app, bashPath, libPath, homePath, script, timeout.toInt(), accepted)
         } finally {
             // Ids that appeared are recorded; a failed listing leaves the window
             // open, recovered (fail closed) on the next journal read.
@@ -482,6 +484,9 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
             audit("mcp_raw_tool_done", null, request.principal, "revoked", event)
             delete(claimed)
             return
+        }
+        if (!ran.started) {
+            return finish(request, claimed, event, "mcp_raw_tool_refused", "halted", McpRawToolDecision.errorResult(McpRawToolDecision.STOP_ALL_ERROR))
         }
         if (ran.halted) {
             return finish(request, claimed, event, "mcp_raw_tool_done", "halted", McpRawToolDecision.errorResult(McpRawToolDecision.STOP_ALL_KILLED_ERROR))

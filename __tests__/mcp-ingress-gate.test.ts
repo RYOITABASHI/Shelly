@@ -66,7 +66,7 @@ const mockExecCommand = jest.fn(async (cmd: string) => {
 });
 // STOP-ALL as native reports it, and the native runner for an approved command.
 const mockHalted = jest.fn(async (): Promise<boolean> => false);
-const mockExecMcp = jest.fn(async (cmd: string) => ({ ...(await mockExecCommand(cmd)), halted: false }));
+const mockExecMcp = jest.fn(async (cmd: string) => ({ ...(await mockExecCommand(cmd)), started: true, halted: false }));
 jest.mock('@/hooks/use-native-exec', () => ({ execCommand: (...a: unknown[]) => (mockExecCommand as any)(...a) }));
 jest.mock('@/lib/debug-logger', () => ({ logInfo: () => {}, logError: () => {}, logWarn: () => {} }));
 
@@ -360,10 +360,16 @@ describe('STOP-ALL and the raw tools', () => {
   });
 
   it('a command killed by STOP-ALL says so instead of returning output', async () => {
-    mockExecMcp.mockResolvedValueOnce({ stdout: 'part', stderr: '', exitCode: 137, halted: true });
+    mockExecMcp.mockResolvedValueOnce({ stdout: 'part', stderr: '', exitCode: 137, started: true, halted: true });
     const { result } = await call('run_command', { command: 'sleep 60' }, { approve: true });
     expect(result).toMatchObject({ ok: false, code: 'halted' });
     expect(result.error).toMatch(/stopped by STOP-ALL/);
+  });
+
+  it('a command STOP-ALL refused at the start is not reported as partly run', async () => {
+    mockExecMcp.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1, started: false, halted: true });
+    const { result } = await call('run_command', { command: 'sleep 60' }, { approve: true });
+    expect(result).toEqual(STOPPED);
   });
 });
 

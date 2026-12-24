@@ -351,6 +351,7 @@ static jobjectArray exec_subprocess(
      * tells us whether the read loop was actually exercised or whether
      * poll fired zero times. */
     int stdout_eagain = 0, stderr_eagain = 0;
+    int halt_killed = 0;
 
     while (!stdout_eof || !stderr_eof) {
         /* A negative fd makes poll() skip the entry (revents = 0), so a
@@ -373,6 +374,7 @@ static jobjectArray exec_subprocess(
         }
         if (haltable && atomic_load(&g_halt_generation) != halt_generation) {
             LOGI("execSubprocess: STOP-ALL, killing process group %d", (int)pid);
+            halt_killed = 1;
             if (kill(-pid, SIGKILL) != 0) {
                 kill(pid, SIGKILL);
             }
@@ -474,7 +476,9 @@ static jobjectArray exec_subprocess(
     if (haltable) {
         /* A command that closed its own stdout/stderr is still running here. */
         while (waitpid(pid, &status, WNOHANG) == 0) {
-            if (atomic_load(&g_halt_generation) != halt_generation && kill(-pid, SIGKILL) != 0) {
+            const int halted = atomic_load(&g_halt_generation) != halt_generation;
+            if (halted) halt_killed = 1;
+            if ((halted || time(NULL) >= deadline) && kill(-pid, SIGKILL) != 0) {
                 kill(pid, SIGKILL);
             }
             poll(NULL, 0, 20);
@@ -493,9 +497,11 @@ static jobjectArray exec_subprocess(
     LOGI("execSubprocess: pid=%d exited with code %d, stdout=%zu bytes (eagain=%d), stderr=%zu bytes (eagain=%d)",
          (int)pid, exitCode, stdout_len, stdout_eagain, stderr_len, stderr_eagain);
 
-    /* Build result array: [exitCodeStr, stdout, stderr] */
+    /* Build result array: [exitCodeStr, stdout, stderr], plus "1"/"0" for
+     * "STOP-ALL killed it" when haltable: the exit code cannot tell, since
+     * bash may have exited 0 while a child still held the pipes. */
     jclass strClass = (*env)->FindClass(env, "java/lang/String");
-    jobjectArray result = (*env)->NewObjectArray(env, 3, strClass, NULL);
+    jobjectArray result = (*env)->NewObjectArray(env, haltable ? 4 : 3, strClass, NULL);
 
     char exitStr[16];
     snprintf(exitStr, sizeof(exitStr), "%d", exitCode);
@@ -522,6 +528,9 @@ static jobjectArray exec_subprocess(
 
     (*env)->SetObjectArrayElement(env, result, 1, stdoutJ);
     (*env)->SetObjectArrayElement(env, result, 2, stderrJ);
+    if (haltable) {
+        (*env)->SetObjectArrayElement(env, result, 3, (*env)->NewStringUTF(env, halt_killed ? "1" : "0"));
+    }
 
     free(stdout_buf);
     free(stderr_buf);

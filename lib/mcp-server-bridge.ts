@@ -914,7 +914,7 @@ export async function runMcpCommand(
   timeoutMs: number,
   callId: string,
   ingress: McpIngress,
-): Promise<{ stdout: string; stderr: string; exitCode: number; halted?: boolean }> {
+): Promise<{ stdout: string; stderr: string; exitCode: number; started: boolean; halted: boolean }> {
   const before = await agentRequestIdsInHome();
   beginMcpExecWindow(callId, ingress.principal);
   try {
@@ -1059,7 +1059,7 @@ async function callTool(
       try {
         const timeoutMs = typeof args.timeoutMs === 'number' ? args.timeoutMs : 30_000;
         const result = await runMcpCommand(full, timeoutMs, callId, ingress);
-        if (result.halted) return { ok: false, error: STOP_ALL_KILLED_ERROR, code: 'halted' };
+        if (result.halted) return { ok: false, error: result.started ? STOP_ALL_KILLED_ERROR : STOP_ALL_ERROR, code: 'halted' };
         return { ok: true, data: { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode } };
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) };

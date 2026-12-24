@@ -48,7 +48,7 @@ jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
   __esModule: true,
   default: {
     ingressHalted: async () => false,
-    execMcpCommand: async (...a: unknown[]) => ({ ...(await (mockExecCommand as any)(...a)), halted: false }),
+    execMcpCommand: async (...a: unknown[]) => ({ ...(await (mockExecCommand as any)(...a)), started: true, halted: false }),
   },
 }));
 jest.mock('@/lib/agent-user-policy-store', () => ({

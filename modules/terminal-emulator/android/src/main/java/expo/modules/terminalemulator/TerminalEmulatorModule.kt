@@ -1657,6 +1657,8 @@ class TerminalEmulatorModule : Module() {
         // execCommand's serial lane, refused at the fork while STOP-ALL is
         // on and killed when it is turned on.
         AsyncFunction("execMcpCommand") Coroutine { command: String, timeoutMs: Int ->
+            // Before the wait for the lane: STOP-ALL then RESUME meanwhile still refuses it.
+            val accepted = IngressHaltCoordinator.generation()
             val context = requireReactContext()
             val libPath = LibExtractor.ensureExtracted(context).first.absolutePath
             val bashPath = LibExtractor.getBashPath(context)
@@ -1665,10 +1667,10 @@ class TerminalEmulatorModule : Module() {
             val wrapped = NativeExecEnvironment.wrap(libPath, homePath, command)
             val ran = ExecLanes.named(null).withPermit {
                 withContext(Dispatchers.IO) {
-                    IngressHaltCoordinator.execRaw(context, bashPath, libPath, homePath, wrapped, timeoutMs)
+                    IngressHaltCoordinator.execRaw(context, bashPath, libPath, homePath, wrapped, timeoutMs, accepted)
                 }
             }
-            mapOf("exitCode" to ran.output[0].toInt(), "stdout" to ran.output[1], "stderr" to ran.output[2], "halted" to ran.halted)
+            mapOf("exitCode" to ran.output[0].toInt(), "stdout" to ran.output[1], "stderr" to ran.output[2], "started" to ran.started, "halted" to ran.halted)
         }
 
         AsyncFunction("ingressHandoffLive") { callId: String ->

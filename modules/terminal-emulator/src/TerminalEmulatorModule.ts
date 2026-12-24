@@ -135,8 +135,8 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   resumeIngress(): Promise<void>;
   /** STOP-ALL as every MCP op sees it. */
   ingressHalted(): Promise<boolean>;
-  /** An approved MCP run_command: never starts while STOP-ALL is on, killed when it is turned on (`halted`). */
-  execMcpCommand(command: string, timeoutMs: number): Promise<{ exitCode: number; stdout: string; stderr: string; halted: boolean }>;
+  /** An approved MCP run_command: `halted` when STOP-ALL refused it (`started` false) or killed it. */
+  execMcpCommand(command: string, timeoutMs: number): Promise<{ exitCode: number; stdout: string; stderr: string; started: boolean; halted: boolean }>;
   ingressInstallGate(callId: string): Promise<'stop_all_active' | 'revoked' | 'expired' | null>;
   ingressHandoffLive(callId: string): Promise<boolean>;
   completeIngressHandoff(callId: string, body: string): Promise<boolean>;

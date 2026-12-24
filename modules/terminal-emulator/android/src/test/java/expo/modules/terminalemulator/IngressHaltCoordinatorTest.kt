@@ -13,10 +13,11 @@ import org.junit.Test
 
 class IngressHaltCoordinatorTest {
     @Test
-    fun aKilledRawCommandIsStopAllOnlyWhenAHaltCameAfterItStarted() {
-        assertTrue(IngressHaltCoordinator.killedByHalt("137", 3L, 4L))
-        assertFalse(IngressHaltCoordinator.killedByHalt("137", 3L, 3L)) // its own timeout
-        assertFalse(IngressHaltCoordinator.killedByHalt("0", 3L, 4L)) // finished before the kill
+    fun onlyProcessesWithTheMcpMarkerCountAsStartedByMcp() {
+        assertTrue(IngressHaltCoordinator.startedByMcp("HOME=/h\u0000SHELLY_INGRESS=mcp\u0000SHELLY_INGRESS_CALL=c1\u0000"))
+        assertFalse(IngressHaltCoordinator.startedByMcp("HOME=/h\u0000NOTE=SHELLY_INGRESS=mcp\u0000"))
+        assertFalse(IngressHaltCoordinator.startedByMcp("SHELLY_INGRESS=mcp2\u0000"))
+        assertFalse(IngressHaltCoordinator.startedByMcp(""))
     }
 
     @Test
