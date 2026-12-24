@@ -15,10 +15,9 @@
  *   about reachability from OUTSIDE the phone; this reacts to an event that
  *   is already fully on-device, which is why it is allowed.
  *
- * SECURITY MODEL (mirrors lib/telegram-inbound.ts, whose authz core this
- * module reuses verbatim rather than reimplementing):
+ * SECURITY MODEL:
  * - Sender authorization is an EXACT, trimmed, case-sensitive string match
- *   (isAuthorizedChat from telegram-inbound) between the notification's
+ *   (isAuthorizedEntry) between the notification's
  *   sender display-name (EXTRA_TITLE) and one of the agent's pre-registered
  *   `notificationTrigger.authorizedSenders` entries. Empty/absent list =
  *   fail closed (no text is ever read or forwarded). Loosening this to a
@@ -43,9 +42,34 @@
  * the Kotlin twin against drift.
  */
 
-import { isAuthorizedChat, normalizeInboundUtterance, MAX_INBOUND_TEXT } from './telegram-inbound';
+/** Inbound text is bounded so a giant message can't bloat the prompt/UI. */
+export const MAX_INBOUND_TEXT = 1000;
 
-/** Same bound as the Telegram inbound channel (lib/telegram-inbound.ts). */
+/**
+ * Exact, trimmed, case-sensitive compare of a notification's sender title
+ * against one authorized entry. An empty side never matches.
+ */
+export function isAuthorizedEntry(
+  sender: string | undefined,
+  authorizedEntry: string | undefined
+): boolean {
+  const incoming = String(sender ?? '').trim();
+  const authorized = String(authorizedEntry ?? '').trim();
+  return authorized.length > 0 && incoming.length > 0 && incoming === authorized;
+}
+
+/**
+ * Normalize an inbound message into an @agent utterance: strip an optional
+ * leading "@agent" (inbound messages ARE @agent utterances), collapse, bound
+ * length. Returns '' for empty/whitespace.
+ */
+export function normalizeInboundUtterance(text: string): string {
+  return text
+    .replace(/^\s*@agent\b\s*/i, '')
+    .trim()
+    .slice(0, MAX_INBOUND_TEXT);
+}
+
 export const MAX_INBOUND_NOTIFICATION_TEXT = MAX_INBOUND_TEXT;
 
 /** Sender display-names longer than this are rejected at registration time.
@@ -54,8 +78,8 @@ export const MAX_INBOUND_NOTIFICATION_TEXT = MAX_INBOUND_TEXT;
 export const MAX_AUTHORIZED_SENDER_LENGTH = 120;
 
 /**
- * THE authz decision for the notification channel. Reuses telegram-inbound's
- * isAuthorizedChat (exact, trimmed, non-empty, case-sensitive compare) per
+ * THE authz decision for the notification channel. Reuses
+ * isAuthorizedEntry (exact, trimmed, non-empty, case-sensitive compare) per
  * entry — any exact match authorizes. Fail closed on an absent/empty list or
  * an empty sender title.
  *
@@ -69,16 +93,16 @@ export function isAuthorizedNotificationSender(
   authorizedSenders: readonly string[] | null | undefined
 ): boolean {
   if (!Array.isArray(authorizedSenders) || authorizedSenders.length === 0) return false;
-  return authorizedSenders.some((entry) => isAuthorizedChat(senderTitle ?? undefined, entry));
+  return authorizedSenders.some((entry) => isAuthorizedEntry(senderTitle ?? undefined, entry));
 }
 
 /**
  * Sanitize inbound notification text before it may reach an agent prompt:
  * strip C0/C1 control characters (except newline — multi-line bigText is
- * legitimate), then apply the SAME normalize step as the Telegram channel
+ * legitimate), then apply the shared normalize step
  * (leading "@agent" strip + trim + MAX_INBOUND_TEXT bound). The control-char
  * strip is a notification-specific addition: third-party apps can put
- * arbitrary characters in a notification, unlike Telegram's JSON text field.
+ * arbitrary characters in a notification.
  *
  * Kotlin twin: ShellyNotificationListener.sanitizeInboundNotificationText.
  */

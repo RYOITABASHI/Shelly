@@ -73,7 +73,6 @@ import {
 } from '@/lib/codex-session-reply';
 import { detectCodexApprovalPrompt, detectCodexInteractivePrompt } from '@/lib/codex-pty-detection';
 import { execCommand } from '@/hooks/use-native-exec';
-import { useTelegramInbound } from '@/hooks/use-telegram-inbound';
 import { useNacreBridge } from '@/hooks/use-nacre-bridge';
 import { useMCPServerBridge } from '@/hooks/use-mcp-server-bridge';
 import { startMcpApprovalForegrounding } from '@/lib/mcp-approval-foregrounding';
@@ -426,9 +425,6 @@ export default function RootLayout() {
   });
   const fontsLoadedRef = React.useRef(fontsLoaded);
   fontsLoadedRef.current = fontsLoaded;
-  // Phase 3 inbound gateway: long-poll Telegram for the authorized chat (no-op
-  // unless enabled + token + chat id are configured). Enqueues confirm cards only.
-  useTelegramInbound();
   // Nacre Bridge (feature B): while foregrounded, shares a sanitized slice of
   // terminal context with the Nacre IME via shared storage. No-op when
   // settings.nacreBridgeEnabled is off. See hooks/use-nacre-bridge.ts.

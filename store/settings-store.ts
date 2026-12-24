@@ -183,9 +183,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   localLlmModel: DEFAULT_LOCAL_LLM_MODEL,
   localLlmModelPath: '',
   groqModel: GROQ_DEFAULT_MODEL,
-  telegramInboundEnabled: false,
-  telegramBotToken: '',
-  telegramAuthorizedChatId: '',
   perplexityApiKey: '',
   teamMembers: {
     gemini: true,
@@ -319,6 +316,10 @@ type LegacySettings = Omit<AppSettings, 'defaultAgent' | 'teamMembers'> & {
   teamMembers?: Partial<AppSettings['teamMembers']> & { claude?: boolean; gemini?: boolean };
   /** Facilitator order of the removed @team fan-out. */
   teamFacilitatorPriority?: unknown;
+  /** Settings of the removed Telegram inbound poller. */
+  telegramInboundEnabled?: unknown;
+  telegramBotToken?: unknown;
+  telegramAuthorizedChatId?: unknown;
   claudeAuthToken?: unknown;
   geminiAuthToken?: unknown;
 };
@@ -330,9 +331,15 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
     claudeAuthToken: oldClaudeAuthToken,
     geminiAuthToken: oldGeminiAuthToken,
     teamFacilitatorPriority: oldTeamFacilitatorPriority,
+    telegramInboundEnabled: oldTelegramInboundEnabled,
+    telegramBotToken: oldTelegramBotToken,
+    telegramAuthorizedChatId: oldTelegramChatId,
     ...cleanedSettings
   } = legacy;
   if (oldClaudeAuthToken !== undefined || oldGeminiAuthToken !== undefined || oldTeamFacilitatorPriority !== undefined) {
+    changed = true;
+  }
+  if (oldTelegramInboundEnabled !== undefined || oldTelegramBotToken !== undefined || oldTelegramChatId !== undefined) {
     changed = true;
   }
   const defaultAgent =

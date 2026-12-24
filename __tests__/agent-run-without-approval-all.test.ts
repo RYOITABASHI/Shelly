@@ -444,7 +444,6 @@ describe('H2: untrusted input → no "all" level', () => {
     expect(draftToConfirmedAgentDraft({ ...draft, monitorTeamToken: 'tok' }).runWithoutApproval).toBeUndefined();
     expect(draftToConfirmedAgentDraft({ ...draft, terminalRequestId: 'req-1' } as typeof draft).runWithoutApproval).toBeUndefined();
     expect(read('hooks/use-ai-pane-dispatch.ts')).toMatch(/source === 'terminal-request'\) \{\s*draft = \{ \.\.\.draft, terminalOrigin: true, runWithoutApproval: undefined, runWithoutApprovalLevel: undefined \};/);
-    expect(read('components/panes/AIPane.tsx')).toMatch(/runWithoutApproval: undefined,\s*runWithoutApprovalLevel: undefined,/);
     // The LLM fallback / slot-fill / patch never write the flag.
     for (const rel of ['lib/agent-llm-fallback.ts', 'lib/agent-conversational-registration.ts', 'lib/agent-draft-patch.ts', 'lib/agent-slot-fill.ts', 'lib/monitor-team-registration.ts']) {
       expect([rel, /runWithoutApproval/.test(read(rel))]).toEqual([rel, false]);

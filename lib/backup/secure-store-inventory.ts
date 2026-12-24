@@ -43,6 +43,7 @@ export const SECURE_KEY_PREFIX = 'shelly_';
 export const LEGACY_SECURE_KEYS: readonly string[] = Object.freeze([
   'shelly_claudeAuthToken',
   'shelly_geminiAuthToken',
+  'shelly_telegramBotToken',
 ]);
 
 /** Fixed (non-dynamic) keys with their owning module. */

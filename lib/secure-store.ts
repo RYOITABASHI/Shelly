@@ -21,14 +21,13 @@ export const API_KEY_NAMES = [
   // Claude glibc S4: API-key auth for Claude Code agent workers.
   'anthropicApiKey',
   'codexAuthToken',
-  // Phase 3 inbound gateway: the Telegram bot token is a secret → SecureStore.
-  'telegramBotToken',
 ] as const;
 export type ApiKeyName = typeof API_KEY_NAMES[number];
 
 const LEGACY_SECRET_NAMES = [
   'claudeAuthToken',
   'geminiAuthToken',
+  'telegramBotToken',
 ] as const;
 
 /**

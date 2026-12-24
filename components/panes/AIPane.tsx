@@ -37,7 +37,6 @@ import { postCompanionJournalDormancyNotice } from '@/lib/agent-companion-notice
 import { execCommand } from '@/hooks/use-native-exec';
 import { usePaneStore } from '@/store/pane-store';
 import { useAgentStore } from '@/store/agent-store';
-import { useInboundStore } from '@/store/inbound-store';
 import { shouldShowAgentOnboardingNudge } from '@/lib/agent-onboarding-nudge';
 import {
   buildCompanionGreetingText,
@@ -805,35 +804,6 @@ export default function AIPane() {
       );
     }
   }, [resolvedConversationKey, t, threadAgent?.name]);
-
-  // Phase 3 inbound gateway: drain authorized Telegram utterances into the SAME
-  // @agent confirm-card pipeline a local utterance uses. consume() pops atomically
-  // so with multiple AI panes only one card is created per message; the human
-  // still taps Confirm and the usual secret-guard / approval checks apply — inbound
-  // carries no extra privilege.
-  const pendingInboundCount = useInboundStore((s) => s.pending.length);
-  useEffect(() => {
-    if (pendingInboundCount === 0) return;
-    const item = useInboundStore.getState().consume();
-    if (!item) return;
-    void refreshLocalModelPresence().then(() => {
-      // Inbound text is not the user's own words in this chat: it never turns
-      // on "承認なしで実行" (security review H2).
-      const draft = {
-        ...parseAgentNL(item.text, useSettingsStore.getState().socialConnectors ?? []),
-        runWithoutApproval: undefined,
-        runWithoutApprovalLevel: undefined,
-      };
-      useAIPaneStore.getState().addMessage(resolveAiPaneStoreKey(paneId), {
-        id: `inb-card-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        role: 'assistant',
-        content: '',
-        timestamp: Date.now(),
-        agentDraft: draft,
-        agentCardState: 'pending',
-      });
-    });
-  }, [pendingInboundCount, paneId]);
 
   // Fable5 review item #7 (2026-08-25): one-time first-agent onboarding nudge.
   // A plain companion chat message — never a modal/wizard, see CLAUDE.md's

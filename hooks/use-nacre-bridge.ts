@@ -194,7 +194,7 @@ export function useNacreBridge(): void {
 
   const lastWriteAtRef = useRef(0);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Generation guard (matches hooks/use-telegram-inbound.ts's pattern): only
+  // Generation guard: only
   // the newest effect instance's async callbacks are allowed to act, so a
   // rapid cwd/history change can't leave a stale in-flight write racing a
   // fresher one.

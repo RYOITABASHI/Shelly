@@ -80,7 +80,7 @@ data class PairingCandidate(
  * the trigger is upgraded from arrival-only to a text channel — but ONLY after
  * the notification's sender display-name (EXTRA_TITLE) passes an EXACT,
  * trimmed, case-sensitive match against one of the pre-registered entries
- * (same semantics as lib/telegram-inbound.ts's isAuthorizedChat; no case
+ * (same semantics as lib/notification-inbound.ts's isAuthorizedEntry; no case
  * folding, no Unicode normalization, no substring match — loosening this
  * would let arbitrary notification text launch an agent). Only then is the
  * body text (EXTRA_BIG_TEXT, falling back to EXTRA_TEXT) read at all,
@@ -145,7 +145,7 @@ class ShellyNotificationListener : NotificationListenerService() {
         private fun shouldFireNow(agentId: String): Boolean =
             triggerDebouncer.shouldFireNow(agentId, SystemClock.elapsedRealtime())
 
-        /** Increment 3: same bound as lib/telegram-inbound.ts's MAX_INBOUND_TEXT —
+        /** Increment 3: same bound as lib/notification-inbound.ts's MAX_INBOUND_TEXT —
          *  a giant notification body can't bloat the intent/prompt. */
         private const val MAX_INBOUND_NOTIFICATION_TEXT = 1000
 
@@ -153,7 +153,7 @@ class ShellyNotificationListener : NotificationListenerService() {
         // Kotlin twin of lib/notification-inbound.ts's sanitizeInboundNotificationText.
         private val INBOUND_CONTROL_CHARS = Regex("[\\u0000-\\u0009\\u000B-\\u001F\\u007F-\\u009F]")
 
-        // Leading "@agent" strip, mirroring lib/telegram-inbound.ts's
+        // Leading "@agent" strip, mirroring lib/notification-inbound.ts's
         // normalizeInboundUtterance (an inbound message that says "@agent ..." is
         // the utterance itself, not a literal mention to preserve).
         private val LEADING_AGENT_MENTION = Regex("^\\s*@agent\\b\\s*", RegexOption.IGNORE_CASE)
@@ -161,7 +161,7 @@ class ShellyNotificationListener : NotificationListenerService() {
         /**
          * THE sender-authorization decision for the notification text channel.
          * EXACT, trimmed, case-sensitive, non-empty compare — identical semantics
-         * to lib/telegram-inbound.ts's isAuthorizedChat / lib/notification-inbound.ts's
+         * to lib/notification-inbound.ts's isAuthorizedEntry / lib/notification-inbound.ts's
          * isAuthorizedNotificationSender (both sides compare UTF-16 strings for
          * plain equality after trimming; deliberately NO case folding, NO Unicode
          * normalization, NO substring/fuzzy match). Fail closed on an empty list
