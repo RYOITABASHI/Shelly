@@ -178,7 +178,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   snippetAutoReturn: true,
   highContrastOutput: true,
   teachAllowCloudLlm: false,
-  localLlmEnabled: false,
+  localLlmEnabled: true,
   localLlmUrl: 'http://127.0.0.1:8080',
   localLlmModel: DEFAULT_LOCAL_LLM_MODEL,
   localLlmModelPath: '',

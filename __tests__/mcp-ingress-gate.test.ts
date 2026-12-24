@@ -40,7 +40,11 @@ jest.mock('@/store/terminal-store', () => ({
 const mockTranscript = jest.fn(async () => 'screen text');
 jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
   __esModule: true,
-  default: { getTranscriptText: (...a: unknown[]) => (mockTranscript as any)(...a) },
+  default: {
+    getTranscriptText: (...a: unknown[]) => (mockTranscript as any)(...a),
+    ingressHalted: () => mockHalted(),
+    execMcpCommand: (...a: unknown[]) => (mockExecMcp as any)(...a),
+  },
 }));
 // POLICY-001 user rules: one keyword deny rule, already loaded (sealed).
 jest.mock('@/lib/agent-user-policy-store', () => ({
@@ -60,6 +64,9 @@ const mockExecCommand = jest.fn(async (cmd: string) => {
   if (cmd.includes('RP_ANCESTOR')) return { stdout: mockResolve(cmd), stderr: '', exitCode: 0 };
   return { stdout: 'ran', stderr: '', exitCode: 0 };
 });
+// STOP-ALL as native reports it, and the native runner for an approved command.
+const mockHalted = jest.fn(async (): Promise<boolean> => false);
+const mockExecMcp = jest.fn(async (cmd: string) => ({ ...(await mockExecCommand(cmd)), started: true, halted: false }));
 jest.mock('@/hooks/use-native-exec', () => ({ execCommand: (...a: unknown[]) => (mockExecCommand as any)(...a) }));
 jest.mock('@/lib/debug-logger', () => ({ logInfo: () => {}, logError: () => {}, logWarn: () => {} }));
 
@@ -310,6 +317,59 @@ describe('write_file through the RN bridge', () => {
     expect(result.ok).toBe(false);
     expect(result.error).toContain('changed while waiting');
     expect([...mockFiles.keys()].some((k) => k.endsWith('/a.txt'))).toBe(false);
+  });
+});
+
+describe('STOP-ALL and the raw tools', () => {
+  const STOPPED = { ok: false, error: 'all agents are stopped (STOP-ALL is on)', code: 'halted' };
+  const cases: [string, Record<string, unknown>][] = [
+    ['run_command', { command: 'echo hi' }],
+    ['write_file', { path: `${HOME}/notes.txt`, content: 'x' }],
+  ];
+  beforeEach(() => {
+    mockResolve = plainResolve;
+    mockExecMcp.mockClear();
+  });
+  afterEach(() => {
+    mockHalted.mockReset().mockResolvedValue(false);
+  });
+
+  it.each(cases)('%s is refused without an approval dialog', async (tool, args) => {
+    mockHalted.mockResolvedValue(true);
+    const { result, shown } = await call(tool, args, { approve: true });
+    expect(result).toEqual(STOPPED);
+    expect(shown).toBeNull();
+    expect(mockExecMcp).not.toHaveBeenCalled();
+    expect(mockFiles.has(`file://${HOME}/notes.txt`)).toBe(false);
+  });
+
+  it.each(cases)('%s is refused when the state cannot be read', async (tool, args) => {
+    mockHalted.mockRejectedValue(new Error('native'));
+    const { result, shown } = await call(tool, args, { approve: true });
+    expect(result).toEqual(STOPPED);
+    expect(shown).toBeNull();
+  });
+
+  it.each(cases)('%s approved after STOP-ALL was turned on does not run', async (tool, args) => {
+    mockHalted.mockResolvedValue(true).mockResolvedValueOnce(false);
+    const { result, shown } = await call(tool, args, { approve: true });
+    expect(shown).not.toBeNull();
+    expect(result).toEqual(STOPPED);
+    expect(mockExecMcp).not.toHaveBeenCalled();
+    expect(mockFiles.has(`file://${HOME}/notes.txt`)).toBe(false);
+  });
+
+  it('a command killed by STOP-ALL says so instead of returning output', async () => {
+    mockExecMcp.mockResolvedValueOnce({ stdout: 'part', stderr: '', exitCode: 137, started: true, halted: true });
+    const { result } = await call('run_command', { command: 'sleep 60' }, { approve: true });
+    expect(result).toMatchObject({ ok: false, code: 'halted' });
+    expect(result.error).toMatch(/stopped by STOP-ALL/);
+  });
+
+  it('a command STOP-ALL refused at the start is not reported as partly run', async () => {
+    mockExecMcp.mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1, started: false, halted: true });
+    const { result } = await call('run_command', { command: 'sleep 60' }, { approve: true });
+    expect(result).toEqual(STOPPED);
   });
 });
 

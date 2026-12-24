@@ -230,7 +230,8 @@ describe('native ingress journal (headless MCP commands) fails closed', () => {
     expect(kt).toContain('noBackupFilesDir');
     const consumer = read('modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/McpRawToolConsumer.kt');
     expect(consumer.indexOf('McpNativeIngress.openWindow(')).toBeGreaterThan(0);
-    expect(consumer.indexOf('McpNativeIngress.openWindow(')).toBeLessThan(consumer.indexOf('ShellyJNI.execSubprocess('));
+    expect(consumer.indexOf('McpNativeIngress.openWindow(')).toBeLessThan(consumer.indexOf('IngressHaltCoordinator.execRaw('));
+    expect(consumer).not.toContain('ShellyJNI.execSubprocess(');
     // RN's window grace and the native copy agree.
     expect(kt).toContain('const val GRACE_MS = 60_000L');
     expect(read('lib/mcp-ingress-origin.ts')).toContain('export const MCP_WINDOW_GRACE_MS = 60_000;');
