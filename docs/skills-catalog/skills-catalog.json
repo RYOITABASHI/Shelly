@@ -51,11 +51,11 @@
     {
       "name": "notification-triage",
       "description": "Decide whether an incoming notification-triggered agent run actually warrants an action, instead of firing every time the trigger matches.",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "tags": ["agent", "notification", "safety"],
       "contentAssetName": "notification-triage.SKILL.md",
       "contentUrl": "https://github.com/RYOITABASHI/Shelly/releases/download/skills-catalog-latest/notification-triage.SKILL.md",
-      "sha256": "da2b99a53cabc569b09f0217f66209b60cdb0c380d927cef93bd6001d2b7d7eb"
+      "sha256": "7e5fe07453ee7786cd1b342897ebf902457242b9c9f3f9289efe6a4b40f0422b"
     },
     {
       "name": "social-post-drafting",

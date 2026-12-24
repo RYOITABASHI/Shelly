@@ -208,7 +208,7 @@ export function approveAllPolicyBlocks(verdict: ApproveAllPolicyVerdictLike): bo
  *  the side effect after reading it). */
 export const APPROVE_ALL_ACCEPT_ONLY_ACTION_TYPES = ['draft', 'notify', 'webhook', 'api-call', 'social-post', 'cli'] as const;
 /** Action types whose side effect RN itself performs on accept (only a
- *  non-ClosePaw intent here; dm-reply / browser-pane / ClosePaw belong to
+ *  non-ClosePaw intent here; browser-pane / ClosePaw belong to
  *  agents that read untrusted input and are never answered). */
 export const APPROVE_ALL_RN_FIRED_ACTION_TYPES = ['intent'] as const;
 

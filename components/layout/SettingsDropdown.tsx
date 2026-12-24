@@ -47,7 +47,6 @@ import { useAddPane } from '@/hooks/use-add-pane';
 import { useTerminalStore } from '@/store/terminal-store';
 import { flushAutonomousCloudEnvSync, flushPendingAgentEnvSync } from '@/lib/agent-env-sync';
 import TerminalEmulator from '@/modules/terminal-emulator/src/TerminalEmulatorModule';
-import { DmPairingSection } from '@/components/layout/DmPairingSection';
 import { LauncherIngressSection } from '@/components/settings/LauncherIngressSection';
 import {
   disableDraftPreapproval,
@@ -223,7 +222,6 @@ export function SettingsDropdown({ visible, onClose, onOpenBuilds }: Props) {
             <CompanionMemorySection onClose={onClose} />
             <ApiKeysSection />
             <SocialConnectorsSection />
-            <DmPairingSection />
             <UpdatesSection onOpenBuilds={handleOpenBuilds} />
             <BackupRestoreSection onClose={onClose} />
             <CodexLoginSection onClose={onClose} />
@@ -2300,7 +2298,7 @@ function SocialConnectorAddForm({
       );
       // addSocialConnector only QUEUES the .env write (HOST/META/secrets) —
       // same convention as every other secret-bearing settings field (API
-      // keys, webhook allowlist, DM pairing). Without this flush the
+      // keys, webhook allowlist). Without this flush the
       // generated run script's `social_connector_env HOST` reads nothing and
       // every run fails closed with "connector host is missing or invalid",
       // even though the connector looks fully registered in this UI.
@@ -3392,7 +3390,7 @@ const DoctorSection = React.memo(function DoctorSection() {
 // toggle in this screen was reachable, this whole-settings reset never was.
 // Wipes fontSize/theme/API keys stored in settings/local LLM config/autonomous
 // consent/etc. back to DEFAULT_SETTINGS, so this needs the same destructive
-// confirm pattern as DM-pairing's revoke/delete, not a bare button.
+// confirm pattern as other deletes here, not a bare button.
 
 const ResetSettingsSection = React.memo(function ResetSettingsSection() {
   const { t } = useTranslation();

@@ -69,6 +69,7 @@ import {
 } from '@/lib/agent-manager';
 import { useAgentStore } from '@/store/agent-store';
 import type { Agent } from '@/store/types';
+import { REMOVED_ACTION_TYPE } from '@/lib/agent-action-types';
 import { resolveConfirmedToolAndRunOn, suggestTool } from '@/lib/agent-tool-router';
 import { consentSignalsFor } from '@/lib/agent-credential-policy';
 import { detectRouteSignals } from '@/lib/agent-router-scoring';
@@ -4396,6 +4397,18 @@ export function useAIPaneDispatch(paneIdRaw: string) {
       const isChatNativeDraft = originatingMessage?.agentChatConfirm === true;
       const originalDraftSnapshot = originatingMessage?.agentDraft;
       const originatingAgentLabel = originatingMessage?.agent;
+      // An old agent opened for editing may still hold the removed action. Save
+      // nothing and keep the edit session, so the next reply can change it.
+      if (confirmed.action.type === REMOVED_ACTION_TYPE) {
+        store.addMessage(paneId, {
+          id: generateId(),
+          role: 'assistant',
+          content: tFor(detectMessageLocale(originalDraftSnapshot?.rawText ?? confirmed.prompt), 'agents.dm_reply_removed'),
+          timestamp: Date.now(),
+          agent: originatingAgentLabel,
+        });
+        return;
+      }
       // 2026-08-24: same dangling-reference class as cancelAgentDraft's own
       // fallback (see that function's comment) — the draft bubble this
       // whole function updates in place can vanish out from under it mid-

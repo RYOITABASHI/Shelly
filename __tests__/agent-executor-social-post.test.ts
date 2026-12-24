@@ -48,7 +48,7 @@ describe('generateRunScript — social-post action', () => {
   const s = generateRunScript(socialAgent('mastodon'));
 
   it('bumped the script version (originally to 23 for the new action case + helpers; now >= 23)', () => {
-    expect(s).toContain('SHELLY_AGENT_SCRIPT_VERSION=81');
+    expect(s).toContain('SHELLY_AGENT_SCRIPT_VERSION=82');
   });
 
   it('bakes ACTION_TYPE and the social-post variables, with the env-prefix derived from the connector id', () => {
@@ -119,7 +119,7 @@ describe('generateRunScript — social-post action', () => {
 
   it('substitutes {{result}} with ESCAPED braces in the emitted bash pattern (unescaped braces terminate the ${var//…} expansion early and corrupt the posted text)', () => {
     // Emitted bash must be: ${ACTION_SOCIAL_TEXT//\{\{result\}\}/$preview}
-    // (matching the intent-share line's escaping, NOT dm-reply's broken one).
+    // (matching the intent-share line's escaping).
     expect(s).toContain('social_text_resolved="${ACTION_SOCIAL_TEXT//\\{\\{result\\}\\}/$preview}"');
     expect(s).not.toContain('social_text_resolved="${ACTION_SOCIAL_TEXT//{{result}}/$preview}"');
   });
@@ -350,6 +350,6 @@ describe('PlanSpec executor + AgentRuntime.kt routing for social-post', () => {
       'utf8',
     );
     expect(kt).toContain('"social-post"');
-    expect(kt).toContain('CURRENT_SCRIPT_VERSION = 81');
+    expect(kt).toContain('CURRENT_SCRIPT_VERSION = 82');
   });
 });

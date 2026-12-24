@@ -93,18 +93,19 @@ describe('AGENT_EXAMPLE_UTTERANCES — parse against the real deterministic pars
   });
 });
 
-describe('AGENT_CAPABILITIES — sourced from FEATURE_CATALOG, covers all 8 action types', () => {
+describe('AGENT_CAPABILITIES — sourced from FEATURE_CATALOG, covers the offered action types', () => {
   it('is exactly the agent-category slice of FEATURE_CATALOG', () => {
     const expected = FEATURE_CATALOG.filter((f) => f.category === 'agent');
     expect(AGENT_CAPABILITIES).toEqual(expected);
     expect(AGENT_CAPABILITIES.length).toBeGreaterThan(0);
   });
 
-  it('describes all 7 AgentActionType values', () => {
-    const actionTypes = ['draft', 'notify', 'webhook', 'cli', 'intent', 'dm-reply', 'api-call'];
+  it('describes each of these action types, and not the removed dm-reply', () => {
+    const actionTypes = ['draft', 'notify', 'webhook', 'cli', 'intent', 'api-call'];
     for (const type of actionTypes) {
       const found = AGENT_CAPABILITIES.some((f) => f.id === `agent-action-${type}`);
       expect(found).toBe(true);
     }
+    expect(AGENT_CAPABILITIES.some((f) => f.id.includes('dm-reply'))).toBe(false);
   });
 });

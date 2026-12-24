@@ -65,10 +65,10 @@ describe('isLowConfidenceAgentDraft', () => {
     expect(isLowConfidenceAgentDraft(baseDraft({ action: { type: 'notify' } }))).toBe(false);
   });
 
-  it('false when the action is dm-reply (explicit), even without a schedule', () => {
+  it('false when the action is webhook (explicit), even without a schedule', () => {
     expect(
       isLowConfidenceAgentDraft(
-        baseDraft({ action: { type: 'dm-reply', dmPairingId: 'pair-1', dmReplyText: '{{result}}' } }),
+        baseDraft({ action: { type: 'webhook', webhookUrl: 'https://hooks.example.com/x' } }),
       ),
     ).toBe(false);
   });

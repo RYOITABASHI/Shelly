@@ -58,12 +58,11 @@ export const ASYNC_STORAGE_RESTORE_ALLOWLIST: readonly string[] = Object.freeze(
 
 /** Approval-like grants: restored ONLY when the user opts in to re-trusting
  *  approvals in the restore UI (see service.ts applyRestore). */
-export const ASYNC_STORAGE_APPROVAL_KEYS: readonly string[] = Object.freeze([
-  'shelly_dm_pairings', // authorises replying into a paired DM thread
-]);
+export const ASYNC_STORAGE_APPROVAL_KEYS: readonly string[] = Object.freeze([]);
 
 /** Never restored (install-specific or legacy plaintext secrets). */
 export const ASYNC_STORAGE_RESTORE_DENYLIST: readonly string[] = Object.freeze([
+  'shelly_dm_pairings', // removed message-reply feature; old backups still hold it
   'shelly_android_update_download', // old install's in-flight DownloadManager id / APK path
   'shelly.signingMigration.explained.v1', // per-install migration notice state
   'shelly_terminal_sessions', // PTY session ids of the old process

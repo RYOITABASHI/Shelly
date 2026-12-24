@@ -43,7 +43,7 @@ const agent = (action: Agent['action']): Agent => ({
 // The actual side effect (injecting the click/fill/extractText script into the
 // resolved WebView) happens in RN (fireReviewedAgentBrowserPaneAction) at the
 // moment the human taps Allow -- BEFORE the accept reply is written, mirroring
-// intent/dm-reply's "fire-then-reply" invariant. There is NO Tier-B
+// intent's "fire-then-reply" invariant. There is NO Tier-B
 // unattended-allow for this type at all -- see the hard-refusal test below,
 // which asserts the refusal fires unconditionally (no autonomous/trusted
 // carve-out).
@@ -127,7 +127,7 @@ describe('generateRunScript — browser-pane {{result}} substitution (fill value
     }));
     expect(s).toContain("ACTION_BROWSER_PANE_VALUE='Summary: {{result}}'");
     // The literal placeholder resolves against $preview via bash pattern
-    // substitution, mirroring dm_reply_text_resolved's exact style (no
+    // substitution, mirroring intent_share_text_resolved's exact style (no
     // backslash-escaping of the braces — unlike intent_share_text_resolved's
     // stylistically different but equally valid \\{\\{result\\}\\} form;
     // both compile to a valid bash `${var//pattern/repl}`).
@@ -140,10 +140,10 @@ describe('generateRunScript — browser-pane {{result}} substitution (fill value
 describe('generateRunScript — browser-pane is excluded from the auto-mode skip (always write+wait)', () => {
   it('adds browser-pane to request_and_wait_approval\'s always-request case list', () => {
     const s = generateRunScript(agent({ type: 'draft' }));
-    expect(s).toContain('intent|dm-reply|browser-pane) ;;');
+    expect(s).toContain('intent|browser-pane) ;;');
   });
 
-  it('bakes auto_accept_flag as unconditionally false for browser-pane, unlike intent/dm-reply', () => {
+  it('bakes auto_accept_flag as unconditionally false for browser-pane, unlike intent', () => {
     const s = generateRunScript(agent({ type: 'draft' }));
     // POLICY-001 added a third conjunct (a policy-forced manual round trip
     // also turns autoAccept off) — strictly tighter, browser-pane still false.

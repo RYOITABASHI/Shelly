@@ -106,7 +106,7 @@ describe('AsyncStorage restore allowlist drift', () => {
   it('lists are disjoint and the approval / install-specific keys are not in the allowlist', () => {
     const all = [...ASYNC_STORAGE_RESTORE_ALLOWLIST, ...ASYNC_STORAGE_APPROVAL_KEYS, ...ASYNC_STORAGE_RESTORE_DENYLIST];
     expect(new Set(all).size).toBe(all.length);
-    expect(asyncKeyDecision('shelly_dm_pairings')).toBe('approval');
+    expect(asyncKeyDecision('shelly_dm_pairings')).toBe('deny');
     expect(asyncKeyDecision('shelly_android_update_download')).toBe('deny');
     expect(asyncKeyDecision('@shelly/github_pat')).toBe('deny');
     expect(asyncKeyDecision('something_new')).toBe('unknown');

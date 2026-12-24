@@ -178,9 +178,9 @@ describe('headless run-without-approval drain', () => {
 
   it('parser carries the policy-description fields the foreground parser passes', () => {
     const r = parseHeadlessActionRequest(draftReq({
-      intentMode: 'share', intentTarget: 'x', intentShareText: 'y', dmReplyText: ' z ', destinationHost: 'h', safetyLevel: 'LOW',
+      intentMode: 'share', intentTarget: 'x', intentShareText: 'y', destinationHost: 'h', safetyLevel: 'LOW',
     }));
-    expect(r).toMatchObject({ intentMode: 'share', intentTarget: 'x', intentShareText: 'y', dmReplyText: ' z ', destinationHost: 'h', safetyLevel: 'LOW' });
+    expect(r).toMatchObject({ intentMode: 'share', intentTarget: 'x', intentShareText: 'y', destinationHost: 'h', safetyLevel: 'LOW' });
   });
 
   it('leaves OFF / proactive / policy-blocked / expired requests untouched (no decline, no prompt)', async () => {

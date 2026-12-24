@@ -471,7 +471,7 @@ const ACTION_META_COMMENTARY_PATTERNS = [
  * in confident past tense — "Command executed: '...' Status: Success File
  * created at '...'" or a fabricated shell-prompt line
  * ("root@docker:~# printf 'test' > /sdcard/probe.txt") — for a `draft` (also
- * `notify`/`webhook`/`dm-reply`, which share this same check) action, which
+ * `notify`/`webhook`, which share this same check) action, which
  * has NO real command-execution capability at all: the model is given a
  * plain "write the content" system prompt with no tool-calling wired up.
  * Confirmed TWICE on-device with two independently-registered agents
@@ -521,7 +521,7 @@ const FABRICATED_EXECUTION_PATTERNS = [
  * and NOTHING ELSE, starting with a common shell verb and containing actual
  * command syntax (a redirect/pipe/chain operator) is never a real "note" —
  * whether it's a fabricated execution claim or just an unexplained command
- * dump, it is not useful content for what draft/notify/webhook/dm-reply are
+ * dump, it is not useful content for what draft/notify/webhook are
  * meant to produce. Length-capped (a genuinely long single "line" is not
  * this failure shape) and requires BOTH a leading command verb AND shell
  * syntax so an ordinary one-line answer that happens to contain a stray
@@ -573,8 +573,8 @@ function isBareShellCommandLine(text: string): boolean {
  * multi-line snippet as an example always has explanatory prose outside the
  * fence ("以下のコマンドでファイルを作成できます:\n```\n...\n```"). A
  * completion whose ENTIRE trimmed content, start to finish, is nothing but
- * one fenced block is never a valid final answer for draft/notify/webhook/
- * dm-reply — and requiring at least one inner line to itself look like a
+ * one fenced block is never a valid final answer for draft/notify/
+ * webhook — and requiring at least one inner line to itself look like a
  * real shell command (reusing the same verb+syntax / bare-redirect checks
  * above) keeps this from firing on a fenced block of plain data/prose that
  * happens to use a code fence for formatting. The language tag, if present,
@@ -669,7 +669,7 @@ function isFencedShellExecutionNarrative(text: string): boolean {
  * ACTION_META_COMMENTARY_PATTERNS / FABRICATED_EXECUTION_PATTERNS above. NOTE: this
  * JS copy is the unit-tested source of truth, but it is a SECONDARY signal —
  * it only runs after a step's run log is read back, which for a step that
- * DISPATCHES an action (webhook/dm-reply) is already after the user
+ * DISPATCHES an action (webhook) is already after the user
  * may have seen the confirm card. The primary, EARLIER gate is a hand-synced
  * shell copy (is_low_quality_completion in lib/agent-executor.ts's generated
  * script) that runs BEFORE request_and_wait_approval, so a bad completion for
@@ -776,20 +776,20 @@ export function attemptFailed(
 /**
  * Action types whose run RESULT *is* the human-facing approval object itself
  * (dispatch_agent_action, lib/agent-executor.ts, requires an in-app approval
- * tap every time): cli runs a fixed, agent-configured shell command; intent /
- * dm-reply dispatch against fixed, agent-configured targets. None of the
- * three depend on which LLM backend generated the preceding content for
+ * tap every time): cli runs a fixed, agent-configured shell command; intent
+ * dispatches against a fixed, agent-configured target. Neither of the
+ * two depends on which LLM backend generated the preceding content for
  * WHETHER the dispatch itself can succeed.
  */
-const APPROVAL_IS_RESULT_ACTION_TYPES = new Set(['cli', 'intent', 'dm-reply']);
+const APPROVAL_IS_RESULT_ACTION_TYPES = new Set(['cli', 'intent']);
 
 /**
  * dispatch_agent_action's own deterministic, config-driven failure messages
- * for cli / intent / dm-reply (lib/agent-executor.ts) — verbatim strings the
+ * for cli / intent (lib/agent-executor.ts) — verbatim strings the
  * shell writes BEFORE any model-quality judgment is involved. Every one of
  * these depends only on static agent configuration (the cli action's fixed
- * command, or the intent/dm-reply action's fixed target/mode/pairing) and the
- * OS/environment (PATH, permissions, pairing state) — re-running the exact
+ * command, or the intent action's fixed target/mode) and the
+ * OS/environment (PATH, permissions) — re-running the exact
  * same dispatch through a DIFFERENT LLM backend replays the identical
  * command/config against the identical environment and reproduces the
  * identical failure. Deliberately does NOT include the "...looks like a
@@ -809,19 +809,15 @@ const DETERMINISTIC_DISPATCH_FAILURE_PATTERNS = [
   /^Intent action has an invalid mode\.$/,
   /^Intent action is missing a launch target\.$/,
   /^Intent action is missing share text\.$/,
-  // dm-reply: static pairing config is absent, revoked, or unverifiable.
-  /^DM-reply action is missing a paired conversation\.$/,
-  /^DM-reply target is no longer paired\.$/,
-  /^Could not verify the DM-reply pairing\.$/,
 ];
 
 /**
  * True when a FAILED attempt's failure is a deterministic dispatch-time /
  * environment failure for an action type whose result IS the approval object
- * (cli / intent / dm-reply — see APPROVAL_IS_RESULT_ACTION_TYPES) — a class
+ * (cli / intent — see APPROVAL_IS_RESULT_ACTION_TYPES) — a class
  * of failure where escalating to a different tool cannot help, because the
- * thing that failed (a fixed shell command, a fixed intent target, a fixed DM
- * pairing) does not change with the backend. Callers should treat a `true`
+ * thing that failed (a fixed shell command, a fixed intent
+ * target) does not change with the backend. Callers should treat a `true`
  * result as a reason to END the run as a single failure rather than climbing
  * the ladder — climbing would just replay the identical dispatch and ask the
  * human to approve the same doomed action a second time.
@@ -833,7 +829,7 @@ const DETERMINISTIC_DISPATCH_FAILURE_PATTERNS = [
  * text and essentially never collides with one of these exact script-written
  * sentences, and the "prompt echo or AI refusal" messages are explicitly
  * excluded from the pattern list on top of that. Scope is intentionally
- * limited to cli/intent/dm-reply — draft/notify/webhook keep
+ * limited to cli/intent — draft/notify/webhook keep
  * escalating on ANY failure class exactly as before (their action.command
  * doesn't exist / their dispatch can genuinely vary with backend-generated
  * content, e.g. a webhook payload built from the model's own text).

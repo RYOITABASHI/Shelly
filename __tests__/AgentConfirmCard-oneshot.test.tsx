@@ -8,7 +8,6 @@ import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import AgentConfirmCard from '@/components/panes/AgentConfirmCard';
 import type { ParsedAgentDraft } from '@/lib/agent-nl-parser';
-import { useDmPairingStore } from '@/store/dm-pairing-store';
 import { useSettingsStore } from '@/store/settings-store';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -58,7 +57,6 @@ const oneShotDraft: ParsedAgentDraft = {
 
 describe('AgentConfirmCard — timed one-shot', () => {
   beforeEach(() => {
-    useDmPairingStore.setState({ pairings: [], isLoaded: true });
     useSettingsStore.setState((state) => ({
       settings: { ...state.settings, autonomousCloudConsent: false },
     }));

@@ -190,7 +190,7 @@ export function nextMissingSlot(
       question: strings['slot_fill.question_output_path'],
     };
   }
-  const autonomousActionTypes = new Set(['webhook', 'social-post', 'api-call', 'cli', 'dm-reply']);
+  const autonomousActionTypes = new Set(['webhook', 'social-post', 'api-call', 'cli']);
   if (
     autonomousActionTypes.has(draft.action.type) &&
     draft.scheduleConfident === true &&

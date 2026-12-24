@@ -47,7 +47,7 @@
  *     destructive, opaque-script-exec, indirect-exec, policy-write …);
  *   - any write combined with leaves-root (`cp x ~/.bashrc`, `cp x ~/bin/git`,
  *     `rm /sdcard/DCIM/a.jpg`, `find /sdcard -delete`, `mv /sdcard/Documents …`);
- *   - REVIEW_REQUIRED_ACTION_TYPES (cli / intent / dm-reply / browser-pane /
+ *   - REVIEW_REQUIRED_ACTION_TYPES (cli / intent / browser-pane /
  *     social-post) and every outward-sending action (webhook / api-call);
  *   - POLICY-001 deny / draft_only / ask, a proactive-origin (notification-
  *     triggered / tainted) run (the caller passes policyBlocksAutoAccept).

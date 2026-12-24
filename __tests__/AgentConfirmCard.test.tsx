@@ -2,7 +2,6 @@ import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import AgentConfirmCard, { type ConfirmedAgentDraft } from '@/components/panes/AgentConfirmCard';
 import type { ParsedAgentDraft } from '@/lib/agent-nl-parser';
-import { useDmPairingStore } from '@/store/dm-pairing-store';
 import { useSettingsStore } from '@/store/settings-store';
 import { AUTH_REFS, EGRESS_ALLOWLIST } from '@/lib/capability-envelope';
 
@@ -53,7 +52,6 @@ const draft: ParsedAgentDraft = {
 
 describe('AgentConfirmCard', () => {
   beforeEach(() => {
-    useDmPairingStore.setState({ pairings: [], isLoaded: true });
     useSettingsStore.setState((state) => ({
       settings: { ...state.settings, autonomousCloudConsent: false },
     }));

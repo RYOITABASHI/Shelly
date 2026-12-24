@@ -1,7 +1,7 @@
 /* eslint-disable import/first -- Jest mocks must be registered before imports. */
 // Ghost blank rows in the Sidebar AGENT list (observed on-device 2026-07-22):
 // ~/.shelly/agents/ holds NON-agent top-level json files — dm-pairings.json
-// (a JSON array mirror written by store/dm-pairing-store.ts) and potentially
+// (a JSON array left by the removed message-reply feature) and potentially
 // policy.json. Both load paths (readAgentMetadataViaShell / ...ViaFileSystem)
 // glob *.json and validated chunks with isSafeAgentId(parsed.id), where a
 // missing id (undefined) was string-coerced by RegExp.test to "undefined" —

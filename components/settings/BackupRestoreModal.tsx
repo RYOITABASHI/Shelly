@@ -493,7 +493,6 @@ export function BackupRestoreModal({ visible, onClose, initialMode = 'backup', r
           {p.approvals.trustAllows.length > 0 && (
             <Text style={s.hint}>{t('backup.approvals_trust', { list: p.approvals.trustAllows.join(', ') })}</Text>
           )}
-          {p.approvals.dmPairings > 0 && <Text style={s.hint}>{t('backup.approvals_dm', { count: p.approvals.dmPairings })}</Text>}
           {p.approvals.policyRuleCount > 0 && (
             <Text style={s.hint}>{t('backup.approvals_rules', { count: p.approvals.policyRuleCount, list: p.approvals.policyRules.join(' / ') })}</Text>
           )}

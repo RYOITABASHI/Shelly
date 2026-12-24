@@ -36,6 +36,7 @@ import {
 } from './agent-sources';
 import { isSafeConnectorId, socialConnectorEnvPrefix } from './social-connectors';
 import { redactSecretsText } from './redact-secrets';
+import { REMOVED_ACTION_MESSAGE, REMOVED_ACTION_TYPE } from './agent-action-types';
 import { isReversibleActionType } from './agent-reversible-action-types';
 import { applyContinuousProviderPolicy, PAID_API_TOOL_TYPES } from './agent-continuous';
 
@@ -336,7 +337,7 @@ const DEFAULT_TIMEOUT_SEC = 600; // 10 minutes
 // branch and the content-studio branch) wrote $result_file to disk via
 // cap_fs_write_file with NO redact_secrets_text pass at all, unlike
 // clean_result_preview()/clean_result_full() which already redact before a
-// result reaches a webhook body, notification, or dm-reply. A pasted "API
+// result reaches a webhook body or notification. A pasted "API
 // key: sk-test-..." task produced a saved note with the literal key text
 // still readable via `cat`. Fixed by redacting $result_file into a temp file
 // ONCE at the top of save_draft_result() and writing/mirroring/registering
@@ -716,7 +717,9 @@ const DEFAULT_TIMEOUT_SEC = 600; // 10 minutes
 // every action when SHELLY_INGRESS_TAINTED=1 (native exports it for an agent
 // marked by MCP ingress; generateRunScript bakes it for that agent too) and
 // writes an ingress_tainted_refused audit line. Lockstep with AgentRuntime.kt.
-const AGENT_SCRIPT_VERSION = 81;
+// v82 (2026-12-24): the dm-reply action was removed. A stored agent that still
+// has it is skipped with a notice; nothing is sent. Lockstep with AgentRuntime.kt.
+const AGENT_SCRIPT_VERSION = 82;
 const LOCAL_MODEL_LIGHT = 'Qwen3.5-0.8B-Q4_K_M';
 const LOCAL_MODEL_BALANCED = 'Qwen3.5-2B-Q4_K_M';
 const LOCAL_MODEL_QUALITY = 'Qwen3.5-4B-Q4_K_M';
@@ -819,7 +822,8 @@ const ACTION_OUTPUT_INSTRUCTIONS: Record<AgentActionType, string> = {
   webhook: 'Produce exactly the payload content requested for the webhook.',
   cli: 'Produce exactly the content needed by the requested command or command workflow.',
   intent: 'Produce exactly the text or content needed for the requested app or share action.',
-  'dm-reply': 'Write the reply message itself as a natural, short conversational response unless explicit user instructions request otherwise.',
+  // Removed action: the run is skipped before any model call.
+  'dm-reply': '',
   // api-call (v1) is PlanSpec-executor-only (scripts/shelly-plan-executor.js) —
   // deliberately NOT wired into this legacy .sh executor's dispatch_agent_action
   // (see the plan/DEFERRED.md entry for this feature). This entry exists only
@@ -864,7 +868,6 @@ function paths() {
     locksDir,
     logsDir,
     envFile: `${agentsDir}/.env`,
-    dmPairingsFile: `${agentsDir}/dm-pairings.json`,
   };
 }
 
@@ -1040,8 +1043,6 @@ type ActionBakedFields = {
   intentMode: string;
   intentTarget: string;
   intentShareText: string;
-  dmPairingId: string;
-  dmReplyText: string;
   socialPlatform: string;
   socialConnectorId: string;
   socialEnvPrefix: string;
@@ -1081,8 +1082,6 @@ function bakeActionFields(action: AgentAction | undefined): ActionBakedFields {
   const intentMode = type === 'intent' ? (action?.intentMode ?? '') : '';
   const intentTarget = type === 'intent' ? (action?.intentTarget ?? '') : '';
   const intentShareText = type === 'intent' ? (action?.intentShareText ?? '') : '';
-  const dmPairingId = type === 'dm-reply' ? action?.dmPairingId ?? '' : '';
-  const dmReplyText = type === 'dm-reply' ? action?.dmReplyText ?? '' : '';
   const socialPost = type === 'social-post' ? action?.socialPost : undefined;
   const socialPlatform = socialPost?.platform ?? '';
   const socialConnectorId =
@@ -1099,8 +1098,6 @@ function bakeActionFields(action: AgentAction | undefined): ActionBakedFields {
     intentMode,
     intentTarget,
     intentShareText,
-    dmPairingId,
-    dmReplyText,
     socialPlatform,
     socialConnectorId,
     socialEnvPrefix,
@@ -1221,7 +1218,7 @@ export function generateRunScript(agent: Agent, opts: { suppressAction?: boolean
   priorStepContent?: string } = {}): string {
   // Continuous mode at a ¥0 budget: no API-key tool / step pin reaches the script.
   agent = applyContinuousProviderPolicy(agent);
-  const { home, tmpDir, locksDir, logsDir, envFile, dmPairingsFile } = paths();
+  const { home, tmpDir, locksDir, logsDir, envFile } = paths();
   const agentId = agent.id;
   const resultFile = `${tmpDir}/agent-result-${agentId}.md`;
   const lockFile = `${locksDir}/${agentId}.pid`;
@@ -1436,7 +1433,7 @@ export function generateRunScript(agent: Agent, opts: { suppressAction?: boolean
   // Deliberately kept OUT of the actual dispatched/posted content
   // (RESULT_CONTENT_FILE / the `preview` argument dispatch_agent_action passes
   // for {{result}} substitution) so it can never leak
-  // into a live external post (webhook/cli/dm-reply) — see where
+  // into a live external post (webhook/cli) — see where
   // PREVIEW is amended, near the run-log write, for why that ordering matters.
   // Only fires for the RESIDUAL collapse cases now (see canRunOrchestrationChain
   // above) — a chain this function can actually run gets no note at all.
@@ -1469,8 +1466,6 @@ export function generateRunScript(agent: Agent, opts: { suppressAction?: boolean
   const actionIntentMode = actionType === 'intent' ? (agent.action?.intentMode ?? '') : '';
   const actionIntentTarget = actionType === 'intent' ? (agent.action?.intentTarget ?? '') : '';
   const actionIntentShareText = actionType === 'intent' ? (agent.action?.intentShareText ?? '') : '';
-  const actionDmPairingId = actionType === 'dm-reply' ? agent.action?.dmPairingId ?? '' : '';
-  const actionDmReplyText = actionType === 'dm-reply' ? agent.action?.dmReplyText ?? '' : '';
   // social-post (2026-07-22): only platform/connectorId/text are baked — the
   // connector's host/meta AND its secret fields are resolved at RUNTIME from
   // the sourced $ENV_FILE (SOCIAL_CONNECTOR_<ID>_HOST/_META/_<FIELD>, written
@@ -1516,6 +1511,11 @@ export function generateRunScript(agent: Agent, opts: { suppressAction?: boolean
   // agent's output byte-identical to before v24 (see the regression test).
   const useMultiActions = !opts.suppressAction && !!agent.actions && agent.actions.length >= 2;
   const multiActionFields: ActionBakedFields[] = useMultiActions ? agent.actions!.map(bakeActionFields) : [];
+  // Nothing left to deliver once the removed dm-reply action is taken out.
+  const onlyRemovedActions = useMultiActions
+    ? multiActionFields.every((f) => f.type === REMOVED_ACTION_TYPE)
+    : actionType === REMOVED_ACTION_TYPE;
+  const hasRemovedAction = onlyRemovedActions || multiActionFields.some((f) => f.type === REMOVED_ACTION_TYPE);
   const hasDraftAction = useMultiActions ? multiActionFields.some((f) => f.type === 'draft') : actionType === 'draft';
 
   // G6 char-limit guarantee (agent.orchestration.charLimit — see
@@ -1537,9 +1537,9 @@ export function generateRunScript(agent: Agent, opts: { suppressAction?: boolean
   // Project owner directive 2026-07-14: runtime per-action "Runtime Review"
   // approval defaults to OFF (no human tap) — draft/notify/webhook/cli skip
   // the write+wait round trip entirely when 'auto' (see dispatch_agent_action);
-  // intent/dm-reply still always write+wait (they can only ever fire via RN,
-  // and are already attended-only — see their own unattended hard-refusals
-  // below) but are flagged auto-accept so RN resolves them without a human
+  // intent still always writes+waits (it can only ever fire via RN,
+  // and is already attended-only — see its own unattended hard-refusal
+  // below) but is flagged auto-accept so RN resolves it without a human
   // tap. This does NOT relax command-safety CRITICAL / secret-scan /
   // workspace-root gates (lib/command-safety.ts, lib/redact-secrets.ts,
   // realpathWithMissingTail) — those are hard content/action classifiers, not
@@ -1574,7 +1574,7 @@ export function generateRunScript(agent: Agent, opts: { suppressAction?: boolean
   // What IS re-checked here, as defense in depth, is the half that is knowable
   // from the agent alone: the action type must be in the reversible allowlist
   // (today: `draft` only). A caller that mistakenly passed this flag for a
-  // webhook / social-post / cli / intent / dm-reply / api-call agent
+  // webhook / social-post / cli / intent / api-call agent
   // gets the override silently ignored and the normal pre-approval gate kept —
   // an irreversible external side effect must never be reachable by any single
   // mistake. See lib/agent-action-reversibility.ts for the full ruling.
@@ -1827,7 +1827,6 @@ OUTPUT_NAME_TEMPLATE=${shellQuote(outputNameTemplate)}
 TOOL_LABEL=${shellQuote(toolLabel)}
 ROUTE_DECISION_JSON=${shellQuote(routeDecisionJson)}
 ENV_FILE=${shellQuote(envFile)}
-DM_PAIRINGS_FILE=${shellQuote(dmPairingsFile)}
 LOCKS_DIR=${shellQuote(locksDir)}
 TMP_DIR=${shellQuote(tmpDir)}
 PRIOR_STEP_CONTENT=${shellQuote(opts.priorStepContent ?? '')}
@@ -1841,9 +1840,6 @@ ACTION_COMMAND=${shellQuote(actionCommand)}
 ACTION_INTENT_MODE=${shellQuote(actionIntentMode)}
 ACTION_INTENT_TARGET=${shellQuote(actionIntentTarget)}
 ACTION_INTENT_SHARE_TEXT=${shellQuote(actionIntentShareText)}
-ACTION_DM_PAIRING_ID=${shellQuote(actionDmPairingId)}
-ACTION_DM_REPLY_TEXT=${shellQuote(actionDmReplyText)}
-ACTION_DM_PAIRING_LABEL=""
 ACTION_SOCIAL_PLATFORM=${shellQuote(actionSocialPlatform)}
 ACTION_SOCIAL_CONNECTOR_ID=${shellQuote(actionSocialConnectorId)}
 ACTION_SOCIAL_ENV_PREFIX=${shellQuote(actionSocialEnvPrefix)}
@@ -1871,8 +1867,6 @@ ACTION_MULTI_COMMANDS=${bashArrayLiteral(multiActionFields.map((f) => f.command)
 ACTION_MULTI_INTENT_MODES=${bashArrayLiteral(multiActionFields.map((f) => f.intentMode))}
 ACTION_MULTI_INTENT_TARGETS=${bashArrayLiteral(multiActionFields.map((f) => f.intentTarget))}
 ACTION_MULTI_INTENT_SHARE_TEXTS=${bashArrayLiteral(multiActionFields.map((f) => f.intentShareText))}
-ACTION_MULTI_DM_PAIRING_IDS=${bashArrayLiteral(multiActionFields.map((f) => f.dmPairingId))}
-ACTION_MULTI_DM_REPLY_TEXTS=${bashArrayLiteral(multiActionFields.map((f) => f.dmReplyText))}
 ACTION_MULTI_SOCIAL_PLATFORMS=${bashArrayLiteral(multiActionFields.map((f) => f.socialPlatform))}
 ACTION_MULTI_SOCIAL_CONNECTOR_IDS=${bashArrayLiteral(multiActionFields.map((f) => f.socialConnectorId))}
 ACTION_MULTI_SOCIAL_ENV_PREFIXES=${bashArrayLiteral(multiActionFields.map((f) => f.socialEnvPrefix))}
@@ -2188,7 +2182,7 @@ json_string_file() {
 
 # Mirrors scripts/shelly-plan-executor.js's REDACT_PATTERNS/redact() so a live
 # agent result gets the same secret-scrubbing guarantee whether it reaches a
-# webhook body, notification, intent-share text, or dm-reply text through this
+# webhook body, notification, or intent-share text through this
 # .sh executor or through the PlanSpec executor. Takes a FILE PATH (not stdin)
 # so it composes with clean_result_preview's file-not-pipe SIGPIPE safety below.
 redact_secrets_text() {
@@ -2250,7 +2244,7 @@ NODEEOF
 # so a long, otherwise-substantive answer that merely mentions a similar
 # phrase in passing is not wrongly flagged — see dataUnavailablePatterns below.
 # Checked BEFORE any action that publishes outside the run's own log
-# (webhook/dm-reply/draft/notify) so a bad completion never reaches a
+# (webhook/draft/notify) so a bad completion never reaches a
 # human-facing surface in the first place — this is a stronger, EARLIER gate
 # than isLowQualityCompletion in lib/agent-escalation-ladder.ts (the JS copy
 # is the unit-tested source of truth; this shell copy exists only because
@@ -2443,7 +2437,7 @@ NODEEOF
 # secret-redacted (SECRET-001 parity with PlanSpec's previewText()) BEFORE the
 # truncation below, so a secret straddling the cut is never half-redacted —
 # the .sh executor's clean_result_preview() feeds this preview into webhook
-# bodies, notifications, intent-share text, and dm-reply text via {{result}}
+# bodies, notifications, and intent-share text via {{result}}
 # substitution (see write_action_approval_request), so it must never carry a
 # live secret from the raw agent-tool result.
 #
@@ -3275,23 +3269,6 @@ closepaw_read_outcome() {
   return 0
 }
 
-dm_pairing_lookup() {
-  file="$1"
-  pairing_id="$2"
-  node_usable || return 2
-  shelly_node - "$file" "$pairing_id" <<'NODEEOF' 2>/dev/null
-const fs = require('fs');
-const [file, id] = process.argv.slice(2);
-let list;
-try { list = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { process.exit(2); }
-if (!Array.isArray(list)) process.exit(2);
-const found = list.find((p) => p && typeof p === 'object' && p.id === id);
-if (!found) process.exit(1);
-if (typeof found.revoked !== 'boolean' || typeof found.label !== 'string') process.exit(2);
-process.stdout.write((found.revoked ? '1' : '0') + '\\t' + found.label);
-NODEEOF
-}
-
 write_action_approval_request() {
   approval_type="$1"
   preview="$2"
@@ -3315,13 +3292,9 @@ write_action_approval_request() {
   intent_mode_json=$(json_escape_text "$ACTION_INTENT_MODE")
   intent_target_json=$(json_escape_text "$ACTION_INTENT_TARGET")
   intent_share_text_json=$(json_escape_text "$intent_share_text_resolved")
-  dm_reply_text_resolved="\${ACTION_DM_REPLY_TEXT//\{\{result\}\}/$preview}"
-  dm_pairing_id_json=$(json_escape_text "$ACTION_DM_PAIRING_ID")
-  dm_pairing_label_json=$(json_escape_text "\${ACTION_DM_PAIRING_LABEL:-}")
-  dm_reply_text_json=$(json_escape_text "$dm_reply_text_resolved")
   # browser-pane (2026-08-04): the selector is never {{result}}-substituted
   # (it is a CSS selector, not content); only the fill kind's value is,
-  # mirroring intentShareText/dmReplyText's convention. browserPaneUrlAllowlist
+  # mirroring intentShareText's convention. browserPaneUrlAllowlist
   # is embedded as an escaped JSON-array STRING, decoded by
   # lib/agent-browser-pane-review.ts on the RN side.
   browser_pane_kind_json=$(json_escape_text "$ACTION_BROWSER_PANE_KIND")
@@ -3333,14 +3306,14 @@ write_action_approval_request() {
   expires_at=$(( (ts_seconds + ACTION_APPROVAL_TIMEOUT_SECONDS) * 1000 ))
   # auto_accept (project owner directive 2026-07-14): tells RN it may resolve
   # this request itself, no human tap, when the global/per-agent approval-mode
-  # default is 'auto'. Only meaningful for intent/dm-reply (the only two types
-  # that still always reach here regardless of mode — see dispatch_agent_action)
-  # — harmless/unused for every other type. browser-pane is a THIRD type that
+  # default is 'auto'. Only meaningful for intent (which still
+  # always reaches here regardless of mode — see dispatch_agent_action)
+  # — harmless/unused for every other type. browser-pane is another type that
   # always reaches here (see the case-list above), but is deliberately EXCLUDED
   # from ever auto-accepting, even when the approval-mode default is 'auto' —
   # see AgentAction.browserPaneAction's doc comment (store/types.ts) for why a
   # blind click/fill against a live page is a higher risk tier than
-  # intent/dm-reply's already-established one.
+  # intent's already-established one.
   # ClosePaw hand-off (intent mode 'closepaw') is likewise NEVER auto-accepted:
   # the user must see "Hand off to ClosePaw: <goal>" in Review first.
   auto_accept_flag=$([ "$approval_type" != "browser-pane" ] && { [ "$approval_type" != "intent" ] || [ "$ACTION_INTENT_MODE" != "closepaw" ]; } && [ "$ACTION_APPROVAL_MODE" != "manual" ] && [ "\${SHELLY_POLICY_FORCE_MANUAL:-0}" != "1" ] && printf 'true' || printf 'false')
@@ -3349,7 +3322,7 @@ write_action_approval_request() {
   origin_json=$(json_escape_text "\${SHELLY_RUN_ORIGIN:-}")
   tmp="$ACTION_APPROVAL_REQUEST_FILE.tmp"
   cat > "$tmp" << APPROVALEOF
-{"runId":"$ACTION_RUN_ID","agentId":"$agent_json","agentName":"$agent_name_json","toolLabel":"$tool_label_json","actionType":"$approval_type_json","preview":"$preview_json","destinationHost":"$destination_json","destinationHostAllowlisted":$destination_host_allowlisted,"command":"$command_json","safetyLevel":"$safety_level_json","safetyReason":"$safety_reason_json","payloadPath":"$payload_path_json","resultPath":"$result_path_json","intentMode":"$intent_mode_json","intentTarget":"$intent_target_json","intentShareText":"$intent_share_text_json","dmPairingId":"$dm_pairing_id_json","dmPairingLabel":"$dm_pairing_label_json","dmReplyText":"$dm_reply_text_json","browserPaneActionKind":"$browser_pane_kind_json","browserPaneSelector":"$browser_pane_selector_json","browserPaneValue":"$browser_pane_value_json","browserPaneUrlAllowlist":"$browser_pane_url_allowlist_json","autoAccept":$auto_accept_flag,"origin":"$origin_json","ts":"$(date -Iseconds)","expiresAt":$expires_at}
+{"runId":"$ACTION_RUN_ID","agentId":"$agent_json","agentName":"$agent_name_json","toolLabel":"$tool_label_json","actionType":"$approval_type_json","preview":"$preview_json","destinationHost":"$destination_json","destinationHostAllowlisted":$destination_host_allowlisted,"command":"$command_json","safetyLevel":"$safety_level_json","safetyReason":"$safety_reason_json","payloadPath":"$payload_path_json","resultPath":"$result_path_json","intentMode":"$intent_mode_json","intentTarget":"$intent_target_json","intentShareText":"$intent_share_text_json","browserPaneActionKind":"$browser_pane_kind_json","browserPaneSelector":"$browser_pane_selector_json","browserPaneValue":"$browser_pane_value_json","browserPaneUrlAllowlist":"$browser_pane_url_allowlist_json","autoAccept":$auto_accept_flag,"origin":"$origin_json","ts":"$(date -Iseconds)","expiresAt":$expires_at}
 APPROVALEOF
   # v76 (2026-11-01, build 2746): hash the bytes BEFORE publishing them. RN
   # may answer the request the moment the rename lands (run-without-approval,
@@ -3373,14 +3346,14 @@ APPROVALEOF
 # ENTIRELY when the approval-mode default is 'auto' — no request file is ever
 # written, so there is nothing for a background/asleep JS bridge to wait on
 # (unattended scheduled runs must not depend on JS being alive to proceed).
-# intent/dm-reply are excluded from the skip (they only ever fire via
-# RN/native — see dispatch_agent_action's own comments on each) and always go
-# through the full write+wait; auto-approval for THOSE happens via the
+# intent is excluded from the skip (it only ever fires via
+# RN/native — see dispatch_agent_action's own comments) and always goes
+# through the full write+wait; auto-approval for it happens via the
 # autoAccept flag above instead, consumed by RN/native.
 #
 # 2026-07-28 P0 security fix: cli is ALSO excluded from the auto-mode skip
 # when its command is independently classified CRITICAL — it now writes+waits
-# like intent/dm-reply, exactly as if manual mode were on. This is
+# like intent, exactly as if manual mode were on. This is
 # defense-in-depth alongside the unconditional CRITICAL hard-block just above
 # the "cli" case's request_and_wait_approval call in dispatch_agent_action
 # (that block already returns 1 before this function is ever reached for a
@@ -3601,7 +3574,7 @@ request_and_wait_approval() {
   fi
   if [ "$ACTION_APPROVAL_MODE" != "manual" ] && [ "$SHELLY_POLICY_FORCE_MANUAL" != "1" ]; then
     case "$approval_type" in
-      intent|dm-reply|browser-pane) ;;
+      intent|browser-pane) ;;
       cli)
         [ "$ACTION_COMMAND_SAFETY_LEVEL" = "CRITICAL" ] || return 0
         ;;
@@ -3789,7 +3762,7 @@ save_draft_result() {
   # unredacted API key (both in content and, separately, in the filename via
   # SLUG — see computeAgentSlug()'s doc comment for that half of the fix).
   # clean_result_preview()/clean_result_full() already redact before a result
-  # reaches a webhook body, notification, or dm-reply — this was the one
+  # reaches a webhook body or notification — this was the one
   # emission point that wrote $result_file straight to disk with no
   # redact_secrets_text pass at all. Redact into a temp file ONCE here and
   # write/mirror/register-from THAT in both branches below, same
@@ -4201,53 +4174,11 @@ dispatch_agent_action() {
       return 0
       ;;
     dm-reply)
-      if [ "\${AGENT_AUTONOMOUS:-0}" = "1" ] || [ "\${SHELLY_RUN_UNATTENDED:-0}" = "1" ]; then
-        ACTION_DISPATCH_STATUS="skipped"
-        ACTION_DISPATCH_MESSAGE="DM-reply actions require an attended Review."
-        write_native_notification_request "error" "$ACTION_DISPATCH_MESSAGE" || true
-        return 1
-      fi
-      if [ -z "$ACTION_DM_PAIRING_ID" ]; then
-        ACTION_DISPATCH_STATUS="error"
-        ACTION_DISPATCH_MESSAGE="DM-reply action is missing a paired conversation."
-        write_native_notification_request "error" "$ACTION_DISPATCH_MESSAGE" || true
-        return 1
-      fi
-      set +e
-      dm_lookup_output="$(dm_pairing_lookup "$DM_PAIRINGS_FILE" "$ACTION_DM_PAIRING_ID")"
-      dm_lookup_rc=$?
-      set -e
-      if [ "$dm_lookup_rc" -eq 1 ]; then
-        ACTION_DISPATCH_STATUS="error"
-        ACTION_DISPATCH_MESSAGE="DM-reply target is no longer paired."
-        write_native_notification_request "error" "$ACTION_DISPATCH_MESSAGE" || true
-        return 1
-      fi
-      if [ "$dm_lookup_rc" -ne 0 ]; then
-        ACTION_DISPATCH_STATUS="error"
-        ACTION_DISPATCH_MESSAGE="Could not verify the DM-reply pairing."
-        write_native_notification_request "error" "$ACTION_DISPATCH_MESSAGE" || true
-        return 1
-      fi
-      ACTION_DM_PAIRING_REVOKED="\${dm_lookup_output%%$'\\t'*}"
-      ACTION_DM_PAIRING_LABEL="\${dm_lookup_output#*$'\\t'}"
-      if [ "$ACTION_DM_PAIRING_REVOKED" = "1" ]; then
-        ACTION_DISPATCH_STATUS="error"
-        ACTION_DISPATCH_MESSAGE="DM-reply target is no longer paired."
-        write_native_notification_request "error" "$ACTION_DISPATCH_MESSAGE" || true
-        return 1
-      fi
-      if is_low_quality_completion "$preview"; then
-        ACTION_DISPATCH_STATUS="error"
-        ACTION_DISPATCH_MESSAGE="DM-reply content looks like a prompt echo or AI refusal, not real content — escalating."
-        write_native_notification_request "error" "$ACTION_DISPATCH_MESSAGE" || true
-        return 1
-      fi
-      request_and_wait_approval "dm-reply" "$preview" "$result_file" || return 1
-      # RN sends natively before publishing the accept reply. There is no
-      # post-approval broker or shell side effect here.
-      ACTION_DISPATCH_MESSAGE="DM reply sent."
-      return 0
+      # Removed 2026-12-24. An agent saved before that is skipped, never sent.
+      ACTION_DISPATCH_STATUS="skipped"
+      ACTION_DISPATCH_MESSAGE="${REMOVED_ACTION_MESSAGE}"
+      write_native_notification_request "skipped" "$ACTION_DISPATCH_MESSAGE" || true
+      return 1
       ;;
     social-post)
       # social-post (2026-07-22): API auto-post via a registered connector.
@@ -4307,7 +4238,7 @@ dispatch_agent_action() {
       # browser-pane (2026-08-04): drives a LIVE, on-screen Browser Pane
       # WebView through lib/browser-pane-automation.ts's deliberately closed
       # click/fill/extractText operation set (never raw JS/eval). ATTENDED-
-      # ONLY, same hard-refusal shape as intent/dm-reply above — there is NO
+      # ONLY, same hard-refusal shape as intent above — there is NO
       # Tier-B unattended-allow for this type: nothing in
       # this codebase mounts a BrowserPane component instance during an
       # unattended/alarm-fired run (no pane is rendered, nothing is on
@@ -4317,7 +4248,7 @@ dispatch_agent_action() {
       # injecting the action script into its WebView) happens in RN
       # (fireReviewedAgentBrowserPaneAction, lib/agent-browser-pane-review.ts)
       # at the moment the human taps Allow — BEFORE the accept reply is
-      # written, mirroring intent/dm-reply's "fire-then-reply"
+      # written, mirroring intent's "fire-then-reply"
       # invariant. This case only validates, requests approval, waits, and
       # reports; it must never call a broker/native function after approval.
       if [ "\${AGENT_AUTONOMOUS:-0}" = "1" ] || [ "\${SHELLY_RUN_UNATTENDED:-0}" = "1" ]; then
@@ -4345,7 +4276,7 @@ dispatch_agent_action() {
         return 1
       fi
       request_and_wait_approval "browser-pane" "$preview" "$result_file" || return 1
-      # No broker/native call here (mirrors intent/dm-reply): RN
+      # No broker/native call here (mirrors intent): RN
       # already fired the browser action (or declined and reported failure)
       # BEFORE writing the accept reply that wait_action_approval just
       # observed. Nothing left to execute.
@@ -6292,7 +6223,19 @@ if [ "\${ISOLATE_RESEARCH_PROMPT:-0}" = "1" ]; then
   SOURCE_CONTEXT=""
 fi
 
-# Global concurrency check. NOTE: must NOT use find -exec sh -c with a {} inside
+${onlyRemovedActions ? `# Removed action (v82): nothing to deliver, so stop before the lock and the
+# model call. MCP-tainted agents get no notification (same as other refusals).
+TS=$(date +%s)
+TOOL_LABEL_JSON=$(json_escape_text "$TOOL_LABEL")
+cat > "$LOG_DIR/$TS.json" << LOGEOF
+{"agentId":"$AGENT_ID","timestamp":\${TS}000,"status":"skipped","outputPreview":"${REMOVED_ACTION_MESSAGE}","durationMs":0,"toolUsed":"$TOOL_LABEL_JSON","errorMessage":"${REMOVED_ACTION_MESSAGE}","routeDecision":$ROUTE_DECISION_JSON}
+LOGEOF
+if [ "\${SHELLY_INGRESS_TAINTED:-0}" != "1" ]; then
+  write_native_notification_request "skipped" "${REMOVED_ACTION_MESSAGE}" || true
+fi
+exit 0
+
+` : ''}# Global concurrency check. NOTE: must NOT use find -exec sh -c with a {} inside
 # the sh -c string — Android toybox find does not substitute {} there, so it ran
 # cat on a literal "{}" ("cat: {}: No such file or directory") and, under
 # set -euo pipefail, aborted the whole run once any .pid lock existed. A
@@ -6461,9 +6404,6 @@ ${useMultiActions ? `  # Multi-action fan-out (v24, Agent.actions): dispatch EVE
     ACTION_INTENT_MODE="\${ACTION_MULTI_INTENT_MODES[$ACTION_MULTI_IDX]}"
     ACTION_INTENT_TARGET="\${ACTION_MULTI_INTENT_TARGETS[$ACTION_MULTI_IDX]}"
     ACTION_INTENT_SHARE_TEXT="\${ACTION_MULTI_INTENT_SHARE_TEXTS[$ACTION_MULTI_IDX]}"
-    ACTION_DM_PAIRING_ID="\${ACTION_MULTI_DM_PAIRING_IDS[$ACTION_MULTI_IDX]}"
-    ACTION_DM_REPLY_TEXT="\${ACTION_MULTI_DM_REPLY_TEXTS[$ACTION_MULTI_IDX]}"
-    ACTION_DM_PAIRING_LABEL=""
     ACTION_SOCIAL_PLATFORM="\${ACTION_MULTI_SOCIAL_PLATFORMS[$ACTION_MULTI_IDX]}"
     ACTION_SOCIAL_CONNECTOR_ID="\${ACTION_MULTI_SOCIAL_CONNECTOR_IDS[$ACTION_MULTI_IDX]}"
     ACTION_SOCIAL_ENV_PREFIX="\${ACTION_MULTI_SOCIAL_ENV_PREFIXES[$ACTION_MULTI_IDX]}"
@@ -6523,7 +6463,7 @@ ${useMultiActions ? `  # Multi-action fan-out (v24, Agent.actions): dispatch EVE
   # 'error'; the granular per-action detail lives in $ACTION_RESULTS_JSON,
   # recorded in the run log below). Zero successes with at least one hard
   # failure -> error. Zero successes and zero failures (every action was
-  # gated as "skipped", e.g. intent/dm-reply on an unattended fire)
+  # gated as "skipped", e.g. intent on an unattended fire)
   # -> skipped, never silently reported as success.
   if [ "$ACTION_MULTI_SUCCESS_COUNT" -gt 0 ]; then
     STATUS="success"
@@ -6542,7 +6482,8 @@ ${useMultiActions ? `  # Multi-action fan-out (v24, Agent.actions): dispatch EVE
     ERROR_MESSAGE="$ACTION_MULTI_SUMMARY."
     PREVIEW="$ERROR_MESSAGE"
   fi
-  # Native reads $ACTION_NOTIFY_FILE ONCE, after this whole script process
+${hasRemovedAction ? `  PREVIEW="$PREVIEW ${REMOVED_ACTION_MESSAGE}"
+` : ''}  # Native reads $ACTION_NOTIFY_FILE ONCE, after this whole script process
   # exits (AgentRuntime.kt's postAgentResultNotificationIfRequested) — every
   # per-action write inside dispatch_agent_action above already happened and
   # would otherwise leave only the LAST action's notification visible. This
@@ -6595,7 +6536,7 @@ fi
 # notification body via write_native_notification_request. Amending it here,
 # AFTER all of that has already run, means this note can NEVER reach any
 # {{result}} substitution that splices $preview into a live external post
-# (intent/dm-reply/social-post) or any already-dispatched notification/webhook
+# (intent/social-post) or any already-dispatched notification/webhook
 # content — it only reaches the
 # run-log record below (Sidebar's agent detail popup renders outputPreview/
 # errorMessage from this same log; also readable directly from
@@ -7477,7 +7418,7 @@ done
 rm -f "$PROMPT_FILE" "$CODEX_ORCH_CARRY_FILE"
 ${chain.sourcing ? 'rm -f "$CODEX_ORCH_SRC_STATE" "$CODEX_ORCH_EVIDENCE_FILE" "$CODEX_ORCH_CARRY_SOURCE_FILE"\n' : ''}
 # Only the TRUE FINAL step's completion may reach the configured action
-# (draft/notify/webhook/cli/dm-reply) — mirrors runAgentOrchestrated's
+# (draft/notify/webhook/cli) — mirrors runAgentOrchestrated's
 # "only the last step's completion becomes the actual action content". If the
 # resolved step-count cap or time budget stopped this chain before its true
 # final step (index CODEX_ORCH_STEP_TOTAL-1) ever ran, and it did not fail

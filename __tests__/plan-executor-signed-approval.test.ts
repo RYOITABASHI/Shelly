@@ -466,9 +466,6 @@ describe('shelly-plan-executor signed-approval ported verifier (unit, pure)', ()
       intentMode: '',
       intentTarget: '',
       intentShareText: '',
-      dmPairingId: '',
-      dmPairingLabel: '',
-      dmReplyText: '',
       resultPath: '/x/result.txt',
       ts: '2026-07-03T00:00:00.000Z',
       expiresAt: Date.now() + 60_000,
@@ -749,12 +746,21 @@ describe('shelly-plan-executor signed-approval ported verifier (unit, pure)', ()
       expect(Array.isArray(encoded)).toBe(true);
     });
 
-    it('binds the current intent and dm-reply review fields', () => {
+    it('keeps the exact v2 bytes, with the removed dm-reply slots still empty strings', () => {
+      const request = { ...baseRequest('n1'), expiresAt: 1234 };
+      const expected = '["shelly-agent-action-approval-request-v2","agent-x-100-42","agent-x","Agent X","codex","webhook",'
+        + '"POST to example.com","example.com","","ok","","","","","","","","","/x/result.txt","2026-07-03T00:00:00.000Z","1234","n1"]';
+      expect(executor.canonicalApprovalRequest(request)).toBe(expected);
+      // Old request files may still carry the fields: they no longer count.
+      expect(executor.canonicalApprovalRequest({ ...request, dmPairingId: 'p', dmPairingLabel: 'l', dmReplyText: 't' })).toBe(expected);
+    });
+
+    it('binds the current intent review fields', () => {
       const base = baseRequest('nonce-current-review');
       expect(executor.canonicalApprovalRequest({ ...base, actionType: 'intent', intentTarget: 'https://example.com' }))
         .not.toBe(executor.canonicalApprovalRequest(base));
-      expect(executor.canonicalApprovalRequest({ ...base, actionType: 'dm-reply', dmReplyText: 'approved reply' }))
-        .not.toBe(executor.canonicalApprovalRequest(base));
+      expect(executor.canonicalApprovalRequest({ ...base, actionType: 'intent', intentShareText: 'approved text' }))
+        .not.toBe(executor.canonicalApprovalRequest({ ...base, actionType: 'intent' }));
     });
 
     it('reply message uses its own version tag, distinct from the request tag', () => {

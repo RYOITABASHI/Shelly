@@ -146,7 +146,7 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
       // button on an eligible run's result bubble) — the previous "no Undo
       // button / no run takes this path today" caveat was dropped in the
       // SAME commit, per this comment's own original instruction.
-      { key: 'agentOptimisticWorkspaceWrites', label: 'Optimistic Workspace Writes', labelKey: 'settings.optimistic_writes_label', type: 'boolean', source: 'settings', description: 'Runs whose only action saves a draft into the LOCAL agent-output folder execute immediately behind an automatic git savepoint, instead of waiting for an approval tap — the result bubble gets an "Undo" button. Nothing else changes: cli / notify / webhook / social-post / dm-reply, and any Obsidian or custom output, still require approval. Undo only lasts for the current app session (does not survive a restart). Default off.' },
+      { key: 'agentOptimisticWorkspaceWrites', label: 'Optimistic Workspace Writes', labelKey: 'settings.optimistic_writes_label', type: 'boolean', source: 'settings', description: 'Runs whose only action saves a draft into the LOCAL agent-output folder execute immediately behind an automatic git savepoint, instead of waiting for an approval tap — the result bubble gets an "Undo" button. Nothing else changes: cli / notify / webhook / social-post, and any Obsidian or custom output, still require approval. Undo only lasts for the current app session (does not survive a restart). Default off.' },
       // Widget-ASK-only registration confirm bypass — scoped EXACTLY to what
       // lib/widget-agent-registration.ts implements (see that module's doc):
       // widget-ASK-originated `@agent` commands only; AI-Pane `@agent` and
@@ -768,7 +768,7 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
         const ok = await new Promise<boolean>((resolve) => {
           Alert.alert(
             'Run workspace drafts without approval',
-            'This covers ONE thing: a run whose only action saves a draft into the local agent-output folder.\n\n• Shelly takes an automatic git savepoint first, then runs immediately with no approval tap.\n• cli / notify / webhook / social-post / dm-reply — and any Obsidian or custom output — are NOT covered and still require approval.\n• Agent registration confirm, command-safety and the secret scan are unchanged.\n• The "Undo" affordance is not built yet, so no run actually takes this path today; this setting is here ahead of it.\n\nEnable?',
+            'This covers ONE thing: a run whose only action saves a draft into the local agent-output folder.\n\n• Shelly takes an automatic git savepoint first, then runs immediately with no approval tap.\n• cli / notify / webhook / social-post — and any Obsidian or custom output — are NOT covered and still require approval.\n• Agent registration confirm, command-safety and the secret scan are unchanged.\n• The "Undo" affordance is not built yet, so no run actually takes this path today; this setting is here ahead of it.\n\nEnable?',
             [
               { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
               { text: 'Enable', style: 'destructive', onPress: () => resolve(true) },

@@ -96,7 +96,7 @@ describe('decideActionApprovalFromChat', () => {
         calls.push(`review:${runId}`);
       },
       now: () => 2_000_000,
-      reviewRequired: (type) => ['cli', 'intent', 'dm-reply', 'browser-pane', 'social-post'].includes(type),
+      reviewRequired: (type) => ['cli', 'intent', 'browser-pane', 'social-post'].includes(type),
       ...over,
     };
     return { d, calls };
@@ -183,7 +183,7 @@ describe('decideActionApprovalFromChat', () => {
   it('approvalDisplayDigest covers each displayed field', () => {
     const base = { actionType: 'webhook', destinationHost: 'a.example', preview: 'p', command: 'c' };
     const d0 = approvalDisplayDigest('action', base);
-    for (const [k, v] of [['destinationHost', 'b.example'], ['preview', 'q'], ['command', 'rm'], ['actionType', 'api-call'], ['dmReplyText', 'x']] as const) {
+    for (const [k, v] of [['destinationHost', 'b.example'], ['preview', 'q'], ['command', 'rm'], ['actionType', 'api-call'], ['intentShareText', 'x']] as const) {
       expect(approvalDisplayDigest('action', { ...base, [k]: v })).not.toBe(d0);
     }
     expect(approvalDisplayDigest('action', { ...base, unrelated: 'x' })).toBe(d0);

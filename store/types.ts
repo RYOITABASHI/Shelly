@@ -527,7 +527,7 @@ export type AppSettings = {
    *  from the notification instead). See lib/agent-add-approval.ts. */
   agentApproveFromChatGpt?: boolean;
   /** Runtime per-action "Runtime Review" approval tap (draft/notify/webhook/
-   *  cli/intent/dm-reply — see wait_action_approval in lib/agent-executor.ts
+   *  cli/intent — see wait_action_approval in lib/agent-executor.ts
    *  and scripts/shelly-plan-executor.js). Default true (since 2026-08-25,
    *  Fable5 review — previously false) = mandatory-approval flow; false =
    *  auto-approve, no human tap required, opt-in only.
@@ -557,7 +557,7 @@ export type AppSettings = {
    *  deliberately narrower than it.
    *
    *  HARD BOUNDARY — this setting must never widen to irreversible actions.
-   *  webhook / social-post / intent / dm-reply / api-call leave the
+   *  webhook / social-post / intent / api-call leave the
    *  device, `cli` is an arbitrary shell command that cannot be proven to be a
    *  workspace-only file write, and `notify` has already been delivered. None
    *  of those can be undone by a git revert, so all of them keep the
@@ -671,7 +671,7 @@ export type ToolChoice =
  *
  * Approval tiering by blast radius (Phase 0 §2.6) is enforced at the approval layer,
  * keyed off `type`: draft/notify = one-tap; webhook/api-call = one-tap with host+payload
- * shown; cli/intent/dm-reply/social-post/browser-pane = never one-tap (in-app Review
+ * shown; cli/intent/social-post/browser-pane = never one-tap (in-app Review
  * before Allow) — intent additionally shows the resolved target app/URI/share-text so
  * the user sees exactly what will fire. See each type's own field doc comment below
  * for its specific tier rationale.
@@ -682,6 +682,7 @@ export type AgentActionType =
   | 'webhook'
   | 'cli'
   | 'intent'
+  /** Removed; kept so agents saved with it are recognised and skipped. */
   | 'dm-reply'
   | 'api-call'
   | 'social-post'
@@ -708,7 +709,7 @@ export interface AgentSocialPostConfig {
   connectorId: string;
   /** Post text/body. May contain the literal placeholder "{{result}}", string-replaced
    *  (no template engine) with the agent's run preview text — same convention as
-   *  intentShareText/dmReplyText/api-call's bodyTemplate. Absent/empty
+   *  intentShareText/api-call's bodyTemplate. Absent/empty
    *  means "{{result}}" (post the run result itself). */
   text?: string;
   /** X only (2026-08-02): publish a long-form Article (POST /2/articles/draft
@@ -793,7 +794,7 @@ export interface AgentApiCallConfig {
   authRef?: 'perplexity' | 'gemini' | 'cerebras' | 'groq';
   /** POST only. May contain the literal placeholder "{{result}}", string-
    *  replaced (no template engine, plain string-replace like
-   *  intentShareText/dmReplyText) with the prior result. */
+   *  intentShareText) with the prior result. */
   bodyTemplate?: string;
 }
 
@@ -825,9 +826,9 @@ export interface AgentAction {
    *  agent's run preview text at request-build time, BEFORE the approval request
    *  is written — so native/RN code only ever sees the final resolved string. */
   intentShareText?: string;
-  /** dm-reply: opaque reference to a paired live-notification fingerprint. */
+  /** @deprecated Removed dm-reply action: read from old agents, never used. */
   dmPairingId?: string;
-  /** dm-reply: reply text template. A literal {{result}} is replaced with the run preview. */
+  /** @deprecated See dmPairingId. */
   dmReplyText?: string;
   /** api-call (v1): a structured HTTP call to an allowlisted host. Same
    *  approval tier as draft/notify/webhook/cli (see this interface's own
@@ -846,15 +847,15 @@ export interface AgentAction {
    * with a real page loaded, not just an OS/app capability — there is no
    * BrowserPane component instance during an unattended/alarm-fired run (no
    * pane is rendered, nothing is on screen). ATTENDED-ONLY, same tier as
-   * cli/intent/dm-reply, with NO Tier-B unattended-allow — see
+   * cli/intent, with NO Tier-B unattended-allow — see
    * lib/agent-executor.ts's dispatch_agent_action `browser-pane)` case
    * and lib/agent-browser-pane-review.ts's doc comment for why no evidence
    * supports a background-mounted WebView existing on this codebase's
    * architecture. It is additionally NEVER auto-accepted even when attended
-   * (unlike intent/dm-reply, whose autoAccept follows the blanket
+   * (unlike intent, whose autoAccept follows the blanket
    * requireActionApproval default) — a blind click/fill against a live page
    * (e.g. silently submitting a form) is a materially different risk than
-   * launching a known app or replying to a known paired contact, so it
+   * launching a known app, so it
    * always requires an explicit human Review tap, mirroring how social-post's
    * non-allowlisted-host case is carved out of the blanket approval-frequency
    * knob for its own reasons.
@@ -955,8 +956,7 @@ export interface Agent {
    *  match — it never triggers across packages, because a bare sender name
    *  would be spoofable by any notification-posting app. This whole channel
    *  is best-effort and strictly on-device (only what fits in the
-   *  notification; replies only while the source notification's RemoteInput
-   *  is alive via the existing `dm-reply` action) — it is NOT a remote
+   *  notification) — it is NOT a remote
    *  reachability channel and must not grow into one. */
   notificationTrigger?: { packageNames: string[]; authorizedSenders?: string[] } | null;
   tool: ToolChoice;

@@ -31,7 +31,7 @@ import { decodeCron, buildCron, resolveInitialFrequency, scheduleHuman, WEEKDAY_
 import { parseNotificationTriggerPackages } from '@/lib/notification-trigger';
 import { formatOneShotLabel, isOneShotSchedule } from '@/lib/agent-oneshot';
 import { parseAuthorizedSenders } from '@/lib/notification-inbound';
-import { pairingConfidence, useDmPairingStore } from '@/store/dm-pairing-store';
+import { REMOVED_ACTION_TYPE } from '@/lib/agent-action-types';
 import TerminalEmulator from '@/modules/terminal-emulator/src/TerminalEmulatorModule';
 import { AUTH_REFS, EGRESS_ALLOWLIST } from '@/lib/capability-envelope';
 
@@ -130,7 +130,7 @@ export interface ConfirmedAgentDraft {
 // 'once' = run immediately on Confirm (no schedule). The others register a schedule.
 type RunOn = 'auto' | 'on-device' | 'cloud';
 
-const ACTION_TYPES: AgentActionType[] = ['draft', 'notify', 'webhook', 'cli', 'intent', 'dm-reply', 'social-post'];
+const ACTION_TYPES: AgentActionType[] = ['draft', 'notify', 'webhook', 'cli', 'intent', 'social-post'];
 const RUN_ON: RunOn[] = ['auto', 'on-device', 'cloud'];
 
 function clampInt(raw: string, min: number, max: number): number {
@@ -225,7 +225,6 @@ export default function AgentConfirmCard({ draft, onConfirm, onCancel }: Props) 
   const [intentMode, setIntentMode] = useState<'launch' | 'share' | 'closepaw'>(draft.action.intentMode ?? 'launch');
   const [intentTarget, setIntentTarget] = useState(draft.action.intentTarget ?? '');
   const [intentShareText, setIntentShareText] = useState(draft.action.intentShareText ?? '');
-  const [dmPairingId, setDmPairingId] = useState(draft.action.dmPairingId ?? '');
   // api-call (v1) terminal-action fields. Only offered when the utterance was
   // multi-step (>=2 orchestration steps) — dead capability otherwise.
   const existingApiCall = draft.action.type === 'api-call' ? draft.action.apiCall : undefined;
@@ -280,7 +279,6 @@ export default function AgentConfirmCard({ draft, onConfirm, onCancel }: Props) 
     if (ref && AUTH_REFS[ref]) patch.host = AUTH_REFS[ref].host;
     updateStepApiCall(index, patch);
   };
-  const [dmReplyText, setDmReplyText] = useState(draft.action.dmReplyText ?? '');
   // social-post: platform posting via a pre-registered connector (Settings →
   // Social Connectors). Platform is DERIVED from the selected connector, not
   // picked directly here — a connector already pins one platform (Track A
@@ -289,17 +287,6 @@ export default function AgentConfirmCard({ draft, onConfirm, onCancel }: Props) 
   // result" starting point a fresh action should have.
   const [socialConnectorId, setSocialConnectorId] = useState(draft.action.socialPost?.connectorId ?? '');
   const [socialPostText, setSocialPostText] = useState(draft.action.socialPost?.text ?? '{{result}}');
-  // Select the raw array (stable reference from the store) and filter in a
-  // separate useMemo, not inside the selector: .filter() always returns a
-  // new array reference, which never satisfies Zustand's Object.is equality
-  // check against the previous render's value and causes an infinite render
-  // loop ("Maximum update depth exceeded") -- the same bug class fixed for
-  // CustomAuthRefsSection's Zustand selector.
-  const allDmPairings = useDmPairingStore((state) => state.pairings);
-  const dmPairings = useMemo(
-    () => allDmPairings.filter((pairing) => !pairing.revoked),
-    [allDmPairings],
-  );
   const [runOn, setRunOn] = useState<RunOn>('auto');
   const [autonomous, setAutonomous] = useState<boolean>(draft.autonomous ?? false);
   // NOTIFY-001 Increment 2: free-text package allowlist. Seeded from a conversationally
@@ -491,7 +478,8 @@ export default function AgentConfirmCard({ draft, onConfirm, onCancel }: Props) 
   // Launch needs a package/URI target; share has no target but must have text.
   const intentValid = actionType !== 'intent'
     || (intentMode === 'launch' ? intentTarget.trim().length > 0 : intentShareText.trim().length > 0);
-  const dmReplyValid = actionType !== 'dm-reply' || dmPairingId.length > 0;
+  // An old agent's removed action: another one must be picked first.
+  const actionStillExists = actionType !== REMOVED_ACTION_TYPE;
   const socialPostValid = actionType !== 'social-post' || !!selectedSocialConnector;
   const apiCallValid =
     actionType !== 'api-call' ||
@@ -503,7 +491,7 @@ export default function AgentConfirmCard({ draft, onConfirm, onCancel }: Props) 
     frequency === 'daily' || frequency === 'weekly' || frequency === 'custom' || frequency === 'daily-multi';
   const timeReady = !freqUsesClockTime || !timeIsPlaceholder || timeTouched;
   const canConfirm =
-    (isOnce || !!cron) && timeReady && name.trim().length > 0 && webhookValid && commandValid && intentValid && dmReplyValid && socialPostValid && apiCallValid;
+    (isOnce || !!cron) && timeReady && name.trim().length > 0 && webhookValid && commandValid && intentValid && actionStillExists && socialPostValid && apiCallValid;
 
   const handleConfirm = () => {
     if (!canConfirm) return;
@@ -523,10 +511,6 @@ export default function AgentConfirmCard({ draft, onConfirm, onCancel }: Props) 
       // time. Only persist it when it's actually meaningful.
       if (intentMode === 'launch') action.intentTarget = intentTarget.trim();
       if (intentMode === 'share' || intentMode === 'closepaw') action.intentShareText = intentShareText.trim();
-    }
-    if (actionType === 'dm-reply') {
-      action.dmPairingId = dmPairingId;
-      action.dmReplyText = dmReplyText.trim();
     }
     if (actionType === 'social-post' && selectedSocialConnector) {
       action.socialPost = {
@@ -875,48 +859,8 @@ export default function AgentConfirmCard({ draft, onConfirm, onCancel }: Props) 
           <Text style={[styles.warn, { color: colors.warning }]}>{t('agentcard.intent_warning')}</Text>
         </>
       )}
-      {actionType === 'dm-reply' && (
-        <>
-          <Text style={[styles.label, { color: colors.muted }]}>{t('agentcard.dmreply_pairing_label')}</Text>
-          {dmPairings.length === 0 ? (
-            <Text style={[styles.warn, { color: colors.warning }]}>{t('agentcard.dmreply_no_pairings')}</Text>
-          ) : (
-            <View style={styles.dmPairingList}>
-              {dmPairings.map((pairing) => {
-                const selected = pairing.id === dmPairingId;
-                return (
-                  <TouchableOpacity
-                    key={pairing.id}
-                    onPress={() => setDmPairingId(pairing.id)}
-                    style={[styles.dmPairingRow, {
-                      borderColor: selected ? colors.accent : colors.border,
-                      backgroundColor: selected ? `${colors.accent}15` : 'transparent',
-                    }]}
-                  >
-                    <Text style={{ color: selected ? colors.accent : colors.foreground, fontSize: 12, flex: 1 }} numberOfLines={1}>
-                      {pairing.label}
-                    </Text>
-                    {pairingConfidence(pairing) === 'weak' && (
-                      <Text style={[styles.dmWeakBadge, { color: colors.warning, borderColor: colors.warning }]}>
-                        {t('agentcard.dmreply_weak_confidence_hint')}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          )}
-          <Text style={[styles.label, { color: colors.muted }]}>{t('agentcard.dmreply_text_label')}</Text>
-          <TextInput
-            value={dmReplyText}
-            onChangeText={setDmReplyText}
-            multiline
-            placeholder={t('agentcard.dmreply_text_label')}
-            placeholderTextColor={colors.inactive}
-            style={[styles.input, fieldBg]}
-          />
-          <Text style={[styles.warn, { color: colors.muted }]}>{t('agentcard.dmreply_text_hint')}</Text>
-        </>
+      {actionType === REMOVED_ACTION_TYPE && (
+        <Text style={[styles.warn, { color: colors.warning }]}>{t('agents.dm_reply_removed')}</Text>
       )}
       {actionType === 'social-post' && (
         <>
@@ -924,14 +868,14 @@ export default function AgentConfirmCard({ draft, onConfirm, onCancel }: Props) 
           {socialConnectors.length === 0 ? (
             <Text style={[styles.warn, { color: colors.warning }]}>{t('agentcard.socialpost_no_connectors')}</Text>
           ) : (
-            <View style={styles.dmPairingList}>
+            <View style={styles.choiceList}>
               {socialConnectors.map((connector: SocialConnectorMeta) => {
                 const selected = connector.id === socialConnectorId;
                 return (
                   <TouchableOpacity
                     key={connector.id}
                     onPress={() => setSocialConnectorId(connector.id)}
-                    style={[styles.dmPairingRow, {
+                    style={[styles.choiceRow, {
                       borderColor: selected ? colors.accent : colors.border,
                       backgroundColor: selected ? `${colors.accent}15` : 'transparent',
                     }]}
@@ -939,7 +883,7 @@ export default function AgentConfirmCard({ draft, onConfirm, onCancel }: Props) 
                     <Text style={{ color: selected ? colors.accent : colors.foreground, fontSize: 12, flex: 1 }} numberOfLines={1}>
                       {connector.label}
                     </Text>
-                    <Text style={[styles.dmWeakBadge, { color: colors.muted, borderColor: colors.border }]}>
+                    <Text style={[styles.choiceBadge, { color: colors.muted, borderColor: colors.border }]}>
                       {t(`social_connectors.platform_${connector.platform}`)}
                     </Text>
                   </TouchableOpacity>
@@ -1383,9 +1327,9 @@ const styles = StyleSheet.create({
   timeChipInput: { fontSize: 12, minWidth: 18, padding: 0, textAlign: 'right' },
   segmented: { flexDirection: 'row', borderWidth: 1, borderRadius: 8, overflow: 'hidden', marginTop: 3 },
   segment: { flex: 1, paddingVertical: 6, alignItems: 'center' },
-  dmPairingList: { marginTop: 3, gap: 4 },
-  dmPairingRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7, gap: 6 },
-  dmWeakBadge: { fontSize: 9, borderWidth: 1, borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1 },
+  choiceList: { marginTop: 3, gap: 4 },
+  choiceRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 6, paddingHorizontal: 10, paddingVertical: 7, gap: 6 },
+  choiceBadge: { fontSize: 9, borderWidth: 1, borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1 },
   autoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 7 },
   toggle: { minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8, borderWidth: 1 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 10 },

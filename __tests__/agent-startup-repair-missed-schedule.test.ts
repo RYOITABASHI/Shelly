@@ -276,6 +276,49 @@ describe('scheduleAgentStartupRepair — missed-schedule detection (P0-1)', () =
   });
 });
 
+describe('scheduleAgentStartupRepair — agents with only a notification trigger', () => {
+  const trigger = { packageNames: ['com.example.mail'] };
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
+    jest.setSystemTime(new Date(2026, 6, 15, 9, 0, 0, 0));
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    useAgentStore.getState().setAgents([]);
+    useAgentStore.getState().setRunHistory({});
+    jest.clearAllMocks();
+  });
+
+  async function repair(agent: Agent, duringDelay?: () => void) {
+    useAgentStore.getState().setAgents([agent]);
+    const runCommand = buildRunCommand(agent);
+    await loadAgentsFromDisk(runCommand, { syncLogs: false, repairSchedules: true, repairDelayMs: 500, shouldRepair: () => true });
+    duringDelay?.();
+    await jest.advanceTimersByTimeAsync(2000);
+    await settleMicrotasks();
+    return runCommand.mock.calls.map(([c]) => c).filter((c) => c.includes(`run-agent-${agent.id}.sh`) && c.includes('SHELLY_AGENT_SCRIPT_VERSION='));
+  }
+
+  it.each([false, true])('rewrites the script, arms no alarm and posts no missed notice (autonomous=%s)', async (autonomous) => {
+    const writes = await repair(makeAgent({ schedule: null, notificationTrigger: trigger, autonomous, createdAt: 1 }));
+    expect(writes).toHaveLength(1);
+    expect(terminalEmulator.scheduleAgent).not.toHaveBeenCalled();
+    expect(terminalEmulator.reconcileAgentSchedules).not.toHaveBeenCalled();
+    expect(scheduleNotificationAsync).not.toHaveBeenCalled();
+    expect(useAgentStore.getState().agents[0]).toMatchObject({ enabled: true, schedule: null, notificationTrigger: trigger });
+  });
+
+  it('leaves a disabled one, one paused during the delay, and a manual agent alone', async () => {
+    expect(await repair(makeAgent({ schedule: null, notificationTrigger: trigger, enabled: false }))).toHaveLength(0);
+    expect(useAgentStore.getState().agents[0]!.enabled).toBe(false);
+    expect(await repair(makeAgent({ schedule: null, notificationTrigger: trigger }), () =>
+      useAgentStore.getState().updateAgent('sched-agent', { enabled: false }))).toHaveLength(0);
+    expect(useAgentStore.getState().agents[0]!.enabled).toBe(false);
+    expect(await repair(makeAgent({ schedule: null }))).toHaveLength(0);
+    expect(terminalEmulator.scheduleAgent).not.toHaveBeenCalled();
+  });
+});
+
 describe('scheduleAgentStartupRepair — one-shot schedules (lib/agent-oneshot.ts)', () => {
   const NOW = new Date(2026, 6, 15, 9, 0, 0, 0).getTime();
   beforeEach(() => {

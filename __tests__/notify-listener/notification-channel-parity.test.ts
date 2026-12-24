@@ -3,7 +3,7 @@ import * as path from 'path';
 
 // NOTIFY-001 Increment 3 — sender-gated notification text channel.
 // Jest cannot execute the Kotlin listener, so (following the
-// widget-agent-run-parity.test.ts / dm-pairing-security.test.ts pattern)
+// widget-agent-run-parity.test.ts pattern)
 // these string gates keep the native implementation coupled to the JS authz
 // spec (lib/notification-inbound.ts) until a device pass can exercise it.
 // The load-bearing property: notification TEXT may only ever reach an agent
@@ -40,6 +40,24 @@ describe('notification text channel native parity (NOTIFY-001 Increment 3)', () 
     // JS side really does delegate to the isAuthorizedEntry chokepoint.
     expect(inbound).toContain("return authorized.length > 0 && incoming.length > 0 && incoming === authorized;");
     expect(inbound).toContain('isAuthorizedEntry(senderTitle ?? undefined, entry)');
+  });
+
+  it('keeps the listener off by default and debounces triggers for 60s', () => {
+    expect(listener).toContain('getBoolean(ENABLED_KEY, false)');
+    expect(listener).toContain('TRIGGER_DEBOUNCE_MS = 60_000L');
+    expect(listener).toContain('triggerDebouncer');
+  });
+
+  it('never sends a reply: no RemoteInput and no reply switch', () => {
+    expect(listener).not.toContain('RemoteInput');
+    expect(listener).not.toMatch(/\.actionIntent|REPLY_ENABLED_KEY/);
+  });
+
+  it('registers the listener, and no reply receiver, in both manifest sources', () => {
+    for (const src of [read('plugins/with-terminal-service.js'), read('android/app/src/main/AndroidManifest.xml')]) {
+      expect(src).toContain('expo.modules.terminalemulator.ShellyNotificationListener');
+      expect(src).not.toContain('DmReplyTestReceiver');
+    }
   });
 
   it('reads the authorizedSenders allowlist from the SAME persisted agent card the JS side writes', () => {

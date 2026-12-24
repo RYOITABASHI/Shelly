@@ -749,11 +749,9 @@ describe('isDeterministicDispatchFailure — P3 UX fix (no pointless double appr
     ).toBe(true);
   });
 
-  it('flags the known deterministic intent / dm-reply dispatch messages', () => {
+  it('flags the known deterministic intent dispatch messages', () => {
     expect(isDeterministicDispatchFailure('intent', 'Intent action has an invalid mode.')).toBe(true);
     expect(isDeterministicDispatchFailure('intent', 'Intent action is missing a launch target.')).toBe(true);
-    expect(isDeterministicDispatchFailure('dm-reply', 'DM-reply target is no longer paired.')).toBe(true);
-    expect(isDeterministicDispatchFailure('dm-reply', 'Could not verify the DM-reply pairing.')).toBe(true);
   });
 
   it('does NOT flag a low-quality/echoed completion for cli — that must keep escalating', () => {
@@ -770,11 +768,11 @@ describe('isDeterministicDispatchFailure — P3 UX fix (no pointless double appr
       isDeterministicDispatchFailure('cli', 'CLI action content looks like a prompt echo or AI refusal, not real content — escalating.'),
     ).toBe(false);
     expect(
-      isDeterministicDispatchFailure('dm-reply', 'DM-reply content looks like a prompt echo or AI refusal, not real content — escalating.'),
+      isDeterministicDispatchFailure('intent', 'Intent action content looks like a prompt echo or AI refusal, not real content — escalating.'),
     ).toBe(false);
   });
 
-  it('is scoped ONLY to cli / intent / dm-reply — draft/notify/webhook never match, even with the same message shape', () => {
+  it('is scoped ONLY to cli / intent — draft/notify/webhook never match, even with the same message shape', () => {
     expect(isDeterministicDispatchFailure('draft', 'CLI action failed with exit 127.')).toBe(false);
     expect(isDeterministicDispatchFailure('notify', 'CLI action failed with exit 127.')).toBe(false);
     expect(isDeterministicDispatchFailure('webhook', 'Webhook dispatch failed with exit 1: connection refused')).toBe(false);

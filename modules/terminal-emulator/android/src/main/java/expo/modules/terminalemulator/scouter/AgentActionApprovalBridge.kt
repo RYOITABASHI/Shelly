@@ -34,13 +34,10 @@ data class AgentActionApprovalRequest(
     val intentMode: String? = null,
     val intentTarget: String? = null,
     val intentShareText: String? = null,
-    val dmPairingId: String? = null,
-    val dmPairingLabel: String? = null,
-    val dmReplyText: String? = null,
     /** browser-pane (2026-08-04): drives a LIVE, on-screen Browser Pane
      *  WebView via lib/browser-pane-automation.ts's closed click/fill/
      *  extractText set. browserPaneValue is the ALREADY {{result}}-resolved
-     *  fill value (mirrors dmReplyText/intentShareText); browserPaneSelector
+     *  fill value (mirrors intentShareText); browserPaneSelector
      *  is never resolved (it is a CSS selector, not content).
      *  browserPaneUrlAllowlist carries a JSON-encoded string[] -- decoded on
      *  the RN side by lib/agent-browser-pane-review.ts, never parsed
@@ -53,8 +50,8 @@ data class AgentActionApprovalRequest(
      *  the global/per-agent approval-mode default to 'auto' for this request
      *  (see requireActionApprovalTap / ACTION_APPROVAL_MODE). Consumed by RN
      *  (app/_layout.tsx's drainAgentActionApprovalRequests) for
-     *  intent/dm-reply — the only two types that still always reach this
-     *  bridge regardless of mode (they can only ever fire via RN) — to
+     *  intent — the only type that still always reaches this
+     *  bridge regardless of mode (it can only ever fire via RN) — to
      *  resolve the approval itself with no human tap, instead of surfacing
      *  the Review UI. Native does not act on this field. */
     val autoAccept: Boolean = false,
@@ -203,9 +200,6 @@ object AgentActionApprovalBridge {
         "intentMode" to request.intentMode,
         "intentTarget" to request.intentTarget,
         "intentShareText" to request.intentShareText,
-        "dmPairingId" to request.dmPairingId,
-        "dmPairingLabel" to request.dmPairingLabel,
-        "dmReplyText" to request.dmReplyText,
         "browserPaneActionKind" to request.browserPaneActionKind,
         "browserPaneSelector" to request.browserPaneSelector,
         "browserPaneValue" to request.browserPaneValue,
@@ -230,7 +224,7 @@ object AgentActionApprovalBridge {
         // entirely under 'auto'); under Manual/per-action-approval mode this
         // was a permanent hang/timeout with no notification ever shown.
         val actionType = raw.optString("actionType").trim().takeIf {
-            it == "draft" || it == "notify" || it == "webhook" || it == "cli" || it == "intent" || it == "dm-reply" || it == "social-post" || it == "browser-pane" || it == "api-call"
+            it == "draft" || it == "notify" || it == "webhook" || it == "cli" || it == "intent" || it == "social-post" || it == "browser-pane" || it == "api-call"
         } ?: return null
         return AgentActionApprovalRequest(
             runId = runId,
@@ -252,9 +246,6 @@ object AgentActionApprovalBridge {
             intentMode = raw.optString("intentMode").trim().takeIf { it.isNotBlank() },
             intentTarget = raw.optString("intentTarget").trim().takeIf { it.isNotBlank() },
             intentShareText = raw.optString("intentShareText").takeIf { it.isNotBlank() },
-            dmPairingId = raw.optString("dmPairingId").trim().takeIf { it.isNotBlank() },
-            dmPairingLabel = raw.optString("dmPairingLabel").trim().takeIf { it.isNotBlank() },
-            dmReplyText = raw.optString("dmReplyText").takeIf { it.isNotBlank() },
             browserPaneActionKind = raw.optString("browserPaneActionKind").trim().takeIf { it.isNotBlank() },
             browserPaneSelector = raw.optString("browserPaneSelector").takeIf { it.isNotBlank() },
             browserPaneValue = raw.optString("browserPaneValue").takeIf { it.isNotBlank() },

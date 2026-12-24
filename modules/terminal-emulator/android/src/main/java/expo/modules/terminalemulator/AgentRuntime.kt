@@ -250,7 +250,7 @@ object AgentRuntime {
     // unredacted API key in its CONTENT — save_draft_result() wrote
     // $result_file to disk with no redact_secrets_text pass at all, unlike
     // clean_result_preview()/clean_result_full() which already redact before
-    // a webhook body/notification/dm-reply. See lib/agent-executor.ts's
+    // a webhook body/notification. See lib/agent-executor.ts's
     // matching AGENT_SCRIPT_VERSION comment for the full fix (redact into a
     // temp file once, write/mirror/register-source-urls from that redacted
     // copy in both output branches). No native routing change here; bumped
@@ -484,7 +484,9 @@ object AgentRuntime {
     // every action of a run with SHELLY_INGRESS_TAINTED=1 (native exports it
     // for an agent marked by MCP ingress; RN bakes it into that agent's script)
     // and audits ingress_tainted_refused. JS + native.
-    private const val CURRENT_SCRIPT_VERSION = 81
+    // v82 (2026-12-24): the dm-reply action was removed; a stored one is
+    // skipped with a notice and sends nothing. JS + native.
+    private const val CURRENT_SCRIPT_VERSION = 82
     private const val CURRENT_PLAN_SPEC_VERSION = 1
     // CURRENT_EXECUTOR_VERSION 8 (2026-10-14, `shelly agent add`): an unattended
     // PlanSpec run may reach a ClosePaw hand-off's action-approval request
@@ -612,8 +614,11 @@ object AgentRuntime {
     // v78: remote local-LLM slot pinning, queued dispatch and cache observations.
     // v79: route legacy surface-created Local LLM draft paths into agent-output.
     // v82: support stateless AIDB handshakes and locate failures by stage.
-    private const val CURRENT_EXECUTOR_VERSION = 85
-    private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "dm-reply", "api-call", "social-post", "browser-pane", "__suppressed__")
+    // v86: the removed dm-reply action is skipped, never sent.
+    private const val CURRENT_EXECUTOR_VERSION = 86
+    private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "api-call", "social-post", "browser-pane", "__suppressed__")
+    // Removed action. Agents saved with it are skipped, never deleted.
+    private const val REMOVED_ACTION_TYPE = "dm-reply"
     // docs/superpowers/DEFERRED.md "PlanSpec executor 経由の無人スケジュール実行に
     // local LLM autostart が無い": matches both lib/agent-executor.ts's
     // LOCAL_MODEL_LIGHT and scripts/shelly-plan-executor.js's modelRequest()
@@ -992,6 +997,13 @@ object AgentRuntime {
             return AgentRunResult(agentId, 130, "", message)
         }
 
+        if (!File(homeDir, ".shelly/agents/.halted").isFile) {
+            val agentJson = readAgentJson(homeDir, agentId)
+            if (hasOnlyRemovedAction(agentJson)) {
+                return skipRemovedAction(appContext, homeDir, agentId, agentJson?.optString("name"), ingressReason)
+            }
+        }
+
         // The metadata remains authoritative when a scheduled/notification
         // trigger finds a missing or stale plan. Never fall back to its .sh.
         if (localPlanSha256 == null && mcpLocalPlanPinSha == null && hasLocalPlanRegistration(homeDir, agentId)) {
@@ -1305,7 +1317,12 @@ object AgentRuntime {
             TerminalEmulatorModule.recordAcceptedLocalPlanLaunch(homeDir, agentId, localPlanSha256)
         }
         val planActionType = definition?.optJSONObject("action")?.optString("type").orEmpty()
-        if (!PLAN_EXECUTOR_ACTIONS.contains(planActionType)) {
+        if (hasOnlyRemovedAction(definition)) {
+            return skipRemovedAction(context, homeDir, agentId, definition?.optJSONObject("agent")?.optString("name"), ingressReason)
+        }
+        // A multi-action plan may still list the removed action first; the
+        // executor skips that entry and delivers the others.
+        if (planActionType != REMOVED_ACTION_TYPE && !PLAN_EXECUTOR_ACTIONS.contains(planActionType)) {
             val message = "unsupported PlanSpec action: $planActionType"
             Log.e(TAG, message)
             writeReceiverLog(homeDir, agentId, "error", message)
@@ -1944,6 +1961,42 @@ object AgentRuntime {
             Log.w(TAG, "Failed to read enabled state for $agentId; defaulting to disabled (fail closed)", e)
             false
         }
+    }
+
+    private fun readAgentJson(homeDir: File, agentId: String): JSONObject? = try {
+        JSONObject(File(homeDir, ".shelly/agents/$agentId.json").readText())
+    } catch (_: Exception) {
+        null
+    }
+
+    /** True when an agent card or plan has nothing to deliver without the removed action. */
+    private fun hasOnlyRemovedAction(definition: JSONObject?): Boolean {
+        val actions = definition?.optJSONArray("actions")
+        if (actions != null && actions.length() >= 2) {
+            return (0 until actions.length()).all { actions.optJSONObject(it)?.optString("type") == REMOVED_ACTION_TYPE }
+        }
+        return definition?.optJSONObject("action")?.optString("type") == REMOVED_ACTION_TYPE
+    }
+
+    /**
+     * Ends a run of an agent whose only action was removed: a skipped log and one
+     * notice (none for an ingress-tainted run, like its other refusals). Not a
+     * failure, so it counts toward neither backoff nor auto-disable.
+     */
+    private fun skipRemovedAction(
+        context: Context,
+        homeDir: File,
+        agentId: String,
+        agentName: String?,
+        ingressReason: String?,
+    ): AgentRunResult {
+        val message = context.getString(R.string.scouter_notification_agent_action_removed)
+        Log.i(TAG, "Agent $agentId skipped: its action was removed")
+        writeReceiverLog(homeDir, agentId, "skipped", message)
+        if (ingressReason == null) {
+            NotificationDispatcher(context).notifyAgentResult(agentId, "skipped", message, agentName)
+        }
+        return AgentRunResult(agentId, 0, "", message)
     }
 
     private fun readExecutorScriptVersion(executor: File): Int {

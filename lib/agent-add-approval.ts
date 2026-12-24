@@ -35,7 +35,7 @@
  * skill recipe (review fix 2026-10-14), and have a fireable schedule may be
  * approved remotely. Everything else —
  * social-post, webhook, api-call, cli, other intent modes (launch/share),
- * dm-reply, browser-pane, unknown types, autonomous/unattended mode,
+ * browser-pane, unknown types, autonomous/unattended mode,
  * notification-triggered runs — is review-in-Shelly only. Per-run action
  * approval for those types is unchanged.
  */

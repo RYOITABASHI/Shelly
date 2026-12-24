@@ -5,7 +5,7 @@
  * click/fill/extractText script into a live WebView) only ever happens from
  * the human Review-accept path in app/_layout.tsx, BEFORE the accept reply
  * is written back to the waiting executor — same "fire-then-reply" invariant
- * every other RN-fired action type (intent/dm-reply) already follows.
+ * every other RN-fired action type (intent) already follows.
  *
  * This module intentionally does NOT touch lib/browser-pane-automation.ts.
  * It only builds a BrowserPaneActionRequest from the approval request's own

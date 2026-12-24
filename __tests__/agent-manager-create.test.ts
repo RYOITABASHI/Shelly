@@ -88,10 +88,19 @@ describe('createAgent — actions param (multi-destination fan-out)', () => {
   it('threads actions through when provided', () => {
     const actions = [
       { type: 'social-post' as const, socialPost: { platform: 'bluesky' as const, connectorId: 'my-bluesky', text: '{{result}}' } },
-      { type: 'dm-reply' as const, dmPairingId: 'pair-1', dmReplyText: '{{result}}' },
+      { type: 'intent' as const, intentMode: 'share' as const, intentShareText: '{{result}}' },
     ];
     const agent = createAgent({ ...baseParams, actions });
     expect(agent.actions).toEqual(actions);
+  });
+
+  it('refuses the removed dm-reply action, alone or in a list, and registers nothing', () => {
+    const { useAgentStore } = jest.requireActual('@/store/agent-store') as typeof import('@/store/agent-store');
+    const before = useAgentStore.getState().agents;
+    const removed = { type: 'dm-reply' as const };
+    expect(() => createAgent({ ...baseParams, action: removed })).toThrow(/removed|廃止/);
+    expect(() => createAgent({ ...baseParams, actions: [{ type: 'notify' as const }, removed] })).toThrow(/removed|廃止/);
+    expect(useAgentStore.getState().agents).toEqual(before);
   });
 
   it('leaves actions undefined when omitted (existing single-action agents unaffected)', () => {

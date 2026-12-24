@@ -61,7 +61,7 @@ export const EXECUTOR_CLI_TOOL_TYPES: ReadonlySet<string> = new Set(['cli']);
 export const EXECUTOR_CLI_ENGINES: ReadonlySet<string> = new Set(['codex', 'claude']);
 /** Mirror of AgentRuntime.kt PLAN_EXECUTOR_ACTIONS (native refuses anything else). */
 export const EXECUTOR_ACTION_TYPES: ReadonlySet<string> = new Set([
-  'draft', 'notify', 'webhook', 'cli', 'intent', 'dm-reply', 'api-call', 'social-post', 'browser-pane', '__suppressed__',
+  'draft', 'notify', 'webhook', 'cli', 'intent', 'api-call', 'social-post', 'browser-pane', '__suppressed__',
 ]);
 
 export type AttendedRoute =
