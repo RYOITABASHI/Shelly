@@ -23,7 +23,6 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { CommandBlock, BlockStatus } from '@/store/types';
-import { useTerminalStore } from '@/store/terminal-store';
 import { useSettingsStore } from '@/store/settings-store';
 import { useSnippetStore } from '@/store/snippet-store';
 import { getOutputColor } from '@/lib/output-colors';
@@ -197,10 +196,8 @@ function ActionMenu({
 
 function TerminalBlockComponent({ block, fontSize, lineHeight, onRerun, onCancel, highContrastOutput }: Props) {
   const { colors } = useTheme();
-  const runCommand = useTerminalStore((s) => s.runCommand);
   const hapticFeedback = useSettingsStore((s) => s.settings.hapticFeedback);
   const highContrastSetting = useSettingsStore((s) => s.settings.highContrastOutput);
-  const llmInterpreterEnabled = useSettingsStore((s) => s.settings.llmInterpreterEnabled ?? false);
   const { addSnippet: saveSnippet, findByCommand, updateSnippet } = useSnippetStore();
   // Exit code badge animation
   const exitScale = useSharedValue(0);
@@ -372,12 +369,8 @@ function TerminalBlockComponent({ block, fontSize, lineHeight, onRerun, onCancel
     if (hapticFeedback) {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
-    if (onRerun) {
-      onRerun(block.command);
-    } else {
-      runCommand(block.command);
-    }
-  }, [block.command, onRerun, runCommand, hapticFeedback]);
+    onRerun?.(block.command);
+  }, [block.command, onRerun, hapticFeedback]);
 
   const handleCancel = useCallback(() => {
     if (hapticFeedback) {
@@ -804,39 +797,6 @@ function TerminalBlockComponent({ block, fontSize, lineHeight, onRerun, onCancel
         </View>
       )}
 
-      {/* LLM interpret area — only shown when learning mode is enabled */}
-      {llmInterpreterEnabled && (block.isInterpreting || block.llmInterpretation || block.llmInterpretationStreaming) && (
-        <Animated.View
-          entering={FadeInDown.duration(200).delay(100).springify().damping(18)}
-          style={styles.interpretRow}
-        >
-          <View style={[styles.interpretAvatar, { backgroundColor: withAlpha(colors.interpretPurple, 0.12), borderColor: withAlpha(colors.interpretPurple, 0.25) }]}>
-            <Text style={[styles.interpretAvatarText, { color: colors.interpretPurple }]}>AI</Text>
-          </View>
-          <View style={[styles.interpretContainer, { borderColor: withAlpha(colors.interpretPurple, 0.2), backgroundColor: withAlpha(C.accentPurple, 0.08) }]}>
-            <View style={[styles.interpretHeader, { borderBottomColor: withAlpha(colors.interpretPurple, 0.13), backgroundColor: withAlpha(colors.interpretPurple, 0.06) }]}>
-              <Text style={[styles.interpretLabel, { color: colors.interpretPurple }]}>
-                {block.isInterpreting ? '\u25CE AI\u901A\u8A33\u4E2D...' : (block.interpretType === 'error' ? '\u2717 \u30A8\u30E9\u30FC\u89E3\u6790' : '\u2713 \u89E3\u8AAC')}
-              </Text>
-            </View>
-            <Text style={[styles.interpretText, { color: colors.interpretText }]} selectable>
-              {block.isInterpreting
-                ? (block.llmInterpretationStreaming || '')
-                : (block.llmInterpretation || '')}
-              {block.isInterpreting && <Text style={[styles.interpretCursor, { color: colors.interpretPurple }]}>{'\u258B'}</Text>}
-            </Text>
-            {!block.isInterpreting && block.llmSuggestedCommand && (
-              <View style={[styles.suggestBox, { borderColor: withAlpha(colors.success, 0.2), backgroundColor: withAlpha(colors.success, 0.06) }]}>
-                <Text style={[styles.suggestLabel, { color: colors.success }]}>{'\u63D0\u6848\u30B3\u30DE\u30F3\u30C9'}</Text>
-                <Text style={styles.suggestCommand} selectable>
-                  {'$ '}{block.llmSuggestedCommand}
-                </Text>
-              </View>
-            )}
-          </View>
-        </Animated.View>
-      )}
-
       {/* Inline feedback toast */}
       {feedbackMsg && (
         <Animated.View style={[
@@ -1115,79 +1075,6 @@ const styles = createThemedStyles(() => ({
     fontFamily: F.family,
   },
 
-  // ─── LLM Interpret (left-aligned bubble) ──────────────────────────────────
-  interpretRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingLeft: 8,
-    paddingRight: 48,
-    marginBottom: 4,
-    gap: 8,
-  },
-  interpretAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  interpretAvatarText: {
-    fontSize: 10,
-    fontWeight: '800',
-    fontFamily: F.family,
-  },
-  interpretContainer: {
-    flex: 1,
-    borderRadius: 12,
-    borderTopLeftRadius: 4,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  interpretHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderBottomWidth: 1,
-  },
-  interpretLabel: {
-    fontSize: 10,
-    fontFamily: F.family,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
-  interpretText: {
-    fontSize: 12,
-    fontFamily: F.family,
-    lineHeight: 18,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-  },
-  interpretCursor: {
-    fontSize: 12,
-    fontFamily: F.family,
-  },
-  suggestBox: {
-    marginHorizontal: 8,
-    marginBottom: 8,
-    borderRadius: 6,
-    borderWidth: 1,
-    padding: 8,
-  },
-  suggestLabel: {
-    fontSize: 9,
-    fontFamily: F.family,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  suggestCommand: {
-    color: C.addText,
-    fontSize: 12,
-    fontFamily: F.family,
-  },
 }));
 
 const menuStyles = StyleSheet.create({

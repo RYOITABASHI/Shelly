@@ -16,34 +16,22 @@ import Animated, {
   withSequence,
   FadeIn,
 } from 'react-native-reanimated';
-import { CommandBlock, TerminalEntry, AiBlock as AiBlockType, SetupBlock as SetupBlockType } from '@/store/types';
+import { CommandBlock } from '@/store/types';
 import { TerminalBlock } from './TerminalBlock';
-import { AiBlock } from '@/components/terminal/AiBlock';
-import { SetupBlock } from '@/components/terminal/SetupBlock';
 import { useTerminalStore } from '@/store/terminal-store';
 import { useSettingsStore } from '@/store/settings-store';
 import { useTranslation } from '@/lib/i18n';
 import { useTheme } from '@/hooks/use-theme';
 import { withAlpha } from '@/lib/theme-utils';
 import { SPRING_CONFIGS, TIMING_CONFIGS } from '@/hooks/use-motion';
-import { SetupFlow } from '@/lib/setup-flow';
 
 type Props = {
   blocks: CommandBlock[];
-  entries?: TerminalEntry[];
+  entries?: CommandBlock[];
   currentDir: string;
   onRerun?: (command: string) => void;
   onCancel?: (blockId: string) => void;
-  onSelectTool?: (mentionExample: string) => void;
 };
-
-function isAiBlock(entry: TerminalEntry): entry is AiBlockType {
-  return 'blockType' in entry && entry.blockType === 'ai';
-}
-
-function isSetupBlock(entry: TerminalEntry): entry is SetupBlockType {
-  return 'blockType' in entry && entry.blockType === 'setup';
-}
 
 // ─── BlinkingCursor ─────────────────────────────────────────────────────────
 
@@ -128,14 +116,14 @@ function ScrollToBottomButton({ onPress }: { onPress: () => void }) {
 
 // ─── BlockList ──────────────────────────────────────────────────────────────
 
-export function BlockList({ blocks, entries, currentDir, onRerun, onCancel, onSelectTool }: Props) {
+export function BlockList({ blocks, entries, currentDir, onRerun, onCancel }: Props) {
   const { colors } = useTheme();
   const flatListRef = useRef<FlatList>(null);
   const fontSize = useSettingsStore((s) => s.settings.fontSize);
   const lineHeight = useSettingsStore((s) => s.settings.lineHeight);
   const autoScroll = useSettingsStore((s) => s.settings.autoScroll);
 
-  const displayData: TerminalEntry[] = entries && entries.length > 0 ? entries : blocks;
+  const displayData: CommandBlock[] = entries && entries.length > 0 ? entries : blocks;
 
   const isAtBottomRef = useRef(true);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
@@ -174,82 +162,20 @@ export function BlockList({ blocks, entries, currentDir, onRerun, onCancel, onSe
     isAtBottomRef.current = true;
   }, []);
 
-  // Setup block interaction handlers
-  const setupFlowRef = useRef<any>(null);
-  const getSetupFlow = useCallback(() => {
-    if (!setupFlowRef.current) {
-      const store = useTerminalStore.getState();
-      const session = store.sessions.find((s: any) => s.id === store.activeSessionId);
-      setupFlowRef.current = new SetupFlow(
-        store.addSetupBlock.bind(store),
-        store.updateSetupBlock.bind(store),
-        session?.id || 'session-1',
-        store.setShowSetupOverlay.bind(store),
-      );
-    }
-    return setupFlowRef.current;
-  }, []);
-
-  const handleSetupOptionToggle = useCallback((blockId: string, optionId: string) => {
-    getSetupFlow().onOptionToggle(blockId, optionId);
-  }, [getSetupFlow]);
-
-  const handleSetupInputSubmit = useCallback((blockId: string, values: Record<string, string>) => {
-    getSetupFlow().onInputSubmit(blockId, values);
-  }, [getSetupFlow]);
-
-  const handleSetupSkip = useCallback((blockId: string) => {
-    getSetupFlow().onSkip(blockId);
-  }, [getSetupFlow]);
-
-  const handleSetupBack = useCallback((blockId: string) => {
-    getSetupFlow().onBack(blockId);
-  }, [getSetupFlow]);
-
-  const handleSetupAction = useCallback((blockId: string, action: string) => {
-    getSetupFlow().onAction(blockId, action);
-  }, [getSetupFlow]);
-
   const renderItem = useCallback(
-    ({ item }: { item: TerminalEntry }) => {
-      if (isSetupBlock(item)) {
-        return (
-          <SetupBlock
-            block={item}
-            onOptionToggle={handleSetupOptionToggle}
-            onInputSubmit={handleSetupInputSubmit}
-            onSkip={handleSetupSkip}
-            onBack={handleSetupBack}
-            onAction={handleSetupAction}
-          />
-        );
-      }
-      if (isAiBlock(item)) {
-        return (
-          <AiBlock
-            block={item}
-            onSelectTool={onSelectTool}
-            onRunCommand={onRerun}
-            onRetry={onRerun}
-            onAskOther={onSelectTool}
-            fontSize={fontSize}
-          />
-        );
-      }
-      return (
-        <TerminalBlock
-          block={item}
-          fontSize={fontSize}
-          lineHeight={lineHeight}
-          onRerun={onRerun}
-          onCancel={onCancel}
-        />
-      );
-    },
-    [fontSize, lineHeight, onRerun, onCancel, onSelectTool, handleSetupOptionToggle, handleSetupInputSubmit, handleSetupSkip, handleSetupBack, handleSetupAction]
+    ({ item }: { item: CommandBlock }) => (
+      <TerminalBlock
+        block={item}
+        fontSize={fontSize}
+        lineHeight={lineHeight}
+        onRerun={onRerun}
+        onCancel={onCancel}
+      />
+    ),
+    [fontSize, lineHeight, onRerun, onCancel]
   );
 
-  const keyExtractor = useCallback((item: TerminalEntry) => item.id, []);
+  const keyExtractor = useCallback((item: CommandBlock) => item.id, []);
 
   const lastInputMode = useTerminalStore((s) => s.lastInputMode);
 

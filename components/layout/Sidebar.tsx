@@ -917,32 +917,6 @@ export function Sidebar() {
     }
   }, [t, runSkillImportCommand, handleApproveImportedSkill, handleRejectImportedSkill, handleRemoveImportedSkill]);
 
-  // Auto-open the quarantine review dialog when a pseudo-shell command (or
-  // similar) requests it via settings-store. Single-shot: cleared right after
-  // firing (or when no longer found — e.g. already approved/rejected by the
-  // time this fires) so re-opening the Sidebar never re-triggers it.
-  const pendingSkillApprovalName = useSettingsStore((s) => s.pendingSkillApprovalName);
-  React.useEffect(() => {
-    if (!pendingSkillApprovalName) return;
-    const name = pendingSkillApprovalName;
-    (async () => {
-      let match = quarantinedSkills.find((s) => s.name === name);
-      if (!match) {
-        // quarantinedSkills may not have loaded yet (e.g. right after mount/
-        // foreground, before loadImportedSkills' async effect resolves) — do
-        // one fresh, awaited read before giving up, so a `shelly skill
-        // approve <name>` issued right after app resume doesn't silently
-        // fail to open the review dialog.
-        const fresh = await listQuarantinedSkills(getHomePath());
-        match = fresh.find((s) => s.name === name);
-      }
-      if (match) {
-        await showImportedSkillDetail(match, 'quarantined');
-      }
-      useSettingsStore.getState().setPendingSkillApprovalName(null);
-    })();
-  }, [pendingSkillApprovalName, quarantinedSkills, showImportedSkillDetail]);
-
   const handleRunScheduledAgent = React.useCallback(async (agentId: string, agentName: string) => {
     // Concurrency-race investigation (2026-07-17/18, agent-mrorpolq): this is
     // the single choke point BOTH RUN NOW triggers (the agent row's play-arrow

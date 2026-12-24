@@ -45,8 +45,7 @@
  * holds the signing APIs that answer every approval, so injected RN JS could
  * answer each request itself) and the owner's rule is "no extra approval
  * prompts". Load / sync ([syncApproveAllFromNative]) only copies native into
- * the setting; `shelly config set` and every other programmatic path may only
- * turn it OFF (UI_ONLY_ENABLE_SETTINGS). STOP-ALL (native, also at start when
+ * the setting; every other programmatic path may only turn it OFF. STOP-ALL (native, also at start when
  * `.halted` exists) and MCP token regeneration turn it OFF.
  */
 import { checkCommandSafety } from '@/lib/command-safety';
@@ -59,8 +58,6 @@ import {
 } from '@/lib/agent-run-without-approval';
 
 import { withMcpServerLock } from '@/lib/mcp-token';
-
-export { UI_ONLY_ENABLE_SETTINGS } from '@/lib/ui-only-settings';
 
 type ApproveAllNative = {
   getApproveAllWithoutAsking?: () => Promise<boolean>;

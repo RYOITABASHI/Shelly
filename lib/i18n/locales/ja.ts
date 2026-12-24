@@ -177,7 +177,6 @@ const ja: Record<string, string> = {
   'settings.color_theme_label': 'カラーテーマ',
   'settings.terminal_theme_ansi_label': 'ターミナルテーマ',
   'settings.font_family_label': 'フォントファミリー',
-  'settings.gpu_rendering_label': 'GPUレンダリング',
   'settings.realtime_voice_label': 'リアルタイム音声（Gemini Live）',
   'settings.realtime_voice_desc': 'デフォルトの録音→書き起こし→合成音声の代わりに、Gemini Live APIでフルデュプレックス音声会話（モデルの発話中に話しかけられる）を使う。Geminiのキーを使用。無料枠キーでも音声は従量課金される点に注意（デフォルトの方式は無料）。既定はオフ。',
   'settings.local_llm_label': 'ローカルLLM',

@@ -223,7 +223,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   realtimeTranslateEnabled: false,
   llmInterpreterEnabled: false,
   terminalTheme: 'case-file',
-  gpuRendering: false,
   realtimeVoiceEnabled: false,
   sttProvider: 'auto' as const,
   a2aServerEnabled: false,
@@ -403,10 +402,6 @@ interface SettingsState {
   showConfigTUI: boolean;
   showVoiceMode: boolean;
   showScouterDetail: boolean;
-  /** Ephemeral, non-persisted UI trigger: set by `shelly skill approve <name>`
-   *  to open the quarantine-review dialog for that skill. Approval itself only
-   *  happens from a human tap in that dialog — never from this field alone. */
-  pendingSkillApprovalName: string | null;
   /** Registered social auto-post connectors — METADATA ONLY, no secret values
    *  (secrets live in SecureStore, one entry per field, and are synced to
    *  ~/.shelly/agents/.env for headless dispatch). Persisted under its own
@@ -419,7 +414,6 @@ interface SettingsState {
   setShowConfigTUI: (show: boolean) => void;
   setShowVoiceMode: (show: boolean) => void;
   setShowScouterDetail: (show: boolean) => void;
-  setPendingSkillApprovalName: (name: string | null) => void;
   /** Registers a connector: writes each secret field to SecureStore, syncs the
    *  secrets + non-secret HOST/META entries to .env (same mechanism as the API
    *  keys above), then appends the metadata. Throws on invalid id/platform/
@@ -446,7 +440,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   showConfigTUI: false,
   showVoiceMode: false,
   showScouterDetail: false,
-  pendingSkillApprovalName: null,
   socialConnectors: [],
 
   loadSettings: async () => {
@@ -735,7 +728,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setShowConfigTUI: (show: boolean) => set({ showConfigTUI: show }),
   setShowVoiceMode: (show: boolean) => set({ showVoiceMode: show }),
-  setPendingSkillApprovalName: (name: string | null) => set({ pendingSkillApprovalName: name }),
   setShowScouterDetail: (show: boolean) => set({ showScouterDetail: show }),
 
   addSocialConnector: async (meta, secrets) => {

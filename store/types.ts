@@ -44,128 +44,7 @@ export type CommandBlock = {
   isSavedSnippet?: boolean;
   /** Which mode was active when this block was created (always 'native') */
   connectionMode?: 'native';
-  // ─── LLM通訳フィールド ─────────────────────────────────────────────────────
-  /** Local LLMによる自然言語通訳テキスト（完了後に表示） */
-  llmInterpretation?: string;
-  /** ストリーミング中の通訳テキスト */
-  llmInterpretationStreaming?: string;
-  /** 通訳処理中フラグ */
-  isInterpreting?: boolean;
-  /** LLMが提案する修正コマンド（エラー時） */
-  llmSuggestedCommand?: string;
-  /** 通訳のタイプ */
-  interpretType?: 'progress' | 'error' | 'success';
 };
-
-// ─── AI Block ────────────────────────────────────────────────────────────────
-
-/**
- * AI処理の結果を表示するブロック。
- * CommandBlockと区別するためにblockType: 'ai'を持つ。
- *
- * 学習促進型ログ設計:
- * - logSummary: 1行サマリー（常時表示・薄い色）
- * - routingDetail: 詳細（タップで展開）
- * - mentionHint: @mention学習ヒント（3回表示後に消える）
- * - toolSuggestions: ツール提案カード（layer='natural'の場合）
- */
-export type AiBlock = {
-  id: string;
-  sessionId: string;
-  blockType: 'ai';
-  /** 元のユーザー入力 */
-  input: string;
-  /** ルーティング先 */
-  target: 'local' | 'shell' | 'suggest' | 'gemini' | 'perplexity' | 'groq' | 'cerebras' | 'team' | 'browser' | 'git' | 'agent' | 'codex' | 'plan' | 'arena' | 'actions';
-  /** 入力レイヤー */
-  layer: 'mention' | 'nl_with_tool' | 'natural' | 'command';
-  /** 1行サマリー（常時表示） */
-  logSummary: string;
-  /** 詳細テキスト（タップで展開） */
-  routingDetail?: string;
-  /** AI応答テキスト（Local LLMが直接回答した場合） */
-  response?: string;
-  /** ツール提案リスト（layer='natural'の場合） */
-  toolSuggestions?: Array<{
-    target: 'local' | 'gemini' | 'perplexity' | 'groq' | 'cerebras' | 'team' | 'codex';
-    label: string;
-    reason: string;
-    mentionExample: string;
-    confidence: number;
-  }>;
-  /** @mention学習ヒント */
-  mentionHint?: {
-    key: string;
-    text: string;
-    example: string;
-  };
-  /** ヒントを表示するかどうか（shouldShowHintの結果） */
-  showHint: boolean;
-  timestamp: number;
-  isStreaming?: boolean;
-  /** ストリーミング中の累積テキスト */
-  streamingText?: string;
-  /** 生成済みトークン数 */
-  tokenCount?: number;
-  /** ストリーミング開始時刻 (Date.now()) */
-  streamingStartTime?: number;
-  /** Perplexity引用リスト */
-  citations?: Array<{ url: string; title?: string }>;
-  /** エラー時のメッセージ */
-  error?: string;
-  /** ローカルLLM応答時のモデル名+ポート (例: "gemma-3-4b-it (:8080)") */
-  llmModelLabel?: string;
-};
-
-// ─── Setup Block ────────────────────────────────────────────────────────────
-
-export type SetupStepId = 'welcome' | 'cli-select' | 'cli-install' | 'cli-auth' | 'git-config' | 'git-input' | 'git-ssh' | 'project-scan' | 'done';
-
-export type SetupOption = {
-  id: string;
-  label: string;
-  description?: string;
-  icon?: string;
-  color?: string;
-  badge?: string;
-  selected?: boolean;
-};
-
-export type SetupBlock = {
-  id: string;
-  sessionId: string;
-  blockType: 'setup';
-  stepId: SetupStepId;
-  title: string;
-  description?: string;
-  /** Tappable options (buttons/checkboxes) */
-  options?: SetupOption[];
-  /** Whether multiple options can be selected */
-  multiSelect?: boolean;
-  /** Text input fields */
-  inputs?: Array<{
-    key: string;
-    label: string;
-    placeholder?: string;
-    value?: string;
-  }>;
-  /** Log lines (install progress, etc.) */
-  logLines?: string[];
-  /** Step status */
-  status: 'active' | 'completed' | 'skipped' | 'error';
-  /** Error message */
-  errorMessage?: string;
-  /** Show skip button */
-  skippable: boolean;
-  /** Show back button */
-  showBack?: boolean;
-  /** Primary action label override */
-  actionLabel?: string;
-  timestamp: number;
-};
-
-/** ターミナルに表示するブロックの共用型 */
-export type TerminalEntry = CommandBlock | AiBlock | SetupBlock;
 
 // ─── Sessions ─────────────────────────────────────────────────────────────────
 
@@ -176,8 +55,8 @@ export type TabSession = {
   name: string;
   currentDir: string;
   blocks: CommandBlock[];
-  /** AI応答ブロック（CommandBlockと混在して表示） */
-  entries: TerminalEntry[];
+  /** Completed command blocks shown in Block History */
+  entries: CommandBlock[];
   commandHistory: string[];
   historyIndex: number;
   /** 現在実行中のCLI（復帰用） */
@@ -594,8 +473,6 @@ export type AppSettings = {
   // ─── Terminal Appearance ──────────────────────────────────────────────────
   /** Terminal ANSI color theme (default: 'shelly') */
   terminalTheme: string;
-  /** Enable OpenGL ES 3.0 GPU hardware acceleration for terminal rendering */
-  gpuRendering?: boolean;
   /**
    * Experimental opt-in (default false): let the Terminal pane show the
    * wallpaper through like other panes, instead of the always-opaque-black

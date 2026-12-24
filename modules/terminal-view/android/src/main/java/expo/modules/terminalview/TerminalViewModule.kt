@@ -29,7 +29,6 @@ class TerminalViewModule : Module() {
             Events(
                 "onOutput",
                 "onBlockCompleted",
-                "onBlockLongPress",
                 "onSelectionChanged",
                 "onUrlDetected",
                 "onBell",
@@ -78,10 +77,6 @@ class TerminalViewModule : Module() {
 
             Prop("cursorBlink") { view: ShellyTerminalView, blink: Boolean? ->
                 view.setCursorBlinkEnabled(blink ?: false)
-            }
-
-            Prop("gpuRendering") { view: ShellyTerminalView, enabled: Boolean? ->
-                view.setGpuRendering(enabled ?: false)
             }
 
             Prop("colorScheme") { view: ShellyTerminalView, colors: Map<String, String>? ->

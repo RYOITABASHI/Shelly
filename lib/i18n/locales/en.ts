@@ -177,7 +177,6 @@ const en: Record<string, string> = {
   'settings.color_theme_label': 'Color Theme',
   'settings.terminal_theme_ansi_label': 'Terminal Theme',
   'settings.font_family_label': 'Font Family',
-  'settings.gpu_rendering_label': 'GPU Rendering',
   'settings.realtime_voice_label': 'Realtime Voice (Gemini Live)',
   'settings.realtime_voice_desc': 'Full-duplex voice (you can talk over the model) via the Gemini Live API instead of the default record/transcribe/speak flow. Uses your Gemini API key. Audio is billed per-token even on a free-tier key (unlike the default free flow) — off by default.',
   'settings.local_llm_label': 'Local LLM',
