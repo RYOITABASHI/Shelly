@@ -177,7 +177,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   snippetRunMode: 'insertAndRun',
   snippetAutoReturn: true,
   highContrastOutput: true,
-  teachAllowCloudLlm: false,
   localLlmEnabled: true,
   localLlmUrl: 'http://127.0.0.1:8080',
   localLlmModel: DEFAULT_LOCAL_LLM_MODEL,
@@ -230,7 +229,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uiFont: 'case-file',
   appFontFamily: 'default',
   showVimKeyBar: false,
-  profileLearningEnabled: true,
+  // Opt-in: what it learns also goes into cloud AI prompts.
+  profileLearningEnabled: false,
+  profileLearningDefaultOffApplied: false,
   // 2026-07-24 reversal of the 2026-07-14 directive, specifically for
   // REGISTRATION confirm (not the separate defaultRequireActionApproval
   // below, which is about per-run dispatch approval and is unchanged):
@@ -298,14 +299,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // answers with a saved cloud key first — see lib/companion-brain.ts.
   companionBrainMode: 'local-only',
   companionBrainLocalDefaultApplied: false,
-  // Nacre Bridge (feature B) — default ON, opt-out. See AppSettings.nacreBridgeEnabled
-  // for what this shares and lib/nacre-bridge-context.ts for the sanitization contract.
-  // 2026-08-30: briefly defaulted OFF while a reported settings-screen scroll
-  // freeze (that appeared the same day this feature landed) was still
-  // unexplained. Root-caused and fixed as an unrelated SettingsDropdown.tsx
-  // responder-negotiation bug (backdrop Pressable racing the ScrollView) —
-  // this hook was never involved. Restored to the intended default.
-  nacreBridgeEnabled: true,
+  // Nacre Bridge — opt-in: it only serves one specific keyboard app.
+  nacreBridgeEnabled: false,
+  nacreBridgeDefaultOffApplied: false,
 };
 
 type LegacySettings = Omit<AppSettings, 'defaultAgent' | 'teamMembers'> & {
@@ -322,6 +318,8 @@ type LegacySettings = Omit<AppSettings, 'defaultAgent' | 'teamMembers'> & {
   sttProvider?: unknown;
   /** One-time notice flag of the removed chat journal. */
   companionJournalDormancyNoticeShown?: unknown;
+  /** Setting of the removed `shelly teach`. */
+  teachAllowCloudLlm?: unknown;
   claudeAuthToken?: unknown;
   geminiAuthToken?: unknown;
 };
@@ -339,6 +337,7 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
     realtimeVoiceEnabled: oldRealtimeVoiceEnabled,
     sttProvider: oldSttProvider,
     companionJournalDormancyNoticeShown: oldJournalNoticeShown,
+    teachAllowCloudLlm: oldTeachAllowCloudLlm,
     ...cleanedSettings
   } = legacy;
   if (oldClaudeAuthToken !== undefined || oldGeminiAuthToken !== undefined || oldTeamFacilitatorPriority !== undefined) {
@@ -347,7 +346,7 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
   if (oldTelegramInboundEnabled !== undefined || oldTelegramBotToken !== undefined || oldTelegramChatId !== undefined) {
     changed = true;
   }
-  if (oldRealtimeVoiceEnabled !== undefined || oldSttProvider !== undefined) {
+  if (oldRealtimeVoiceEnabled !== undefined || oldSttProvider !== undefined || oldTeachAllowCloudLlm !== undefined) {
     changed = true;
   }
   if (oldJournalNoticeShown !== undefined) {
@@ -527,6 +526,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       if (!settings.companionBrainLocalDefaultApplied) {
         settings.companionBrainMode = 'local-only';
         settings.companionBrainLocalDefaultApplied = true;
+        shouldPersist = true;
+      }
+      // Migration, once: profile learning was on by default until 2026-12-25 and
+      // every saved blob carries it. Move it off; turning it on again sticks.
+      // What was already learned stays until the user resets it.
+      if (!settings.profileLearningDefaultOffApplied) {
+        settings.profileLearningEnabled = false;
+        settings.profileLearningDefaultOffApplied = true;
+        shouldPersist = true;
+      }
+      // Migration, once: same shape, for the Nacre Bridge default.
+      if (!settings.nacreBridgeDefaultOffApplied) {
+        settings.nacreBridgeEnabled = false;
+        settings.nacreBridgeDefaultOffApplied = true;
         shouldPersist = true;
       }
       // Front agent: a value outside the known options (hand-edited / future

@@ -55,9 +55,8 @@ https://github.com/user-attachments/assets/ac89f1a9-fecc-4e58-bb37-b33421e862d2
 
 1. 普通の言葉でエージェントをスケジュール: *「In 3 minutes, first search the web with Perplexity for the top 3 on-device AI news stories. Then summarize them with the local LLM. Finally, write a markdown briefing.」*
 2. その間に、ターミナルで Python の `JSONDecodeError`。長押し → **Ask AI** で AI ペインに引用し、端末上のモデル（Qwen3.5-2B）が直し方を説明します。
-3. `shelly teach start` → 手で直す → `shelly teach stop` で、その手順が再利用可能なワークフローとして保存されます（`shelly workflow run <name>`）。
-4. エージェントが自分で発火 ―― Perplexity → ローカル LLM → markdown（クリップでは 16 倍速）―― し、各ステップの受け渡しを自分のチャットスレッドに書き込みます。
-5. ブリーフィングを開く: すべての項目に出典が付き、末尾に `## Sources` の一覧が追加されています。
+3. エージェントが自分で発火 ―― Perplexity → ローカル LLM → markdown（クリップでは 16 倍速）―― し、各ステップの受け渡しを自分のチャットスレッドに書き込みます。
+4. ブリーフィングを開く: すべての項目に出典が付き、末尾に `## Sources` の一覧が追加されています。
 
 <sub>キャプション付きで、一部を早送りしています（エージェントの実行部分は 16 倍速）。</sub>
 
@@ -218,9 +217,7 @@ Shelly に同梱している AI CLI は **Codex** です。**Claude Code** は `
 | `shelly-codex-diagnose` | Codex のスモーク / カナリア / 編集 / パッチのより深い診断を実行。 |
 | `shelly-update-clis claude rollback` | Claude Code を 1 つ前の版に戻します。離れた版は保留になるので、更新ですぐ戻ってくることはありません。 |
 | `shelly-update-clis codex --check-only` | 現在の Codex ランタイムをプローブ。ランタイムのインストールは通常 Updates UI から行います。 |
-| `shelly teach start [name]` / `stop` / `cancel` / `status` | 実行したコマンドを再利用可能なワークフローとして記録します（[学習ループ](#学習ループ)参照）。 |
 | `shelly install <pack>` / `shelly install --list` / `shelly uninstall <pack>` | 追加ツールパック（`dev-tools`: python3, sqlite3, jq, make, gh / `editor-tools`: vim, tmux, nano, less, unzip, rg）。各リリースビルドがパックアーカイブの sha256 を固定しており、ダウンロード後に検証してから展開します。インストールしたツールはオフラインでも、開いたままのタブでもすぐ使えます。パックのツールが無いときは `<cmd> is available: shelly install <pack>` と表示され、コマンドを実行しない限り何もダウンロードしません。現状これらのツールは APK にも同梱されているため、パックが意味を持つのはコピーが欠けている場合だけです。 |
-| `shelly workflow list` / `show <name>` / `run <name>` / `delete <name>` | 保存済みワークフローの一覧・表示・現在のターミナルでの再生・削除。 |
 | `shelly agent add "<依頼>"` / `show` / `confirm` / `reject` / `list` | **Experimental。** 普通の言葉からエージェントの下書きを作らせ（AI ペインの `@agent` と同じフロー）、解析した要約を表示します。承認されるまで何も登録されません。承認は Shelly のチャット、通知（端末のロック解除が必要）、または —— Settings で許可していれば —— 要約を確認したうえで `shelly agent confirm <requestId> <hash>`。`list` は登録済みエージェントを表示します（読み取り専用）。 |
 | `shelly device <battery\|info\|clipboard\|notify\|toast\|vibrate\|tts\|share>` | スクリプト・エージェント・Codex から使えるスマホ機能。バッテリーと端末情報（JSON）、クリップボード、通知、トースト、バイブ、読み上げ、共有シート（[シェルからスマホの機能を使う](#シェルからスマホの機能を使う)参照）。 |
 | `shelly codex pair` / `code` / `trust` / `untrust` / `status` / `stop` / `autostart` | **Experimental。** Codex のリモート操作（`codex remote-control --no-daemon`）をこのタブで（`pair --background` なら切り離して）ホストし、ChatGPT アプリの Codex に入力するペアリングコードを有効期限つきで表示します。`code` は新しいコードを表示、`trust <dir>` はフォルダを信頼済みの Codex プロジェクトにしてアプリから開けるようにし、`untrust <dir>` で外します。`status` / `stop` はバックグラウンドのホストを管理、`autostart off\|status` は「ChatGPT との接続を維持」を操作します（オンにできるのは Settings だけ）。ChatGPT のサインインが必要です。 |
@@ -338,9 +335,8 @@ Termux のインストールなし。proot なし。ttyd なし。リモート�
 | **エージェントによるブラウザ自動操作** | エージェントは Browser ペインで既に開いているページに対して click / fill / テキスト抽出ができます。意図的に狭いアクション集合（ナビゲーションも任意スクリプト注入もなし）で、明示的なページURL許可リストとアクションごとの承認タップでゲートされます。ページ由来の出力は次のケイパビリティ境界で常に「信頼できない」扱いです。 |
 | **ペインをまたぐ知能** | 「エラーを直して」と言うだけ。AI がターミナルを読み、修正を提案し、ワンタップで実行。コピペはゼロです。 |
 | **Ask AI（AI への引用）** | ターミナル出力を長押し → 選択メニューの **Ask AI** で、AI ペインの入力欄に引用されます（1 行なら引用ブロック、複数行ならフェンス付きブロック）。あくまで下書きで、あなたが送信するまで何も送られず、伏字の秘密入力欄には決して引用されません。*実機検証済み（Galaxy Z Fold6、N=1）。* |
-| **ティーチモード** | `shelly teach start <name>` でターミナルで実行したコマンドを記録し、`shelly teach stop` で保存済みワークフロー（`~/.shelly/workflows/<name>.sh`）に変換します。失敗したコマンドや秘密情報らしき行は除外し、その場では何も実行しません。変換は既定で端末上の LLM を使い（クラウドはオプトインした場合のみ）、ルールベースのフォールバック付き。`shelly workflow run <name>` で再生できます。*実機検証済み（Galaxy Z Fold6、N=1）。* |
 | **AI→ターミナル挿入** | AIチャットの返信内にある ` ```bash ` のフェンス付きコードブロックには、Copyの隣に**挿入**ボタンが付きます。タップするとフォーカス中のTerminalペインの入力行にコードが入ります(自動Enterなし、実行前に確認可能)。ターミナルペインが開いていなければ新規に開いて挿入をキューします。*2026-08-31に実機検証済み。* |
-| **Nacre Bridge** | Shellyが前面表示中、現在のディレクトリ・gitブランチ・安全な直近コマンド用語(生コマンドや秘密情報は含まない)の一部を、著者自身が開発しているAndroid IME [Nacre](https://github.com/RYOITABASHI/Nacre) と共有し、かな漢字変換の候補が実際の作業内容に寄るようにします。コンテキストファイルはShellyが前面から外れた瞬間に削除されます。Nacre側でも、Shellyにフォーカスがあることを検出する「Dev Mode」が自動変換の誤変換を抑制し、記号パネルをプログラミング向けタブにデフォルトで開きます。Nacreのインストールが必要。設定 → Nacre連携でON/OFF切り替え可能(デフォルトON)。*2026-08-31に実機検証済み。* |
+| **Nacre Bridge** | Shellyが前面表示中、現在のディレクトリ・gitブランチ・安全な直近コマンド用語(生コマンドや秘密情報は含まない)の一部を、著者自身が開発しているAndroid IME [Nacre](https://github.com/RYOITABASHI/Nacre) と共有し、かな漢字変換の候補が実際の作業内容に寄るようにします。コンテキストファイルはShellyが前面から外れた瞬間に削除されます。Nacre側でも、Shellyにフォーカスがあることを検出する「Dev Mode」が自動変換の誤変換を抑制し、記号パネルをプログラミング向けタブにデフォルトで開きます。Nacreのインストールが必要。設定 → Nacre連携でON/OFF切り替え可能(デフォルトOFF)。*2026-08-31に実機検証済み。* |
 | **AI Edit のゴールデンパス** | サイドバーでファイルをタップ → プレビュー → `[✨ AI]` → 変更内容を説明 → hunk 単位で承認 → ディスク上のファイルが書き換わり、プレビューが自動でリロードされます。 |
 | **端末上での Codex apply_patch** | Codex のファイル編集は、シェル頼みのフォールバックではなく、エージェントのネイティブ patch ツール経由で Android 上に着地します。 |
 | **ネイティブ PTY（JNI forkpty）** | Kotlin + C、PTY の fd を直接扱い、TCP / ソケットのブリッジなし。WebView ターミナルではなく、組み込みのネイティブターミナルです。 |
@@ -462,7 +458,6 @@ Codexを使う実装役というロールを作って。ワークスペースの
 エージェントはサーバー無しで、使うたびにオンデバイスで賢くなっていきます:
 
 - **スキル蒸留** — 実行が成功すると、Shellyはそれを再利用可能な「スキルレシピ」(markdownファイル、特定のエージェントに紐付かないGLOBALな存在)として蒸留し、保存するかどうかを尋ねます。後で似たタスクが来たときは、ゼロから解くのではなくこのレシピが呼び出されて再利用されます。無断で保存されることはなく、保存内容は必ず表示されます。
-- **ティーチモード** — `shelly teach start fix-config` を実行し、ターミナルで手作業をして、`shelly teach stop`。Shelly は実行したものを保存済みのワークフロースクリプトに変換します。成功したコマンドと `cd` は残し、失敗した試行や秘密情報らしき行は落とし、LLM による書き換えは実際に実行したプログラムに接地させます。クラウドプロバイダを許可しない限り、変換は端末上の LLM で完結します。`shelly workflow run fix-config` で、すべてのステップを表示しながら現在のターミナルで再生します。
 - **スキルカタログ** — Sidebarの **Browse Catalog** からShelly公式の配布スキルレシピを取得し、ダウンロードを検証したうえで、ローカル取り込みと同じ隔離・レビュー経路へ追加できます。利用可否は公開済みの`skills-catalog-latest`リリースに依存します。
 - **永続メモリ** — エージェントは実行をまたいで小さな事実を書き込み・想起できます(「〜を覚えておいて」)。エージェント別の書き込みは既定で暗号化されたMEMORY-001ストアを使い、旧markdown/Obsidian経路はフォールバックとして残っています。共有`_global`の書き込みは現在も旧経路です。保存状態の制約は[プライバシー](#プライバシー)を参照してください。
 
@@ -525,7 +520,6 @@ Scouter は Shelly のホーム画面エージェント起動パッド兼ヘル�
 | Nacre Bridge — 著者自身のNacre IMEとのライブ端末コンテキスト共有、Nacre側のDev Mode | ✅ 2026-08-31に実機検証済み |
 | エージェントのSNS投稿コネクタ — Bluesky、Discord、Slack、Telegram、Mastodon、Misskey、WordPress、X | ✅ Blueskyはライブで端から端まで検証済み |
 | Ask AI — ターミナルの選択範囲を AI ペインの入力欄に引用 | ✅ 実機検証済み（Galaxy Z Fold6、N=1） |
-| ティーチモード — `shelly teach start/stop` → 保存済みワークフロー → `shelly workflow run` | ✅ 実機検証済み（Galaxy Z Fold6、N=1） |
 | 出典付きブリーフィングを作る多段エージェント — Perplexity の出典を引き継ぎ、出典のない主張は落とし、`## Sources` を追加 | ✅ 実機検証済み（Galaxy Z Fold6、N=1） |
 | 1 回きりのスケジュール — "in 5 minutes"、"at 14:55"、「5分後に」 | ✅ 実機検証済み（Galaxy Z Fold6、N=1） |
 | エージェントのチャットスレッドへの受け渡しナレーション行 | ✅ 実機検証済み（Galaxy Z Fold6、N=1） |
@@ -790,7 +784,7 @@ ChatGPT リモート操作、ClosePaw への引き渡し、MCP サーバー、�
 
 ## プライバシー
 
-- **ユーザープロファイルの学習** — Shelly はあなたのコマンドの傾向と AI の使い方を観察して、提案をパーソナライズします（`lib/user-profile.ts`）。このデータは AsyncStorage に端末内で保持されます。Profile Learningが有効な状態でクラウドAIへメッセージを送ると、応答品質を上げるためにプロファイルのコンテキストがAPIリクエストに含まれます。設定 → AgentsにはProfile LearningトグルとReset Profileアクションがあります。
+- **ユーザープロファイルの学習**（既定でオフ） — オンにすると、Shelly はあなたのコマンドの傾向と AI の使い方を観察して、提案をパーソナライズします（`lib/user-profile.ts`）。このデータは AsyncStorage に端末内で保持されます。Profile Learningが有効な状態でクラウドAIへメッセージを送ると、応答品質を上げるためにプロファイルのコンテキストがAPIリクエストに含まれます。設定 → AgentsにはProfile LearningトグルとReset Profileアクションがあります。
 - **「Local」の会話は端末内で完結** — 「Local」の AI ペインは、機能についての質問やエージェント登録の聞き取りも含めて、クラウドのキーを保存していても端末内のモデルが答えます。「Localの会話でクラウドAIを使う」（設定 → エージェント、既定オフ）をオンにすると、Cerebras・Groq・Gemini・OpenRouter のうち最初に設定済みのサービスへ送り、失敗したときは端末内のモデルが答えます。ペインの表示は Local+Cloud に変わります（`lib/companion-brain.ts`）。クラウドのサービスを選んだペインは、常にそのサービスを使います。
 - **永続エージェントメモリ** — `MEMORY_ENABLED`は`true`で、エージェント別の想起・書き込み・一覧は既定でMEMORY-001を使います。このJSONレコードはAES-256-GCMと端末のSecureStoreに保管した鍵で保存時暗号化されますが、新ストアが失敗すると旧G2 markdown/Obsidian経路へフォールバックし、共有`_global`の書き込みも現在はG2を直接使います。また`touchesPii`分類シグナルは生成されますがmodel eligibilityをまだ制御しないため、secret patternではない機微な文章がcloud routingから除外されるとは仮定しないでください。
 - **テレメトリなし** — Shelly は外部に情報を送りません。アナリティクスも、クラッシュレポートも、利用状況のトラッキングもありません。ネットワーク通信が発生するのは、あなたが起こしたことだけです――AI API の呼び出し、Codex の認証、更新チェック / ダウンロード、ブラウザペインの利用、そしてあなたが設定したローカル / API のエンドポイント。

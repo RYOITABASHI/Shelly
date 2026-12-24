@@ -227,10 +227,6 @@ export type AppSettings = {
    * OFF: use theme-dependent colors (may be harder to read on some displays).
    */
   highContrastOutput: boolean;
-  /** `shelly teach`: allow sending recorded commands to cloud LLMs
-   *  (Cerebras/Groq) for cleanup when the local LLM is unavailable. Default
-   *  false — recordings stay on-device (local LLM or rule-based only). */
-  teachAllowCloudLlm?: boolean;
   // ─── Local LLM (Ollama) ───────────────────────────────────────────────────
   /** Enable local LLM for chat (Ollama-compatible API) */
   localLlmEnabled: boolean;
@@ -290,10 +286,12 @@ export type AppSettings = {
    *  Nacre IME (space.manus.nacre) via a shared-storage JSON file so its
    *  conversion candidates can be biased toward the user's current work. See
    *  lib/nacre-bridge-context.ts for the sanitization pipeline and the fixed
-   *  file-path/JSON-schema contract shared with the Nacre side. Default ON;
+   *  file-path/JSON-schema contract shared with the Nacre side. Default OFF;
    *  the file is only ever written while the app is foregrounded and is
    *  deleted (or left to expire within 5 minutes) once it backgrounds. */
   nacreBridgeEnabled?: boolean;
+  /** The one-time move of a stored `true` to the off default has run. */
+  nacreBridgeDefaultOffApplied?: boolean;
   /** MCP (Model Context Protocol) server (hooks/use-mcp-server-bridge.ts,
    *  MCPBridge.kt) — exposes read-only tools (git_status, list_agents,
    *  list_repos; read_terminal_output only with mcpReadTerminalEnabled) to
@@ -426,8 +424,11 @@ export type AppSettings = {
   /** Default agent for chat / AI pane. Legacy removed-agent values
    * are migrated to codex when old settings are loaded. */
   defaultAgent: 'cerebras' | 'groq' | 'codex';
-  /** Enables local user-profile learning and prompt personalization. */
+  /** Local user-profile learning, agent suggestions and prompt
+   *  personalization. Default false. */
   profileLearningEnabled?: boolean;
+  /** The one-time move of a stored `true` to the off default has run. */
+  profileLearningDefaultOffApplied?: boolean;
   // ─── Terminal Appearance ──────────────────────────────────────────────────
   /** Terminal ANSI color theme (default: 'shelly') */
   terminalTheme: string;

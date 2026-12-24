@@ -265,7 +265,7 @@ export function buildNacreBridgeContext(input: NacreBridgeContextInput): NacreBr
 // ─── File I/O (device only) ─────────────────────────────────────────────────
 
 /** Escape a string for safe use inside single quotes in shell commands
- *  (matches lib/project-context.ts / lib/workflow-manager.ts's helper). */
+ *  (matches lib/project-context.ts's helper). */
 function shellEscape(s: string): string {
   return s.replace(/'/g, "'\\''");
 }
@@ -278,8 +278,8 @@ function shellEscape(s: string): string {
  * roots regardless of that permission. Every other place in this codebase
  * that writes to arbitrary shared-storage paths goes through the shell
  * (`execCommand`) instead, which runs as the app's real Linux process and is
- * unaffected by Expo's own path scoping (see lib/project-context.ts,
- * lib/workflow-manager.ts). Content is piped through base64 to avoid shell
+ * unaffected by Expo's own path scoping (see lib/project-context.ts).
+ * Content is piped through base64 to avoid shell
  * escaping entirely — the JSON payload contains many quote characters.
  */
 async function writeFileViaShell(path: string, content: string): Promise<void> {

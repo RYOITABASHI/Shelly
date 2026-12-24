@@ -98,14 +98,13 @@ describe('generated .bashrc (BASHRC_VERSION >= 255)', () => {
     );
   });
 
-  it('shelly() reads the helper through linker64 bash at the new path (3 call sites)', () => {
+  it('shelly() reads the helper through linker64 bash at the new path (1 call site)', () => {
     const fnStart = generated.indexOf('shelly() {');
     const fn = generated.slice(fnStart, generated.indexOf('}', fnStart) + 1).join('\n');
     const calls = generated.filter((l) => l.includes('_run "$SHELLY_LIB_DIR/libbash.so" "$HOME/.shelly/shelly-helper.sh"'));
-    expect(calls).toHaveLength(3);
-    expect(generated.join('\n')).not.toContain('"$HOME/bin/shelly" workflow');
-    expect(generated).toContain('  SHELLY_CALLER_PID=$$ _run "$SHELLY_LIB_DIR/libbash.so" "$HOME/.shelly/shelly-helper.sh" "$@"');
-    expect(fn).toBeTruthy();
+    expect(calls).toHaveLength(1);
+    expect(generated).toContain('  _run "$SHELLY_LIB_DIR/libbash.so" "$HOME/.shelly/shelly-helper.sh" "$@"');
+    expect(fn).toContain(calls[0]);
   });
 
   it('links $HOME/bin/shelly to the native launcher', () => {
