@@ -499,6 +499,7 @@ internal object IngressHaltCoordinator {
         var runIds: Set<String> = emptySet()
         return haltBoundary(
             finalize = { attempt ->
+                attempt("MCP commands") { ShellyJNI.stopHaltableExecs(); true }
                 attempt("halt sentinel") {
                     val file = StopAllSwitches.haltedSentinel(context)
                     check(file.parentFile!!.let { it.isDirectory || it.mkdirs() })
@@ -552,10 +553,51 @@ internal object IngressHaltCoordinator {
                         true
                     }
                 }
+                attempt("MCP background processes") { killMcpLeftovers() }
                 attempt("managed services") { ManagedServiceSupervisor.stopAllSupervised(context, "STOP-ALL") }
                 attempt("Codex host wake") { CodexRemoteHost.wake(); true }
             },
         )
+    }
+
+    /** What a raw MCP command returned. [halted]: STOP-ALL refused it ([started] false) or killed it. */
+    internal class RawExec(val output: Array<String>, val started: Boolean, val halted: Boolean)
+
+    /**
+     * Runs an MCP run_command. STOP-ALL and the start exclude each other under
+     * [lock]: a stopped Shelly never starts it, and a halt that comes later
+     * kills its process group (shelly-exec.c). [accepted] is [generation] when
+     * the call was accepted: a STOP-ALL since then refuses it even after RESUME.
+     */
+    fun execRaw(context: Context, bash: String, lib: String, home: String, command: String, timeoutMs: Int, accepted: Long): RawExec {
+        val output = try {
+            ShellyJNI.execSubprocessHaltable("/system/bin/linker64", bash, lib, home, command, timeoutMs, lock) {
+                if (generation != accepted || halted(context)) throw StartRefused(STOP_ALL)
+            }
+        } catch (refused: StartRefused) {
+            return RawExec(arrayOf("1", "", ""), started = false, halted = true)
+        }
+        return RawExec(output, started = true, halted = output.getOrNull(3) == "1")
+    }
+
+    /** A process an MCP run_command started inherits this from its prefix (McpRawToolDecision.execScript). */
+    internal fun startedByMcp(environ: String): Boolean = environ.split('\u0000').contains("SHELLY_INGRESS=mcp")
+
+    /**
+     * Kills what earlier run_command calls left running in the background
+     * (`server &`): their command has returned, so no process group tracks
+     * them. Repeats because a process can fork while the list is read.
+     */
+    private fun killMcpLeftovers(): Boolean {
+        repeat(5) {
+            val left = File("/proc").list().orEmpty().mapNotNull { it.toIntOrNull() }.filter { pid ->
+                startedByMcp(runCatching { File("/proc/$pid/environ").readText() }.getOrDefault(""))
+            }
+            if (left.isEmpty()) return true
+            for (pid in left) runCatching { Os.kill(pid, OsConstants.SIGKILL) }
+            Thread.sleep(100)
+        }
+        return false
     }
 
     fun resume(context: Context) = synchronized(lock) {

@@ -6,6 +6,23 @@ All notable changes to Shelly are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- **New writing agents run on this device by default.** A writing or reminder
+  task is now given to the local model instead of Gemini or, unattended, Codex,
+  so it needs no network, account or key. Tasks that need files, commands, the
+  device or live information keep their engine, a named engine still wins,
+  existing agents keep theirs, and a device without a local model behaves as
+  before. The Local LLM setting is on for new
+  installs.
+
+### Fixed
+
+- **STOP-ALL covers MCP commands and file writes.** While it is on,
+  `run_command` and `write_file` are refused instead of being offered for
+  approval, and a command already running is killed when it is turned on, along
+  with anything earlier MCP commands left running in the background.
+
 ### Added
 
 - **`claude-install`.** One command, or one tap in the Builds screen, and
@@ -34,6 +51,19 @@ All notable changes to Shelly are documented here. Format loosely follows
   restarted if it stops. Turning the setting off stops it and keeps it off.
   While Shelly is closed, exec/write requests still wait for your approval in
   the app (and time out); reads from the signed snapshot and `git_status` work.
+
+### Removed
+
+- **Features that did nothing or could not be reached.** The unused GPU
+  terminal renderer, the old block-terminal shell and setup wizard, the A2A
+  server (off by default, one read-only skill), the plugin registry, the unused
+  Gemini sign-in helper, the `@git`, `@open`, `@browse`, `@codex`, `@plan`,
+  `@arena`, `@battle`, `@compare`, `@actions` and `@ci` prefixes (they had no
+  handler), and dormant internal modules.
+- **Settings with no effect.** Command Safety, CLI Approval Level
+  (Auto-approve), Experience Mode, AI Interpreter and Realtime Translate. No
+  protection changes: agent commands are always judged by the approval gate,
+  which never read these switches.
 
 ### Changed
 

@@ -1,7 +1,7 @@
 /**
  * components/config/ConfigTUI.tsx
  *
- * Settings TUI overlay triggered by `shelly config` in the pseudo-shell.
+ * Settings TUI overlay (gear button or `shelly config`).
  * Renders a scrollable list of key-value rows grouped into sections.
  * Tap a row to edit inline: TextInput for strings, toggle for booleans,
  * picker sheet for enums.
@@ -103,7 +103,6 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
       { key: 'themeEngine',    label: 'Color Theme', labelKey: 'settings.color_theme_label',      type: 'enum', options: ALL_THEMES, source: 'custom', description: 'WezTerm-style themes' },
       { key: 'terminalTheme',  label: 'Terminal Theme', labelKey: 'settings.terminal_theme_ansi_label',   type: 'enum', options: TERMINAL_THEME_NAMES, source: 'settings' },
       { key: 'fontFamily',     label: 'Font Family', labelKey: 'settings.font_family_label',      type: 'enum', options: ['jetbrains-mono', 'fira-code', 'source-code-pro', 'ibm-plex-mono', 'pixel-mplus', 'press-start-2p', 'silkscreen', 'dotgothic16'], source: 'cosmetic' },
-      { key: 'gpuRendering',   label: 'GPU Rendering', labelKey: 'settings.gpu_rendering_label',    type: 'boolean', source: 'settings' },
       { key: 'sttProvider', label: 'Speech-to-text', labelKey: 'settings.stt_provider_label', type: 'enum', options: ['auto', 'groq', 'ondevice'], source: 'settings', description: 'auto: Groq Whisper when a Groq key is set, otherwise free on-device recognition (no key, audio stays on the phone). groq / ondevice force one route.', descriptionKey: 'settings.stt_provider_desc' },
       { key: 'realtimeVoiceEnabled', label: 'Realtime Voice (Gemini Live)', labelKey: 'settings.realtime_voice_label', type: 'boolean', source: 'settings', description: 'Full-duplex voice (you can talk over the model) via the Gemini Live API instead of the default record/transcribe/speak flow. Uses your Gemini API key. Audio is billed per-token even on a free-tier key (unlike the default free flow) — off by default.', descriptionKey: 'settings.realtime_voice_desc' },
     ],
@@ -156,11 +155,10 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
       { key: 'agentApproveFromChatGpt', label: 'Approve Agents from ChatGPT', labelKey: 'settings.approve_from_chatgpt_label', type: 'boolean', source: 'settings', description: 'Allow an agent requested with `shelly agent add` (e.g. from the ChatGPT app via Codex remote control) to be approved from that conversation with `shelly agent confirm <requestId> <hash>`. The AI on the other side could run that command itself, so every such approval posts a notification with a one-tap Disable and is recorded in the chat. Off = approve only in Shelly or from its notification. Default on.' },
       { key: 'widgetAgentRegistrationNoConfirm', label: 'Widget No-Confirm Register', labelKey: 'settings.widget_no_confirm_label', type: 'boolean', source: 'settings', description: 'An "@agent …" command typed (or dictated) into the home-screen widget\'s ASK dialog registers immediately without the in-app confirmation step, and a notification reports what got registered. ONLY the widget ASK path is affected: "@agent" typed in the AI Pane still confirms. Commands with an unclear schedule, assumed values, or external-posting actions still open the normal in-app flow. Default off.' },
       // Master switch "Skip all approvals" (lib/approve-all-without-asking.ts).
-      // The ONLY place it can be turned on (lib/ui-only-settings.ts).
+      // The ONLY place it can be turned on.
       { key: 'approveAllWithoutAsking', label: 'Skip all approvals (dangerous)', labelKey: 'settings.approve_all_without_asking_label', type: 'boolean', source: 'settings', description: 'Answers every agent and MCP approval prompt with Allow, without showing it: CLI-step asks on runs you start from the app, per-run actions (draft, notify, webhook, API call, social post, CLI command, app intent), @agent registration typed in the AI Pane or widget, and MCP run_command / write_file / run_agent. Each one leaves a log line and an "All approvals skipped" line in the agent\'s chat. Still blocked or still asked: anything the safety gate refuses (CRITICAL commands, agent definitions and the policy file, your own deny / draft-only / ask rules), commands that read secrets, are destructive or name Shelly\'s own settings and keys, agents created or changed over MCP, agents that read web pages, URLs, notifications, the screen or DMs (prompt injection), notification-triggered and scheduled runs, `shelly agent add` requests, ClosePaw / DM / browser actions, and stale requests. Any mistake or injected instruction in an agent you start runs without you seeing it first. Only Settings can turn this on. Default off.', descriptionKey: 'settings.approve_all_without_asking_desc' },
       // POLICY-001 strangler flag (lib/agent-action-policy.ts). Tighten-only.
       { key: 'agentPolicyEngine', label: 'Agent Safety Rules (beta)', labelKey: 'settings.agent_policy_label', type: 'boolean', source: 'settings', description: 'Automatic runs (schedule / notification / boot) may only read, summarize, draft and notify — anything else needs your approval or is refused. Lets you add your own rules in chat ("お金が絡む操作は必ず聞いて"), and offers in chat to stop asking for an action you have approved 3 times. Rules can only make agents MORE careful. Default off.', descriptionKey: 'settings.agent_policy_desc' },
-      { key: 'a2aServerEnabled', label: 'A2A Server', labelKey: 'settings.a2a_server_label', type: 'boolean', source: 'settings', description: 'Exposes a read-only "list_agents" skill to A2A (Agent2Agent) protocol clients on the same network (Wi-Fi/VPN) — lets a PC-side agent ask what Shelly agents exist. Opens a real HTTP listener while the app is running. No run-triggering skill yet. Default off.', descriptionKey: 'settings.a2a_server_desc' },
       { key: 'mcpServerEnabled', label: 'MCP Server', labelKey: 'settings.mcp_server_label', type: 'boolean', source: 'settings', description: 'Exposes read-only tools (git status, agent list, repo list) to MCP clients (Claude Code, Claude Desktop) on the same network (Wi-Fi/VPN). Terminal output and exec/write are separate switches below. Requires the bearer token below in the client\'s MCP config. Default off.', descriptionKey: 'settings.mcp_server_desc' },
       { key: 'copyMcpToken', label: 'Copy MCP Token', labelKey: 'settings.mcp_token_copy_label', type: 'action', source: 'custom', actionLabel: 'Copy', actionLabelKey: 'settings.mcp_token_copy_action', description: 'Copies the bearer token an MCP client needs to authenticate — generates one on first use.', descriptionKey: 'settings.mcp_token_copy_desc' },
       { key: 'regenerateMcpToken', label: 'Regenerate MCP Token', labelKey: 'settings.mcp_token_regenerate_label', type: 'action', source: 'custom', actionLabel: 'Regenerate', actionLabelKey: 'settings.mcp_token_regenerate_action', description: 'Replaces the bearer token with a new one. Use this if the token may have leaked: the old token stops working immediately.', descriptionKey: 'settings.mcp_token_regenerate_desc' },
@@ -211,8 +209,6 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
       { key: 'teamMembers.perplexity', label: 'Perplexity', labelKey: 'settings.team_perplexity_label',   type: 'boolean', source: 'custom', description: 'Enable Perplexity in AI Pane' },
       { key: 'teamMembers.local',      label: 'Local LLM', labelKey: 'settings.team_local_label',    type: 'boolean', source: 'custom', description: 'Enable local LLM in AI Pane' },
       { key: 'defaultAgent',           label: 'Default Agent', labelKey: 'settings.default_agent_label', type: 'enum', options: ['codex'], source: 'settings' },
-      { key: 'experienceMode',         label: 'Experience Mode', labelKey: 'settings.experience_mode_label', type: 'enum', options: ['learning', 'standard', 'power'], source: 'settings' },
-      { key: 'autoApproveLevel',       label: 'CLI Approval Level', labelKey: 'settings.cli_approval_level_label', type: 'enum', options: ['safe', 'moderate', 'yolo'], source: 'settings', description: 'How much to auto-approve' },
     ],
   },
   {
@@ -240,8 +236,6 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
     icon: 'psychology',
     items: [
       { key: 'customContext', label: 'Custom System Prompt', labelKey: 'settings.custom_context_label', type: 'string', source: 'custom', description: 'Injected into AI context' },
-      { key: 'llmInterpreterEnabled', label: 'LLM Interpreter', labelKey: 'settings.llm_interpreter_label', type: 'boolean', source: 'settings' },
-      { key: 'realtimeTranslateEnabled', label: 'Realtime Translate', labelKey: 'settings.realtime_translate_label', type: 'boolean', source: 'settings' },
       { key: 'nacreBridgeEnabled', label: 'Nacre Bridge', labelKey: 'settings.nacre_bridge_label', type: 'boolean', source: 'settings', description: 'While Shelly is in the foreground, share your current directory, git branch, and safe recent command terms (never raw commands or secrets) with the Nacre IME to improve its conversion suggestions. Default on.', descriptionKey: 'settings.nacre_bridge_desc' },
     ],
   },
@@ -250,7 +244,6 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
     titleKey: 'settings.section_safety',
     icon: 'shield',
     items: [
-      { key: 'enableCommandSafety',  label: 'Command Safety', labelKey: 'settings.enable_safety',    type: 'boolean', source: 'settings' },
       { key: 'highContrastOutput',   label: 'High Contrast', labelKey: 'settings.high_contrast',     type: 'boolean', source: 'settings' },
       { key: 'notificationTriggerEnabled', label: 'Notification Triggers', labelKey: 'settings.notification_trigger_label', type: 'boolean', source: 'custom', description: 'Let agents fire when a notification arrives from a chosen app. Requires OS notification access (see below).' },
       { key: 'notificationOsAccess', label: 'Notification Access (OS)', labelKey: 'settings.notification_os_access_label', type: 'action', source: 'custom', actionLabel: 'Check / Grant' },

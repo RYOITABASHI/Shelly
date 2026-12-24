@@ -1,12 +1,5 @@
-jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
-  __esModule: true,
-  default: { scheduleAgent: jest.fn(), cancelAgent: jest.fn() },
-}));
-
 import * as fs from 'fs';
 import * as path from 'path';
-
-import { BOOT_AUTOSTART_ENABLED } from '@/lib/boot-autostart';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const withTerminalService = require('../../plugins/with-terminal-service.js');
@@ -31,10 +24,6 @@ describe('BOOT-AUTOSTART Manifest + native parity (production-default ON)', () =
   const module = read(
     'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/TerminalEmulatorModule.kt',
   );
-
-  it('ships enabled on the TS side', () => {
-    expect(BOOT_AUTOSTART_ENABLED).toBe(true);
-  });
 
   it('declares the two L1 permissions in app.config.ts', () => {
     expect(appConfig).toContain('RECEIVE_BOOT_COMPLETED');

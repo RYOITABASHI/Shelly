@@ -16,7 +16,6 @@ import {
   decideApproveAllActionApproval,
   type ApproveAllActionOpts,
 } from '@/lib/approve-all-without-asking';
-import { UI_ONLY_ENABLE_SETTINGS } from '@/lib/ui-only-settings';
 import {
   __resetHeadlessActionDrainForTests,
   drainHeadlessRunWithoutApproval,
@@ -338,8 +337,7 @@ describe('wiring', () => {
     expect(read('lib/i18n/locales/en.ts')).toContain('All approvals skipped: auto-allowed {{command}}');
   });
 
-  it('defaults off and is UI-only', () => {
+  it('defaults off', () => {
     expect(read('store/settings-store.ts')).toContain('approveAllWithoutAsking: false');
-    expect(UI_ONLY_ENABLE_SETTINGS.has('approveAllWithoutAsking')).toBe(true);
   });
 });

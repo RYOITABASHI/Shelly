@@ -2,9 +2,9 @@
  * hooks/use-mcp-server-bridge.ts — starts/stops the MCP protocol server.
  *
  * Mount once near the app root (see app/_layout.tsx), same convention as
- * use-a2a-bridge.ts / use-nacre-bridge.ts. Gated by
+ * use-nacre-bridge.ts. Gated by
  * settings.mcpServerEnabled (default OFF — opens a real network listener,
- * same reasoning as the A2A bridge). Owns wiring only: generating/loading
+ * opens a real HTTP listener). Owns wiring only: generating/loading
  * the pre-shared bearer token (lib/secure-store.ts, same encrypted storage
  * every other API key uses) the native server checks on every request,
  * starting the native long-lived server together with the RN-side

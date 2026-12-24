@@ -1,7 +1,7 @@
 /**
  * lib/optional-packs.ts — pack manifest data. Fable5 roadmap item #6
  * (on-demand optional-tool packs, dormant infra ahead of any real bundle
- * split). This suite locks down the shape every consumer (pseudo-shell.ts's
+ * split). This suite locks down the shape every consumer (the installer's
  * `shelly install`, optional-pack-installer.ts) depends on, plus the
  * build-time sha256 pinning (2026-10-29): CI writes
  * lib/optional-packs-pins.json before the APK build, and a pack is only

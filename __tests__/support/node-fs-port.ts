@@ -7,7 +7,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { FsPort } from '@/lib/event-queue/types';
+import { FsPort } from '@/lib/memory/types';
 
 export function makeNodeFsPort(): FsPort {
   return {
@@ -46,6 +46,6 @@ export function makeNodeFsPort(): FsPort {
   };
 }
 
-export function makeTmpDir(prefix = 'shelly-event-queue-'): string {
+export function makeTmpDir(prefix = 'shelly-fs-port-'): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }

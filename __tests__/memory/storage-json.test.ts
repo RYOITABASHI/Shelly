@@ -4,7 +4,7 @@ import * as path from 'path';
 import { JsonFileMemoryStorage, assertWithinRoot } from '@/lib/memory/storage-json';
 import { MemoryStore } from '@/lib/memory/memory-store';
 import { MEMORY_SCHEMA_VERSION, MemoryRecord } from '@/lib/memory';
-import { FakeClock } from '../support/event-queue-harness';
+import { FakeClock } from '../support/fake-clock';
 import { makeNodeFsPort, makeTmpDir } from '../support/node-fs-port';
 import { makeNodeEncryptionPort } from '../support/node-encryption-port';
 

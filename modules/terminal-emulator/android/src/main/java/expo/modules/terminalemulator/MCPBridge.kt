@@ -29,13 +29,6 @@ import java.util.concurrent.TimeUnit
  * Lifecycle: McpServerSupervisor owns starting, watching and restarting
  * this process (and McpServerService keeps the app process in the
  * foreground while it is wanted); this object only spawns / stops it.
- *
- * Structurally a near-duplicate of A2ABridge.kt (long-lived process, same
- * ProcessBuilder + linker64 spawn mechanics) —
- * kept as a separate class/process/port rather than merged into one server
- * because MCP and A2A are different protocols with different request
- * shapes; sharing a listener would mean branching protocol dispatch inside
- * one script for no real benefit at this scale. Revisit if both grow.
  */
 object MCPBridge {
     private const val TAG = "MCPBridge"

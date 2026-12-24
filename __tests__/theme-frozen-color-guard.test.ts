@@ -36,12 +36,6 @@ const HEX_ALLOWLIST: Record<string, [number, string]> = {
   'components/terminal/CommandKeyBar.tsx': [1, 'key bar matches the native terminal surface'],
   'components/layout/WorktreeAddModal.tsx': [2, 'agent identity colors (Codex green / None gray)'],
   'components/layout/CodexSessionsSection.tsx': [1, 'black scrim (withAlpha #000000) backdrop overlay'],
-  // Dead code — not imported anywhere in the app (kept for history; delete or theme before reviving).
-  'components/ChatOnboarding.tsx': [20, 'unreachable (no importers)'],
-  'components/StatusIndicator.tsx': [14, 'unreachable (no importers)'],
-  'components/SavepointBubble.tsx': [3, 'unreachable (no importers)'],
-  'components/DiffViewerModal.tsx': [6, 'only reachable via unreachable SavepointBubble; #00000088 scrim'],
-  'components/WebPreviewModal.tsx': [1, 'unreachable (no importers); #00000088 scrim'],
 };
 
 function walk(dir: string, out: string[] = []): string[] {

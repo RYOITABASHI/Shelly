@@ -71,6 +71,21 @@ describe('shared fixture = the TS code (the Kotlin copies are checked against th
     }
   });
 
+  it('STOP-ALL: same messages, refused before any routing, and running commands are killed', () => {
+    const ts = fs.readFileSync(path.join(ROOT, 'lib/mcp-server-bridge.ts'), 'utf8');
+    const decision = fs.readFileSync(path.join(KT_DIR, 'McpRawToolDecision.kt'), 'utf8');
+    for (const name of ['STOP_ALL_ERROR', 'STOP_ALL_KILLED_ERROR']) {
+      const text = new RegExp(`const val ${name} = "([^"]+)"`).exec(decision)![1];
+      expect(ts).toContain(`const ${name} = '${text}';`);
+    }
+    // Both paths run a raw command only through the runner STOP-ALL can kill.
+    const consumer = fs.readFileSync(path.join(KT_DIR, 'McpRawToolConsumer.kt'), 'utf8');
+    expect(consumer).toContain('IngressHaltCoordinator.execRaw(');
+    expect(consumer).not.toMatch(/ShellyJNI\.execSubprocess\("\/system\/bin\/linker64", bashPath, libPath, homePath, script/);
+    const halt = fs.readFileSync(path.join(KT_DIR, 'IngressHaltCoordinator.kt'), 'utf8');
+    expect(halt).toContain('attempt("MCP commands") { ShellyJNI.stopHaltableExecs(); true }');
+  });
+
   it('every Kotlin copy carries a KEEP IN SYNC note naming its source', () => {
     const kt = fs.readFileSync(path.join(KT_DIR, 'McpRawToolDecision.kt'), 'utf8');
     for (const src of ['MCP_SHELLY_LAZY_FN', 'mcpIngressEnvPrefix', 'shellQuote', 'runMcpCommand', 'normalizePath', 'resolveWriteTarget', 'snapshotMac', 'policySealAccepts', 'lib/agent-add-queue.ts']) {

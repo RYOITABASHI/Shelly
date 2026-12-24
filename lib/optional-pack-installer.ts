@@ -2,8 +2,7 @@
  * lib/optional-pack-installer.ts — download + verify + extract for `shelly install <pack>`.
  *
  * Fable5 roadmap item #6 (on-demand optional-tool packs). Driven by the
- * `$HOME/bin/shelly` shim through app/_layout.tsx's command-queue bridge
- * (and by the legacy lib/pseudo-shell.ts handler). Reuses the Android
+ * `$HOME/bin/shelly` shim through app/_layout.tsx's command-queue bridge. Reuses the Android
  * DownloadManager path the in-app updater uses (`setDestinationInExternalFilesDir`)
  * via these native bridge methods:
  *

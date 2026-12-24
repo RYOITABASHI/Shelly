@@ -81,18 +81,9 @@ async function resolveGitContext(
 /**
  * Recent command strings for a session, most-recent-first.
  *
- * On-device testing (2026-08-30) found `session.commandHistory` never
- * reflects real usage: it's only ever written by terminal-store's own
- * `runCommand()`, which is the OLD block-terminal UI's (TerminalBlock.tsx /
- * FirstMateOverlay.tsx) choke point. The actual terminal UI in the app today
- * — NativeTerminalView, PTY-direct — writes typed input straight to the PTY
- * fd and never calls `runCommand()` (see TerminalPane.tsx's `onBlockCompleted`
- * handler, which instead appends to `session.entries` via `addEntryBlock()`
- * and calls `learnFromCommand()` as ITS OWN separate choke point — the exact
- * same architectural split lib/agent-suggestion-engine.ts already hit for
- * profile learning). Reading `commandHistory` alone meant `terms` stayed
- * permanently empty and never updated for anyone actually typing in the
- * terminal, which is the common case. Read both: `entries` (real native
+ * NativeTerminalView writes typed input straight to the PTY fd, so real usage
+ * only shows up in `session.entries` (TerminalPane.tsx's `onBlockCompleted` ->
+ * `addEntryBlock()`), not in `session.commandHistory`. Read both: `entries` (real native
  * usage) and `commandHistory` (legacy block-UI, kept for completeness).
  */
 function recentCommands(session: TabSession | undefined): string[] {

@@ -1,6 +1,5 @@
 package expo.modules.terminalview
 
-import android.app.ActivityManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -18,8 +17,6 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
-import expo.modules.terminalview.gl.GLTerminalView
-import expo.modules.terminalview.gl.GLTerminalRenderer
 import com.termux.terminal.TerminalColors
 import com.termux.terminal.TerminalSession
 import com.termux.terminal.TextStyle
@@ -125,8 +122,6 @@ class ShellyTerminalView(
     private var isViewVisible = true
     private var currentSessionId: String? = null
     private var currentShellySession: ShellyTerminalSession? = null
-    private var glTerminalView: GLTerminalView? = null
-    private var useGPU = false
     // Monotonic timestamp of the last showKeyboardWhenServed call —
     // used to debounce the triple-dispatch described in the companion
     // object. SystemClock.uptimeMillis() is monotonic and not affected
@@ -302,23 +297,6 @@ class ShellyTerminalView(
         terminalView.setTextSize(defaultPx)
         terminalView.setTypeface(defaultTypeface)
 
-        // Wire block start detection for GL renderer
-        blockDetector.onBlockStarted = lambda@{ command ->
-            val gl = glTerminalView ?: return@lambda
-            val emulator = terminalView.mEmulator ?: gl.renderer.session?.terminalSession?.emulator ?: return@lambda
-            val cursorRow = emulator.getCursorRow()
-            val topRow = emulator.screen.activeTranscriptRows
-            val absoluteRow = topRow + cursorRow
-
-            gl.renderer.addBlock(GLTerminalRenderer.BlockRange(
-                commandStartRow = absoluteRow,
-                outputStartRow = absoluteRow + 1,
-                endRow = -1, exitCode = -1,
-                command = command,
-                isCollapsed = false, isRunning = true
-            ))
-        }
-
         Log.i(TAG, "init: TerminalView added as direct child")
     }
 
@@ -370,7 +348,6 @@ class ShellyTerminalView(
                 applyTerminalSurface()
                 terminalView.updateSize()
                 terminalView.invalidate()
-                glTerminalView?.requestRender()
                 invalidate()
             }
         }, RESIZE_DEBOUNCE_MS)
@@ -397,16 +374,9 @@ class ShellyTerminalView(
         attachedOutputDeltaCallback = outputDeltaCallback
         shellySession.onOutputDelta = outputDeltaCallback
 
-        if (useGPU && glTerminalView != null) {
-            glTerminalView?.attachSession(shellySession, inputHandler)
-            shellySession.onScreenUpdateCallback = {
-                glTerminalView?.post { glTerminalView?.renderer?.onScreenUpdated() }
-            }
-        } else {
-            terminalView.attachSession(shellySession.terminalSession)
-            shellySession.onScreenUpdateCallback = {
-                terminalView.post { terminalView.onScreenUpdated() }
-            }
+        terminalView.attachSession(shellySession.terminalSession)
+        shellySession.onScreenUpdateCallback = {
+            terminalView.post { terminalView.onScreenUpdated() }
         }
 
         syncEmulatorThemeColors(shellySession)
@@ -599,10 +569,6 @@ class ShellyTerminalView(
 
     private fun applyContrastPolicy() {
         terminalView.setContrastPolicy(minimumContrastRatio, contrastBackground)
-        val ratio = minimumContrastRatio
-        glTerminalView?.let { glView ->
-            glView.queueEvent { glView.renderer.setMinimumContrast(ratio) }
-        }
     }
 
     private fun applyTerminalSurface() {
@@ -623,7 +589,7 @@ class ShellyTerminalView(
         // process-global COLOR_SCHEME.mDefaultColors / this emulator's
         // mCurrentColors[0]/[COLOR_INDEX_BACKGROUND] carry whatever the last
         // theme apply or mode toggle left behind — any future palette read
-        // (OSC 10/11 reports, GL snapshot copies, new render paths) would
+        // (OSC 10/11 reports, new render paths) would
         // observe toggle-history-dependent values instead of the documented
         // opaque-black policy.
         TerminalColors.COLOR_SCHEME.mDefaultColors[0] = OPAQUE_TERMINAL_BACKGROUND
@@ -631,20 +597,6 @@ class ShellyTerminalView(
         terminalView.mEmulator?.mColors?.mCurrentColors?.let { colors ->
             colors[0] = OPAQUE_TERMINAL_BACKGROUND
             colors[TextStyle.COLOR_INDEX_BACKGROUND] = OPAQUE_TERMINAL_BACKGROUND
-        }
-        val colorsForGl = (terminalView.mEmulator?.mColors?.mCurrentColors ?: TerminalColors.COLOR_SCHEME.mDefaultColors).copyOf()
-        glTerminalView?.let { glView ->
-            // GLSurfaceView transparency does not reliably reveal RN wallpaper
-            // content beneath it. Keep GPU terminals opaque until the GL
-            // compositor path is verified on-device.
-            colorsForGl[0] = OPAQUE_TERMINAL_BACKGROUND
-            colorsForGl[TextStyle.COLOR_INDEX_BACKGROUND] = OPAQUE_TERMINAL_BACKGROUND
-            glView.alpha = 1f
-            glView.setBackgroundColor(OPAQUE_TERMINAL_BACKGROUND)
-            glView.setTransparentBackground(false)
-            glView.queueEvent {
-                glView.renderer.updateAnsiColors(colorsForGl)
-            }
         }
         terminalView.invalidate()
         invalidate()
@@ -664,18 +616,7 @@ class ShellyTerminalView(
         setBackgroundColor(OPAQUE_TERMINAL_BACKGROUND)
         terminalView.setBackgroundColor(OPAQUE_TERMINAL_BACKGROUND)
         terminalView.setTransparentBackground(false)
-        val colorsForGl = (terminalView.mEmulator?.mColors?.mCurrentColors ?: TerminalColors.COLOR_SCHEME.mDefaultColors).copyOf()
-        glTerminalView?.let { glView ->
-            glView.alpha = 1f
-            glView.setBackgroundColor(OPAQUE_TERMINAL_BACKGROUND)
-            glView.queueEvent {
-                glView.renderer.updateAnsiColors(colorsForGl)
-            }
-        }
         terminalView.invalidate()
-        // GPU path (when gpuRendering=true): keep the GLSurfaceView and
-        // renderer clearColor opaque black as well.
-        glTerminalView?.setTransparentBackground(false)
         invalidate()
     }
 
@@ -771,48 +712,6 @@ class ShellyTerminalView(
         try {
             TerminalImeHostView.unbindIfActive(terminalView)
         } catch (_: Throwable) { /* best-effort; do not fail teardown */ }
-    }
-
-    fun setGpuRendering(enabled: Boolean) {
-        if (enabled == useGPU) return
-        useGPU = enabled && checkGLES30Support()
-
-        if (useGPU) {
-            if (glTerminalView == null) {
-                glTerminalView = GLTerminalView(context).apply {
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                }
-                addView(glTerminalView)
-                applyContrastPolicy()
-            }
-            terminalView.visibility = View.GONE
-            glTerminalView?.visibility = View.VISIBLE
-
-            currentShellySession?.let { session ->
-                glTerminalView?.attachSession(session, inputHandler)
-            }
-
-            glTerminalView?.onBlockLongPressEvent = { command, startRow, endRow, exitCode ->
-                onBlockLongPress(mapOf(
-                    "command" to command,
-                    "startRow" to startRow,
-                    "endRow" to endRow,
-                    "exitCode" to exitCode
-                ))
-            }
-        } else {
-            terminalView.visibility = View.VISIBLE
-            glTerminalView?.visibility = View.GONE
-        }
-        applyTerminalSurface()
-    }
-
-    private fun checkGLES30Support(): Boolean {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        return (am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) >= 0x30000
     }
 
     // ===== View Commands =====
@@ -942,21 +841,15 @@ class ShellyTerminalView(
     }
 
     fun scrollToRowCommand(row: Int) {
-        glTerminalView?.scrollToRow(row) ?: run {
-            terminalView.setTopRow(-row)
-            terminalView.invalidate()
-        }
+        terminalView.setTopRow(-row)
+        terminalView.invalidate()
     }
 
     fun refreshScreenCommand() {
         applyTerminalSurface()
-        if (useGPU && glTerminalView != null) {
-            glTerminalView?.post { glTerminalView?.renderer?.onScreenUpdated() }
-        } else {
-            terminalView.post {
-                terminalView.onScreenUpdated()
-                terminalView.invalidate()
-            }
+        terminalView.post {
+            terminalView.onScreenUpdated()
+            terminalView.invalidate()
         }
     }
 
@@ -1049,7 +942,6 @@ class ShellyTerminalView(
     private val onSelectionModeChanged by EventDispatcher()
     private var lastScrollActivityEmitMs = 0L
     private var selectionModeActive = false
-    private val onBlockLongPress by EventDispatcher()
     private val onBlockCompleted by EventDispatcher()
     // 2026-08-09 on-device QA finding (docs/superpowers/DEFERRED.md): the
     // "onUrlDetected" wire-format string was already registered in

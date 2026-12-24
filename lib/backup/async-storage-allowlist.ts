@@ -44,7 +44,7 @@ export const ASYNC_STORAGE_RESTORE_ALLOWLIST: readonly string[] = Object.freeze(
   '@shelly/dotfiles_include_agent_data',
   '@shelly/setup_wizard_complete', // permission prompts are re-checked every launch anyway
   '@shelly/locale',
-  '@shelly/plugins', // enabled/disabled flags only, never handler code
+  '@shelly/plugins', // written by older builds; harmless
   '@shelly/custom-context',
   '@shelly/theme',
   '@shelly/custom_themes',

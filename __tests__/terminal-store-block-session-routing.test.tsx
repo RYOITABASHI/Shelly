@@ -38,8 +38,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 // Same rationale as __tests__/ai-pane-dispatch-interaction-order.test.tsx:
 // the real TerminalEmulatorModule's bottom-of-file `requireNativeModule`
 // throws under Jest (no native module registered). terminal-store.ts only
-// reaches it transitively (via hooks/use-native-exec.ts and
-// lib/pseudo-shell.ts) — addEntryBlock itself never calls it.
+// reaches it transitively (via hooks/use-native-exec.ts) — addEntryBlock itself never calls it.
 jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
   __esModule: true,
   default: {
@@ -52,12 +51,6 @@ jest.mock('@/hooks/use-native-exec', () => ({
   execCommand: jest.fn(async () => ({ exitCode: 0, stdout: '', stderr: '' })),
 }));
 
-// Wholesale mock — addEntryBlock never touches the pseudo-shell / workflow /
-// skill-import subsystem; only runCommand()'s `shelly ...` routing does, and
-// no test below calls runCommand. Mocked to keep the import graph light.
-jest.mock('@/lib/pseudo-shell', () => ({
-  executeCommand: jest.fn(async () => ({ lines: [], newState: { cwd: '/', env: {}, history: [] } })),
-}));
 
 jest.mock('@/lib/user-profile', () => ({
   learnFromCommand: jest.fn(async () => {}),

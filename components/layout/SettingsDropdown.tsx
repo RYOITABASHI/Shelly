@@ -1412,7 +1412,6 @@ const DEFAULT_AGENT_OPTIONS: { value: 'cerebras' | 'groq' | 'codex'; label: stri
 const AgentsSection = React.memo(function AgentsSection({ visible }: { visible: boolean }) {
   const { t } = useTranslation();
   const defaultAgent = useSettingsStore((s) => s.settings.defaultAgent);
-  const autoApproveLevel = useSettingsStore((s) => s.settings.autoApproveLevel);
   const cloudConsent = useSettingsStore((s) => s.settings.autonomousCloudConsent ?? false);
   const cloudExhaustion = useSettingsStore((s) => s.settings.autonomousCloudOnExhaustion ?? 'escalate');
   const optimisticWrites = useSettingsStore((s) => s.settings.agentOptimisticWorkspaceWrites === true);
@@ -1453,13 +1452,6 @@ const AgentsSection = React.memo(function AgentsSection({ visible }: { visible: 
 
   const currentLabel =
     DEFAULT_AGENT_OPTIONS.find((o) => o.value === defaultAgent)?.label ?? 'Codex';
-
-  const toggleAutoApprove = () => {
-    const next = autoApproveLevel === 'none' ? 'safe' : 'none';
-    updateSettings({ autoApproveLevel: next as any });
-  };
-
-  const autoOn = autoApproveLevel !== 'none';
 
   // N1: enabling autonomous cloud needs informed consent — an unattended agent
   // will spend your cloud quota/cost without asking each time.
@@ -1685,24 +1677,6 @@ const AgentsSection = React.memo(function AgentsSection({ visible }: { visible: 
       <Text style={[styles.apiKeyHint, { marginTop: 2, marginBottom: 6, color: C.text2 }]}>
         {companionBrainAuto ? t('agents.companion_brain_hint_auto') : t('agents.companion_brain_hint_local')}
       </Text>
-      <Row label={t('agents.auto_approve')}>
-        <Pressable
-          style={[
-            styles.switchTrack,
-            { backgroundColor: autoOn ? withAlpha(C.accent, 0.36) : C.border },
-          ]}
-          onPress={toggleAutoApprove}
-          hitSlop={4}
-        >
-          <View
-            style={[
-              styles.switchThumb,
-              { backgroundColor: autoOn ? C.accent : C.text2 },
-              autoOn && { alignSelf: 'flex-end' },
-            ]}
-          />
-        </Pressable>
-      </Row>
       <Row label={t('agents.autonomous_cloud')}>
         <Pressable
           style={[

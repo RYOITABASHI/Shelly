@@ -80,7 +80,6 @@ export interface NativeTerminalViewProps extends ViewProps {
   cursorShape?: CursorShape;
   cursorBlink?: boolean;
   colorScheme?: Record<string, string>;
-  gpuRendering?: boolean;
   /**
    * Kept for native ABI compatibility. Android terminal panes are forced
    * opaque black so session attach, prompt paint, and IME resize cannot

@@ -19,7 +19,6 @@ class BlockDetector(
     private val onBlockCompleted: (block: CommandBlock) -> Unit,
     private val idleTimeoutMs: Long = 2000L
 ) {
-    var onBlockStarted: ((command: String) -> Unit)? = null
     data class CommandBlock(
         val command: String,
         val output: String,
@@ -181,8 +180,6 @@ class BlockDetector(
                 }
                 OscMarkerType.COMMAND -> {
                     state = State.COMMAND
-                    // Fire onBlockStarted for GL renderer
-                    onBlockStarted?.invoke(currentCommand.toString().trim())
                 }
                 OscMarkerType.OUTPUT -> {
                     state = State.OUTPUT

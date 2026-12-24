@@ -80,9 +80,6 @@ jest.mock('@/hooks/use-native-exec', () => ({
   execCommand: (...args: unknown[]) => mockExecCommand(...args),
 }));
 
-jest.mock('@/lib/pseudo-shell', () => ({
-  executeCommand: jest.fn(async () => ({ lines: [], newState: { cwd: '/', env: {}, history: [] } })),
-}));
 
 jest.mock('@/lib/user-profile', () => ({
   learnFromCommand: jest.fn(async () => {}),
@@ -195,9 +192,6 @@ jest.mock('@/components/terminal/ProcessGuardModal', () => ({
   ProcessGuardModal: 'ProcessGuardModal',
 }));
 
-jest.mock('@/components/terminal/FirstMateOverlay', () => ({
-  FirstMateOverlay: 'FirstMateOverlay',
-}));
 
 jest.mock('@/lib/process-guard', () => ({
   isProcessKill: jest.fn(() => false),

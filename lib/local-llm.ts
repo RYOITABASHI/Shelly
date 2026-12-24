@@ -1153,7 +1153,7 @@ export async function orchestrateChatStream(
   // まずローカルLLMで応答を試みる（応答テキストが表示されない問題を防止）。
   // delegatedCommandが必要な場合はフォールバックで処理する。
   if (routing.tool !== 'local-llm') {
-    // code/research系: delegatedCommandを返しつつ、AiBlockにもルーティング情報を載せる
+    // code/research系: delegatedCommandを返す
     const result = await orchestrateTask(userInput, config, conversationHistory, projectContext, userProfileSummary, customContext, toolStatuses, defaultAgent);
     // orchestrateTaskがlocal_llmで応答を返した場合はonChunk経由で渡す
     if (result.handledBy === 'local_llm' && result.response) {

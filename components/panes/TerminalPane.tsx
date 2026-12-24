@@ -43,7 +43,6 @@ import { PreviewBanner } from '@/components/terminal/PreviewBanner';
 import { PreviewTabs } from '@/components/preview/PreviewTabs';
 import { usePreviewStore } from '@/store/preview-store';
 import { ProcessGuardModal } from '@/components/terminal/ProcessGuardModal';
-import { FirstMateOverlay } from '@/components/terminal/FirstMateOverlay';
 import { isProcessKill } from '@/lib/process-guard';
 import { getTerminalTheme } from '@/lib/terminal-theme';
 import { parseHexColor, resolveTerminalMinimumContrast } from '@/lib/terminal-contrast';
@@ -489,9 +488,6 @@ export default function TerminalScreen() {
   const [showProcessGuard, setShowProcessGuard] = useState(false);
   const killCountRef = useRef(0);
 
-  // FirstMate: first-time onboarding overlay
-  const [showFirstMate, setShowFirstMate] = useState(false);
-
   // Block History panel toggle
   const [showBlockHistory, setShowBlockHistory] = useState(false);
   // Block History FAB visibility: bumped on scrollback scroll / terminal taps
@@ -504,8 +500,6 @@ export default function TerminalScreen() {
   useEffect(() => {
     setTerminalSelectionActive(false);
   }, [activeSessionRecordId]);
-
-  const showSetupOverlay = false; // Setup now runs directly on PTY, no overlay needed
 
   // Scroll state — show FAB when user scrolls up
   const [isScrolledUp, setIsScrolledUp] = useState(false);
@@ -1266,16 +1260,6 @@ export default function TerminalScreen() {
     activeSession?.isAlive,
   ]);
 
-  // FirstMate disabled — CLI tools are pre-installed, MOTD is sufficient
-  // useEffect(() => {
-  //   if (isConnected && !firstMateChecked.current) {
-  //     firstMateChecked.current = true;
-  //     shouldShowFirstMate().then((show) => {
-  //       if (show) setShowFirstMate(true);
-  //     });
-  //   }
-  // }, [isConnected]);
-
   // Japanese input proxy removed — NativeTerminalView handles inline JP input
 
   // Terminal ANSI palette follows Terminal Theme only. App chrome/UI theme
@@ -1515,7 +1499,6 @@ export default function TerminalScreen() {
             cursorShape={settings.cursorShape || 'block'}
             cursorBlink={true}
             colorScheme={terminalColorScheme}
-            gpuRendering={settings.gpuRendering ?? false}
             // Opaque by default; transparent only when the user explicitly
             // opted in (settings.terminalWallpaperTransparency) AND a
             // wallpaper is actually set — see terminalPaneBg's comment above
@@ -1585,17 +1568,11 @@ export default function TerminalScreen() {
                 const trimmedCmd = command.trim();
 
                 // 2026-08-07 on-device QA finding (docs/superpowers/DEFERRED.md):
-                // store/terminal-store.ts's runCommand() records this same
-                // choke point for the OLD block-terminal UI (TerminalBlock.tsx /
-                // FirstMateOverlay.tsx), but NativeTerminalView writes typed
-                // input straight to the PTY fd and never calls runCommand() —
-                // so lib/agent-suggestion-engine.ts's profile-driven suggestions
-                // (which need learnFromCommand's top-command/skill-detection
-                // stats) could never accumulate from real usage of the terminal
-                // people actually type in. onBlockCompleted is already the
-                // earliest JS-visible point a completed native command reaches
-                // (see bug #59 below), so it doubles as this store's choke
-                // point too. Fire-and-forget, same as terminal-store's own call.
+                // NativeTerminalView writes typed input straight to the PTY fd,
+                // so onBlockCompleted is the earliest JS-visible point a
+                // completed native command reaches (see bug #59 below).
+                // lib/agent-suggestion-engine.ts's profile-driven suggestions
+                // need learnFromCommand's stats from it. Fire-and-forget.
                 void learnFromCommand(trimmedCmd).catch(() => {});
 
                 // bug #59: Intercept @mention commands (@agent / ...)
@@ -1735,14 +1712,9 @@ export default function TerminalScreen() {
           {/* Panel Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: c.surface }}>
             <Text style={{ color: c.foreground, fontFamily: 'JetBrainsMono_400Regular', fontSize: 13, fontWeight: '700', flex: 1 }}>
-              {showSetupOverlay ? 'Setup' : 'Block History'}
+              Block History
             </Text>
-            <TouchableOpacity onPress={() => {
-              setShowBlockHistory(false);
-              if (showSetupOverlay) {
-                useTerminalStore.getState().setShowSetupOverlay(false);
-              }
-            }} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <TouchableOpacity onPress={() => setShowBlockHistory(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <MaterialIcons name="close" size={20} color={c.muted} />
             </TouchableOpacity>
           </View>
@@ -1828,12 +1800,6 @@ export default function TerminalScreen() {
           killCountRef.current = 0;
           useFocusStore.getState().requestTerminalRefocus();
         }}
-      />
-
-      {/* FirstMate Overlay — first-time onboarding */}
-      <FirstMateOverlay
-        visible={showFirstMate}
-        onClose={() => setShowFirstMate(false)}
       />
 
       {/* Error: show status when session is not alive and not connecting */}

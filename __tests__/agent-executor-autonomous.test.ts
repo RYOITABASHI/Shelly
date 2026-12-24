@@ -87,8 +87,8 @@ describe('generateRunScript — free-cloud tier backends (Cerebras / Groq, ③b)
   });
 });
 
-// DEFERRED.md item 8 (2026-08-10 audit): OpenRouter had a model-router registry
-// entry and an AI Pane chat client, but no agent-executor dispatch case at
+// DEFERRED.md item 8 (2026-08-10 audit): OpenRouter had
+// an AI Pane chat client, but no agent-executor dispatch case at
 // all — an agent whose tool resolved to 'openrouter' hit no matching arm in
 // generateToolCommand's switch. Mirrors the Cerebras/Groq describe block
 // immediately above exactly (same OpenAI-compatible dispatch shape via

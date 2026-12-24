@@ -30,7 +30,6 @@ import { reconcileApiKeysToEnv } from "@/lib/agent-env-sync";
 import { t as translateStatic, useI18n, useTranslation } from '@/lib/i18n';
 import { useThemeStore } from '@/lib/theme-engine';
 import { useA11yStore } from '@/lib/accessibility';
-import { usePluginStore } from '@/lib/plugin-api';
 import { useCosmeticStore } from '@/store/cosmetic-store';
 import { useSettingsStore } from '@/store/settings-store';
 import { useThemeVersionStore } from '@/store/theme-version-store';
@@ -75,7 +74,6 @@ import { detectCodexApprovalPrompt, detectCodexInteractivePrompt } from '@/lib/c
 import { execCommand } from '@/hooks/use-native-exec';
 import { useTelegramInbound } from '@/hooks/use-telegram-inbound';
 import { useNacreBridge } from '@/hooks/use-nacre-bridge';
-import { useA2ABridge } from '@/hooks/use-a2a-bridge';
 import { useMCPServerBridge } from '@/hooks/use-mcp-server-bridge';
 import { startMcpApprovalForegrounding } from '@/lib/mcp-approval-foregrounding';
 import TerminalEmulator from '@/modules/terminal-emulator/src/TerminalEmulatorModule';
@@ -434,10 +432,6 @@ export default function RootLayout() {
   // terminal context with the Nacre IME via shared storage. No-op when
   // settings.nacreBridgeEnabled is off. See hooks/use-nacre-bridge.ts.
   useNacreBridge();
-  // A2A (Agent2Agent) protocol server: exposes a read-only list_agents
-  // skill to LAN/VPN clients. No-op when settings.a2aServerEnabled is off
-  // (the default). See hooks/use-a2a-bridge.ts.
-  useA2ABridge();
   useEffect(startMcpApprovalForegrounding, []);
   // MCP (Model Context Protocol) server: exposes read-only tools
   // (read_terminal_output, git_status, list_agents, list_repos) to MCP
@@ -751,8 +745,6 @@ export default function RootLayout() {
     logInfo('RootLayout', 'Loaded: theme');
     useA11yStore.getState().loadConfig();
     logInfo('RootLayout', 'Loaded: a11y');
-    usePluginStore.getState().loadPlugins();
-    logInfo('RootLayout', 'Loaded: plugins');
     useCosmeticStore.getState().loadCosmetics();
     logInfo('RootLayout', 'Loaded: cosmetics');
     useDmPairingStore.getState().loadPairings();
@@ -2082,10 +2074,7 @@ export default function RootLayout() {
     // `shelly config` typed into the real, native PTY terminal used to be a
     // silent no-op (exit 0, no UI reaction) — the native `$HOME/bin/shelly`
     // shim (HomeInitializer.kt, SHELLY_HELPER_SHIM) only recognized the
-    // `scouter` subcommand; lib/pseudo-shell.ts's `config`/`workflow`/`voice`
-    // handling is a separate JS-side implementation only reachable from the
-    // legacy block-terminal's runCommand(), which the native PTY terminal
-    // never calls. Same shell->RN bridge shape as the deep-link queue above:
+    // `scouter` subcommand. Same shell->RN bridge shape as the deep-link queue above:
     // the shim now appends "config" to this file, drained here.
     // 2026-08-25 on-device QA finding (docs/superpowers/DEFERRED.md): `shelly
     // install <pack>` (lib/optional-packs.ts's on-demand tool packs) has the

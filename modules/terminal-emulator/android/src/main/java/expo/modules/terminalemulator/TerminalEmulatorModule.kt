@@ -805,21 +805,6 @@ class TerminalEmulatorModule : Module() {
             SpeechRecognizerBridge.cancel(sessionId)
         }
 
-        // A2A (Agent2Agent) protocol server — see A2ABridge.kt.
-        AsyncFunction("startA2AServer") {
-            val context = appContext.reactContext
-                ?: throw IllegalStateException("no react context")
-            A2ABridge.start(context)
-        }
-
-        AsyncFunction("stopA2AServer") {
-            A2ABridge.stop()
-        }
-
-        AsyncFunction("isA2AServerRunning") {
-            A2ABridge.isRunning()
-        }
-
         // MCP (Model Context Protocol) server — see MCPBridge.kt and
         // McpServerSupervisor.kt (which owns the process lifecycle and the
         // McpServerService foreground service).
@@ -1661,6 +1646,31 @@ class TerminalEmulatorModule : Module() {
 
         AsyncFunction("ingressInstallGate") { callId: String ->
             IngressHaltCoordinator.installGate(requireReactContext(), callId, start = false)
+        }
+
+        // STOP-ALL as every MCP op sees it (unreadable state counts as stopped).
+        AsyncFunction("ingressHalted") {
+            IngressHaltCoordinator.halted(requireReactContext())
+        }
+
+        // An approved MCP run_command (lib/mcp-server-bridge.ts runMcpCommand):
+        // execCommand's serial lane, refused at the fork while STOP-ALL is
+        // on and killed when it is turned on.
+        AsyncFunction("execMcpCommand") Coroutine { command: String, timeoutMs: Int ->
+            // Before the wait for the lane: STOP-ALL then RESUME meanwhile still refuses it.
+            val accepted = IngressHaltCoordinator.generation()
+            val context = requireReactContext()
+            val libPath = LibExtractor.ensureExtracted(context).first.absolutePath
+            val bashPath = LibExtractor.getBashPath(context)
+            val homePath = HomeInitializer.getHomeDir(context).absolutePath
+            NativeExecEnvironment.seedTls(context, homePath)
+            val wrapped = NativeExecEnvironment.wrap(libPath, homePath, command)
+            val ran = ExecLanes.named(null).withPermit {
+                withContext(Dispatchers.IO) {
+                    IngressHaltCoordinator.execRaw(context, bashPath, libPath, homePath, wrapped, timeoutMs, accepted)
+                }
+            }
+            mapOf("exitCode" to ran.output[0].toInt(), "stdout" to ran.output[1], "stderr" to ran.output[2], "started" to ran.started, "halted" to ran.halted)
         }
 
         AsyncFunction("ingressHandoffLive") { callId: String ->

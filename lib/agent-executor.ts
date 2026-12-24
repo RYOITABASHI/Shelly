@@ -13,8 +13,6 @@ import { getHomePath } from '@/lib/home-path';
 import { evaluateAgentActionCommand } from './agent-action-safety';
 import { buildAgentPolicy } from './agent-policy';
 import { validateWorkspaceRoot } from './agent-boundary-policy';
-import { compareRouteDecision } from './model-router';
-import { logInfo, logWarn } from './debug-logger';
 import {
   MAX_PROMPT_CHARS,
   MAX_RESULT_CARRY_CHARS,
@@ -40,65 +38,6 @@ import { isSafeConnectorId, socialConnectorEnvPrefix } from './social-connectors
 import { redactSecretsText } from './redact-secrets';
 import { isReversibleActionType } from './agent-reversible-action-types';
 import { applyContinuousProviderPolicy, PAID_API_TOOL_TYPES } from './agent-continuous';
-
-// MODEL-001 Phase A shadow instrumentation (read-only, observational only —
-// see lib/model-router/shadow.ts and lib/model-router/wiring.ts). This wires
-// the dormant shadow comparator into the ONE real production call site of
-// resolveAgentRoute (generateRunScript below) so it starts accumulating real
-// live/shadow parity evidence ahead of any future cutover decision
-// (wiring.ts §MIGRATION). It changes NOTHING about which tool a run actually
-// uses — MODEL_ROUTER_ENABLED stays false and `routeResolution` below is
-// untouched by this call. A running in-memory count (reset on process
-// restart — this is diagnostic signal, not a persisted metric) is logged
-// alongside each comparison so per-run log lines can be read as a trend.
-const modelRouterShadowStats = { total: 0, unexpectedDivergences: 0 };
-
-/**
- * Run the dormant MODEL-001 shadow comparator against the same Agent the live
- * resolveAgentRoute() call just resolved, and log the STRUCTURE of the result
- * (tool-type enums, guard/route labels, rejection reasons, boolean
- * requirements) — never the agent's prompt/description/action text, which
- * lib/debug-logger.ts's logInfo/logWarn additionally redact via
- * redactSecrets() as defense in depth. Errors inside the shadow path (a bug
- * in dormant/experimental code) are caught here and MUST NOT propagate — a
- * failure in this function can never break the real agent run that called it.
- */
-function runModelRouterShadowComparison(agent: Agent): void {
-  try {
-    const result = compareRouteDecision(agent);
-    modelRouterShadowStats.total += 1;
-    const summary = {
-      liveTool: result.live.tool.type,
-      liveGuard: result.live.decision.guard,
-      liveRoute: result.live.decision.route,
-      shadowTool: result.shadow.chosen?.toolType ?? null,
-      shadowRejectedReasons: result.shadow.rejected.map((r) => r.reason),
-      requirements: result.requirements,
-      secretInvariantHolds: result.secretInvariantHolds,
-      knownDivergence: result.knownDivergence,
-      totalComparisons: modelRouterShadowStats.total,
-    };
-    if (result.unexpectedDivergence) {
-      // THE interesting signal per shadow.ts's own classification — live chose
-      // a tool the dormant MODEL-001 selector considers structurally
-      // ineligible, or vice versa. Expected/intentional divergences (manual
-      // pin, autonomous policy, configured-tool passthrough, affinity
-      // ranking, secret-fail-closed-deny) are logged at info level only.
-      modelRouterShadowStats.unexpectedDivergences += 1;
-      logWarn('ModelRouterShadow', 'unexpected live/shadow routing divergence', {
-        ...summary,
-        unexpectedDivergence: result.unexpectedDivergence,
-        totalUnexpectedDivergences: modelRouterShadowStats.unexpectedDivergences,
-      });
-    } else {
-      logInfo('ModelRouterShadow', 'shadow comparison complete', summary);
-    }
-  } catch (error) {
-    // Dormant/experimental code must never be able to take down a live agent
-    // run — swallow and log, don't rethrow.
-    logWarn('ModelRouterShadow', 'shadow comparator threw — ignored, live route unaffected', error);
-  }
-}
 
 const MAX_CONCURRENT = 2;
 
@@ -1296,11 +1235,6 @@ export function generateRunScript(agent: Agent, opts: { suppressAction?: boolean
   const chainLockDir = getChainLockDir(agentId);
 
   const routeResolution = resolveAgentRoute(agent);
-
-  // MODEL-001 Phase A: observe-only. Never affects `routeResolution` / `tool`
-  // below, and any error inside is caught internally — see
-  // runModelRouterShadowComparison's own doc comment above.
-  runModelRouterShadowComparison(agent);
 
   // Autonomous runs are OAuth/local only (Spec A §4): resolve `auto`→codex and
   // refuse api-key backends — there is no key in the autonomous agent path
@@ -6940,8 +6874,7 @@ ${perplexityPromptCompose}		PROMPT_JSON=$(json_string_file "$PROMPT_FILE")
         authRef: 'groq',
       }, options.stepSkipPromptCompose ?? false);
     case 'openrouter':
-      // DEFERRED.md item 8 (2026-08-10 audit): OpenRouter had a registry entry
-      // (lib/model-router/registry.ts) and an AI Pane chat client
+      // DEFERRED.md item 8 (2026-08-10 audit): OpenRouter had an AI Pane chat client
       // (lib/openrouter.ts) but no agent-executor dispatch case — an agent
       // whose tool somehow resolved to 'openrouter' fell through this switch
       // with no matching arm and generated a broken/empty command. Same

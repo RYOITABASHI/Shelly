@@ -8,6 +8,7 @@ import {
   type LlamaCppModel,
 } from '@/lib/llamacpp-setup';
 import { useSettingsStore } from '@/store/settings-store';
+import { setLocalModelInstalled } from '@/lib/local-model-presence';
 
 type AutoStartStatus =
   | 'ready'
@@ -76,6 +77,38 @@ export async function ensureLocalLlmServerRunning(
     lastFailureAt = 0;
   }
   return result;
+}
+
+/**
+ * Looks for a runnable local model before an agent draft picks its engine. A
+ * custom endpoint (Ollama, another host) manages its own models, and a failed
+ * listing proves nothing: neither is reported as missing.
+ */
+export async function refreshLocalModelPresence(): Promise<void> {
+  const { localLlmUrl, localLlmModel, localLlmModelPath } = useSettingsStore.getState().settings;
+  if (!isLocalLlamaServerEndpoint(localLlmUrl?.trim())) {
+    setLocalModelInstalled(null);
+    return;
+  }
+  const result = await execCommand(`${LIST_GGUF_CMD}; [ -f "$HOME/.local/llama.cpp/.shelly-install-ok" ] && echo __server__; echo __listed__`, 10_000).catch(() => null);
+  const lines = (result?.stdout ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
+  if (!lines.includes('__listed__')) {
+    setLocalModelInstalled(null);
+    return;
+  }
+  if (!lines.includes('__server__')) {
+    setLocalModelInstalled(false);
+    return;
+  }
+  const explicitPath = cleanModelPath(localLlmModelPath);
+  const selected = normalizedToken(localLlmModel ?? '');
+  const found = lines.some((path) => {
+    const name = normalizedToken(path);
+    return path === explicitPath
+      || (name !== '' && (name === selected || MODEL_CATALOG.some((model) => modelPathMatches(path, model))));
+  });
+  // A path the user picked may lie outside the folders listed above.
+  setLocalModelInstalled(found ? true : explicitPath ? null : false);
 }
 
 async function ensureLocalLlmServerRunningOnce(

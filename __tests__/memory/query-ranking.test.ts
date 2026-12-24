@@ -5,7 +5,7 @@ import { MemoryStore } from '@/lib/memory/memory-store';
 import { InMemoryMemoryStorage } from '@/lib/memory/storage-memory';
 import { deriveKey, g2NoteToRecord } from '@/lib/memory';
 import { memoryNoteId, recallMemoryNotes, type MemoryNote } from '@/lib/agent-memory';
-import { FakeClock } from '../support/event-queue-harness';
+import { FakeClock } from '../support/fake-clock';
 
 describe('deriveKey byte-identity with G2 memoryNoteId (migration idempotency)', () => {
   it('produces the exact same key as memoryNoteId for the same (namespace/agentId, kind/type, text)', () => {

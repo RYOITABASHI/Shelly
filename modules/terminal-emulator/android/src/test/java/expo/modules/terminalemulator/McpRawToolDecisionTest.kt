@@ -23,7 +23,10 @@ class McpRawToolDecisionTest {
         assertEquals(McpRawToolDecision.Route.EXECUTE, McpRawToolDecision.route(true, true, false))
         assertEquals(McpRawToolDecision.Route.HAND_OFF, McpRawToolDecision.route(false, true, false))
         assertEquals(McpRawToolDecision.Route.HAND_OFF, McpRawToolDecision.route(true, false, false))
-        assertEquals(McpRawToolDecision.Route.HAND_OFF, McpRawToolDecision.route(true, true, true))
+        // STOP-ALL: refused, never handed to the approval tap.
+        for (skip in listOf(true, false)) for (exec in listOf(true, false)) {
+            assertEquals(McpRawToolDecision.Route.HALTED, McpRawToolDecision.route(skip, exec, true))
+        }
     }
 
     // ── Strings shared with TS ──

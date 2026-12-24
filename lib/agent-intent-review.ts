@@ -5,8 +5,8 @@
  *  - 'closepaw' — ClosePaw hand-off, Phase 1 (2026-10-13): explicit-component
  *    intent to ai.closepaw/ai.closepaw.app.MainActivity with String extra
  *    "goal". The goal text is carried in the SAME `intentShareText` field the
- *    share mode uses, so the existing signed-approval canonicalization
- *    (lib/signed-approval/canonical.ts — intentMode + intentShareText are both
+ *    share mode uses, so the PlanSpec executor's approval canonicalization
+ *    (canonicalApprovalRequest — intentMode + intentShareText are both
  *    canonical fields) already binds the approval to the exact mode + goal.
  *    ClosePaw returns no result to the caller, so a run that fires this mode
  *    ends as "handed off", never as success-with-result.

@@ -1736,8 +1736,7 @@ const TURN_MAX_TOKENS = 600;
  *  Every field is optional; a provider is only attempted when its own API key
  *  is present, exactly like lib/agent-capability-answer.ts's
  *  CapabilityAnswerConfig. Deliberately Cerebras + Groq only (no Gemini) —
- *  matches lib/llm-interpreter.ts's interpretWithFallback, the project's
- *  established "fast general-purpose text task" tier ordering; Gemini's
+ *  the project's established "fast general-purpose text task" tier ordering; Gemini's
  *  message format (`parts`, not `content`) is a structurally different shape
  *  this module has no other reason to depend on. */
 export interface ConversationalCloudConfig {
@@ -1783,8 +1782,8 @@ function splitHistoryForCloud(
  * instructions) directly degrading the "LLM converses in its own words"
  * experience Tier 3 exists to provide — even though every failure mode was
  * already handled safely by the fallback machinery elsewhere in this module
- * and hooks/use-ai-pane-dispatch.ts. This is Phase 1.5: order matches
- * lib/llm-interpreter.ts's interpretWithFallback (Cerebras -> Groq -> local),
+ * and hooks/use-ai-pane-dispatch.ts. This is Phase 1.5: order is
+ * Cerebras -> Groq -> local,
  * the codebase's established "fast general-purpose text task" tier — the
  * on-device local model remains the OFFLINE FLOOR, tried last and always
  * available, never removed. A provider is skipped (not treated as failure)

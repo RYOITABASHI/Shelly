@@ -4,10 +4,7 @@
  * scripts/shelly-mcp-server.js runs as a separate Node process (spawned by
  * MCPBridge.kt) and can't reach RN's JS state directly, so it writes a
  * tool-call request file to $HOME/.shelly-mcp-queue/requests/<callId>.json
- * and polls for .../results/<callId>.json — the same file-queue IPC
- * pattern as lib/a2a-bridge.ts (see that file's header for the fuller
- * rationale; this is a near-duplicate poller, just dispatching to MCP
- * tools instead of A2A skills).
+ * and polls for .../results/<callId>.json.
  *
  * The read-only tools are scoped to data the user already exposed through
  * Shelly's own UI (registered agents, Sidebar repo paths; terminal session
@@ -172,7 +169,15 @@ export function __setMCPRequestSha256ForTests(fn: Sha256 | null): void {
 
 const EXEC_DISABLED_ERROR = 'exec/write tools are disabled (Settings → Agents → MCP: Allow exec/write)';
 
+// KEEP IN SYNC: McpRawToolDecision.kt STOP_ALL_ERROR / STOP_ALL_KILLED_ERROR.
 const STOP_ALL_ERROR = 'all agents are stopped (STOP-ALL is on)';
+const STOP_ALL_KILLED_ERROR = 'the command was stopped by STOP-ALL before it finished; it may have run in part';
+
+/** The refusal for run_command / write_file while STOP-ALL is on; an unreadable state counts as on. */
+async function stopAllRefusal(): Promise<ToolResult | null> {
+  const halted = await TerminalEmulator.ingressHalted().catch(() => true);
+  return halted === false ? null : { ok: false, error: STOP_ALL_ERROR, code: 'halted' };
+}
 
 function execEnabled(): boolean {
   return useSettingsStore.getState().settings.mcpExecEnabled === true;
@@ -909,11 +914,11 @@ export async function runMcpCommand(
   timeoutMs: number,
   callId: string,
   ingress: McpIngress,
-): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+): Promise<{ stdout: string; stderr: string; exitCode: number; started: boolean; halted: boolean }> {
   const before = await agentRequestIdsInHome();
   beginMcpExecWindow(callId, ingress.principal);
   try {
-    return await execCommand(`${mcpIngressEnvPrefix(ingress.principal, callId)}${MCP_SHELLY_LAZY_FN}${full}`, timeoutMs);
+    return await TerminalEmulator.execMcpCommand(`${mcpIngressEnvPrefix(ingress.principal, callId)}${MCP_SHELLY_LAZY_FN}${full}`, timeoutMs);
   } finally {
     const after = await agentRequestIdsInHome();
     if (after) {
@@ -1018,6 +1023,8 @@ async function callTool(
       if (!execEnabled()) {
         return { ok: false, error: EXEC_DISABLED_ERROR };
       }
+      const stopped = await stopAllRefusal();
+      if (stopped) return stopped;
       const command = typeof args.command === 'string' ? args.command : '';
       if (!command.trim()) {
         return { ok: false, error: 'command is required' };
@@ -1045,11 +1052,14 @@ async function callTool(
       if (decision === 'deny') {
         return { ok: false, error: 'denied by user (or timed out waiting for a response)' };
       }
-      // The setting may have been turned off while the modal was open.
+      // The setting or STOP-ALL may have changed while the modal was open.
       if (!execEnabled()) return { ok: false, error: EXEC_DISABLED_ERROR };
+      const stoppedMeanwhile = await stopAllRefusal();
+      if (stoppedMeanwhile) return stoppedMeanwhile;
       try {
         const timeoutMs = typeof args.timeoutMs === 'number' ? args.timeoutMs : 30_000;
         const result = await runMcpCommand(full, timeoutMs, callId, ingress);
+        if (result.halted) return { ok: false, error: result.started ? STOP_ALL_KILLED_ERROR : STOP_ALL_ERROR, code: 'halted' };
         return { ok: true, data: { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode } };
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -1059,6 +1069,8 @@ async function callTool(
       if (!execEnabled()) {
         return { ok: false, error: EXEC_DISABLED_ERROR };
       }
+      const stopped = await stopAllRefusal();
+      if (stopped) return stopped;
       const targetPath = typeof args.path === 'string' ? args.path : '';
       const content = typeof args.content === 'string' ? args.content : '';
       // repoPaths (from list_repos) are bare filesystem paths, never
@@ -1106,6 +1118,8 @@ async function callTool(
       if (!again.ok || again.realPath !== realPath) {
         return { ok: false, error: `refused: the target changed while waiting for approval${'error' in again ? ` (${again.error})` : ''}` };
       }
+      const stoppedMeanwhile = await stopAllRefusal();
+      if (stoppedMeanwhile) return stoppedMeanwhile;
       try {
         // On-device found 2026-09-17: writeAsStringAsync needs a file://
         // URI — a bare path (what every MCP client naturally sends, and

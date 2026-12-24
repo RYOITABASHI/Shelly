@@ -8,6 +8,7 @@ import { autonomousWebConsentCovers, consentSignalsFor, credentialClass } from '
 import { scanForSecrets } from './secret-guard';
 import { detectExplicitToolUsage } from './agent-tool-mentions';
 import { AGENT_CLI_WORKERS, cliIdOf } from './agent-cli-workers';
+import { localModelKnownMissing } from './local-model-presence';
 import { continuousExcludesPaidApi, guardContinuousTool, isPaidApiTool } from './agent-continuous';
 import {
   scoreRoutes,
@@ -22,12 +23,6 @@ import {
   ACADEMIC_WEB_KW as ACADEMIC_KEYWORDS,
   TRANSFORM_KW as TRANSFORM_KEYWORDS,
 } from './agent-router-scoring';
-// Imported from the concrete submodules (NOT the './model-router' barrel) to
-// avoid a circular import: the barrel re-exports shadow.ts (Phase A), which
-// itself imports resolveAgentRoute from THIS file.
-import { MODEL_ROUTER_ENABLED, toRunRequirementsFromAgent, candidateToToolChoice } from './model-router/wiring';
-import { selectModel } from './model-router/select';
-import { MODEL_REGISTRY } from './model-router/registry';
 
 export interface ToolSuggestion {
   tool: ToolChoice;
@@ -44,6 +39,18 @@ export interface ToolSuggestion {
 export interface AgentRouteResolution {
   tool: ToolChoice;
   decision: AgentRouteDecision;
+}
+
+const WRITING_RE =
+  /書いて|作文|下書き|文章|文面|挨拶|あいさつ|俳句|短歌|ひな形|雛形|テンプレ|アイデア|アイディア|考えて|提案|励まし|リマインド|思い出させ|\b(?:write|draft|compose|poem|haiku|story|template|ideas?|brainstorm|remind)\b/i;
+// Anything the local model could only invent: files, commands, device state, live facts.
+const NEEDS_TOOLS_RE =
+  /[~\w.]*\/[\w.~-]+|https?:|`|\.\w{2,4}\b|ファイル|フォルダ|ディレクトリ|(?<!ブ)ログ|コマンド|スクリプト|実行|起動|再起動|削除|消して|移動|コピー|バックアップ|整理|インストール|更新|確認|チェック|監視|調べ|読んで|開いて|送信|送って|保存|ディスク|容量|バッテリー|電池|メモリ|ストレージ|カレンダー|予定[をはが]|メール|連絡先|写真|画像|スクショ|スクリーンショット|現在地|位置情報|天気|気温|株価|為替|価格|サイト|サーバ|\b(?:cpu|files?|folders?|director(?:y|ies)|logs?|commands?|scripts?|run|execute|delete|remove|move|copy|back ?up|save|install|update|check|monitor|read|open|send|disk|storage|battery|memory|calendar|schedule|e-?mails?|inbox|contacts?|photos?|images?|screenshots?|location|weather|temperature|stocks?|prices?|sites?|websites?|servers?|uptime|git|repo)\b/i;
+
+/** A task whose whole result is text the model writes itself. Unsure = false. */
+export function isPlainWriting(prompt: string): boolean {
+  const { needsWeb, needsSearch, collects } = detectRouteSignals(prompt);
+  return WRITING_RE.test(prompt) && !NEEDS_TOOLS_RE.test(prompt) && !needsWeb && !needsSearch && collects !== true;
 }
 
 export function suggestTool(prompt: string): ToolSuggestion {
@@ -82,8 +89,16 @@ export function suggestTool(prompt: string): ToolSuggestion {
     };
   }
 
-  // Default: Gemini API. It keeps background agents on an API path without
-  // reintroducing the removed Gemini CLI/OAuth surface.
+  // Default for writing: on-device, so the agent works without a network, an
+  // account or a key. Not one the scorer finds too heavy, or without a model.
+  if (isPlainWriting(prompt) && !localModelKnownMissing() && scoreRoutes(prompt).tool.type === 'local') {
+    return {
+      tool: { type: 'local' },
+      label: 'Local LLM',
+      reason: 'Writing — runs on this device, no network needed',
+    };
+  }
+
   return {
     tool: { type: 'gemini-api' },
     label: 'Gemini API',
@@ -287,35 +302,7 @@ function resolveAgentRouteBase(agent: Agent, routeTextOverride?: string): AgentR
   const routeText = routeTextOverride && routeTextOverride.trim() ? routeTextOverride : agent.prompt;
   const secret = scanForSecrets(textForSecretScan(agent));
   if (secret.hasSecret) {
-    // MODEL-001 Phase B (dormant, MODEL_ROUTER_ENABLED stays false — see
-    // lib/model-router/wiring.ts): when the flag is OFF this whole block is
-    // skipped and `tool` falls through to the exact pre-Phase-B line below,
-    // byte-identical to before. When ON, attempt the MODEL-001 selector FIRST
-    // and only take its answer if it re-derives the SAME structural invariant
-    // Phase A's shadow.ts already corpus-tested (secret-bearing run ⇒
-    // isLocal && credentialClass==='local'). Any other outcome — chosen null
-    // (no eligible local candidate, e.g. no local model installed), the
-    // invariant not holding, or an internal throw — falls back to today's
-    // onDeviceFallbackTool so the "always succeeds" guarantee this guard has
-    // always provided is never weakened by the dormant selector's absence.
-    let tool: ToolChoice | null = null;
-    if (MODEL_ROUTER_ENABLED) {
-      try {
-        const requirements = toRunRequirementsFromAgent(agent);
-        const selection = selectModel(requirements, MODEL_REGISTRY);
-        const chosen = selection.chosen;
-        if (chosen && chosen.isLocal && chosen.credentialClass === 'local') {
-          tool = candidateToToolChoice(chosen);
-        }
-      } catch {
-        // Fall through to the pre-Phase-B fallback below. A MODEL-001 failure
-        // must never throw into the live run or weaken the secret bar.
-        tool = null;
-      }
-    }
-    if (!tool) {
-      tool = onDeviceFallbackTool(agent.tool);
-    }
+    const tool = onDeviceFallbackTool(agent.tool);
     return {
       tool,
       decision: {

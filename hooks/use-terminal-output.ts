@@ -15,7 +15,6 @@ import { useExecutionLogStore } from '@/store/execution-log-store';
 import { detectLocalhostUrl } from '@/lib/localhost-detector';
 import { usePreviewStore } from '@/store/preview-store';
 import { useSavepointStore } from '@/store/savepoint-store';
-import { detectApprovalPrompt } from '@/lib/realtime-translate';
 import { useDeviceLayout } from '@/hooks/use-device-layout';
 import { generateId } from '@/lib/id';
 import { diagnosePackageError } from '@/lib/package-doctor';
@@ -126,7 +125,7 @@ export function useTerminalOutput() {
           }
 
           // NOT IMPLEMENTED (intentionally deferred): approval-prompt
-          // detection (lib/realtime-translate.ts detectApprovalPrompt),
+          // detection,
           // error detection, and PackageDoctor auto-diagnosis
           // (lib/package-doctor.ts diagnosePackageError) have no live call
           // site anywhere in the app today -- this is a real feature gap,

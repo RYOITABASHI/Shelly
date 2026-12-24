@@ -178,7 +178,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   snippetAutoReturn: true,
   highContrastOutput: true,
   teachAllowCloudLlm: false,
-  localLlmEnabled: false,
+  localLlmEnabled: true,
   localLlmUrl: 'http://127.0.0.1:8080',
   localLlmModel: DEFAULT_LOCAL_LLM_MODEL,
   localLlmModelPath: '',
@@ -196,10 +196,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     local: true,
   },
   teamFacilitatorPriority: ['gemini', 'cerebras', 'groq', 'codex', 'perplexity', 'local'],
-  enableCommandSafety: true,
-  safetyConfirmLevel: 'HIGH' as const,
-  experienceMode: 'learning' as const,
-  autoApproveLevel: 'safe' as const,
   defaultAgent: 'codex' as const,
   // N1: autonomous cloud opt-in — default OFF (fail-closed); on free-tier 429,
   // escalate to Codex by default.
@@ -220,13 +216,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentVaultPath: '',
   agentTopicFolder: '',
   agentCustomPath: '',
-  realtimeTranslateEnabled: false,
-  llmInterpreterEnabled: false,
   terminalTheme: 'case-file',
-  gpuRendering: false,
   realtimeVoiceEnabled: false,
   sttProvider: 'auto' as const,
-  a2aServerEnabled: false,
   mcpServerEnabled: false,
   mcpExecEnabled: false,
   mcpSkipApproval: false,
@@ -403,10 +395,6 @@ interface SettingsState {
   showConfigTUI: boolean;
   showVoiceMode: boolean;
   showScouterDetail: boolean;
-  /** Ephemeral, non-persisted UI trigger: set by `shelly skill approve <name>`
-   *  to open the quarantine-review dialog for that skill. Approval itself only
-   *  happens from a human tap in that dialog — never from this field alone. */
-  pendingSkillApprovalName: string | null;
   /** Registered social auto-post connectors — METADATA ONLY, no secret values
    *  (secrets live in SecureStore, one entry per field, and are synced to
    *  ~/.shelly/agents/.env for headless dispatch). Persisted under its own
@@ -419,7 +407,6 @@ interface SettingsState {
   setShowConfigTUI: (show: boolean) => void;
   setShowVoiceMode: (show: boolean) => void;
   setShowScouterDetail: (show: boolean) => void;
-  setPendingSkillApprovalName: (name: string | null) => void;
   /** Registers a connector: writes each secret field to SecureStore, syncs the
    *  secrets + non-secret HOST/META entries to .env (same mechanism as the API
    *  keys above), then appends the metadata. Throws on invalid id/platform/
@@ -446,7 +433,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   showConfigTUI: false,
   showVoiceMode: false,
   showScouterDetail: false,
-  pendingSkillApprovalName: null,
   socialConnectors: [],
 
   loadSettings: async () => {
@@ -735,7 +721,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   setShowConfigTUI: (show: boolean) => set({ showConfigTUI: show }),
   setShowVoiceMode: (show: boolean) => set({ showVoiceMode: show }),
-  setPendingSkillApprovalName: (name: string | null) => set({ pendingSkillApprovalName: name }),
   setShowScouterDetail: (show: boolean) => set({ showScouterDetail: show }),
 
   addSocialConnector: async (meta, secrets) => {

@@ -60,6 +60,23 @@ object ShellyJNI {
         beforeFork: Runnable,
     ): Array<String>
 
+    /** [execSubprocessGated] whose process group [stopHaltableExecs] also kills while it runs. */
+    @JvmStatic
+    external fun execSubprocessHaltable(
+        linkerPath: String,
+        bashPath: String,
+        ldLibPath: String,
+        homePath: String,
+        command: String,
+        timeoutMs: Int,
+        monitor: Any,
+        beforeFork: Runnable,
+    ): Array<String>
+
+    /** STOP-ALL: kill every running [execSubprocessHaltable] command. Call holding their monitor. */
+    @JvmStatic
+    external fun stopHaltableExecs()
+
     /**
      * List a directory via opendir/readdir/lstat in-process. Works around
      * bug #70 where shelling out to `ls` via bash+LD_PRELOAD fails with

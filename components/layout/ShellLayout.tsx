@@ -1,7 +1,7 @@
 // components/layout/ShellLayout.tsx
 import React, { useEffect, useCallback, useRef, useState } from 'react';
 import { logInfo, logLifecycle } from '@/lib/debug-logger';
-import { View, Platform, StyleSheet, StatusBar, type LayoutChangeEvent } from 'react-native';
+import { View, StyleSheet, StatusBar, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DeviceLayoutSizeContext, useDeviceLayout } from '@/hooks/use-device-layout';
 import { useMultiPaneStore, PRESET_CAPACITY, type PresetId } from '@/hooks/use-multi-pane';
@@ -13,9 +13,6 @@ import { ContextBar } from './ContextBar';
 import { MultiPaneContainer } from '@/components/multi-pane/MultiPaneContainer';
 import { CommandPalette } from '@/components/CommandPalette';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { matchKeybinding, type KeyAction } from '@/lib/keybindings';
-import { useTerminalStore } from '@/store/terminal-store';
-import { useCommandPaletteStore } from '@/hooks/use-command-palette';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
 import { BackgroundLayer } from '@/components/BackgroundLayer';
@@ -28,7 +25,6 @@ import { McpApprovalModal } from '@/components/McpApprovalModal';
 import { LauncherInboxModal } from '@/components/LauncherInboxModal';
 import { useLauncherApproval } from '@/hooks/use-launcher-approval';
 import { useFocusStore } from '@/store/focus-store';
-import { createTerminalSessionForFocusedPane } from '@/lib/terminal-session-actions';
 import { ScouterDetailModal } from '@/components/scouter/ScouterDetailModal';
 import { BackupRestoreModalHost } from '@/components/settings/BackupRestoreModal';
 import { AgentSuggestionCard } from '@/components/suggestions/AgentSuggestionCard';
@@ -280,45 +276,6 @@ export function ShellLayout() {
 
   // First-launch setup is now handled by terminal.tsx after PTY session is alive
   // (sends CLI install commands directly to the real terminal)
-
-  // Global keybinding handler (physical keyboard)
-  const handleKeyAction = useCallback((action: KeyAction) => {
-    switch (action) {
-      case 'command_palette':
-        useCommandPaletteStore.getState().toggle();
-        break;
-      case 'new_session':
-        createTerminalSessionForFocusedPane();
-        break;
-      case 'clear_terminal':
-        useTerminalStore.getState().clearSession();
-        break;
-      case 'multi_pane_toggle': {
-        const sidebar = useSidebarStore.getState();
-        if (!layout.isWide) {
-          // Non-wide: toggle the overlay drawer; never touch the persisted
-          // wide-layout mode.
-          sidebar.setDrawerOpen(!sidebar.drawerOpen);
-        } else {
-          sidebar.setMode(sidebar.mode === 'expanded' ? 'icons' : 'expanded');
-        }
-        break;
-      }
-    }
-  }, [layout.isWide]);
-
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const action = matchKeybinding(e.key, e.ctrlKey, e.shiftKey, e.altKey);
-      if (action) {
-        e.preventDefault();
-        handleKeyAction(action);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleKeyAction]);
 
   // Swipe gestures for sidebar on phone. Gesture.Pan().onEnd runs on the UI
   // (worklet) thread, so Zustand store access must be hopped back to JS via

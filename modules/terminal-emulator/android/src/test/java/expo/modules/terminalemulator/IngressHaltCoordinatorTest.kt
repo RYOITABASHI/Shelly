@@ -13,6 +13,14 @@ import org.junit.Test
 
 class IngressHaltCoordinatorTest {
     @Test
+    fun onlyProcessesWithTheMcpMarkerCountAsStartedByMcp() {
+        assertTrue(IngressHaltCoordinator.startedByMcp("HOME=/h\u0000SHELLY_INGRESS=mcp\u0000SHELLY_INGRESS_CALL=c1\u0000"))
+        assertFalse(IngressHaltCoordinator.startedByMcp("HOME=/h\u0000NOTE=SHELLY_INGRESS=mcp\u0000"))
+        assertFalse(IngressHaltCoordinator.startedByMcp("SHELLY_INGRESS=mcp2\u0000"))
+        assertFalse(IngressHaltCoordinator.startedByMcp(""))
+    }
+
+    @Test
     fun haltAcknowledgesOnlyAfterDurableLatchSwitchesAndBothDrainsWithoutAService() {
         val operations = mutableListOf<String>()
         val failures = IngressHaltCoordinator.haltBoundary(

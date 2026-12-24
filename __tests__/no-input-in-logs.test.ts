@@ -79,7 +79,6 @@ describe('no input in native logs', () => {
 
 describe('no input in JS logs', () => {
   it.each([
-    ['store/terminal-store.ts', 'runCommand'],
     ['hooks/use-native-exec.ts', 'exec'],
   ])('%s logs the command length only', (rel, event) => {
     const source = read(rel);

@@ -378,13 +378,11 @@ function sanitizeClosePawGoal(raw) {
   return codePoints.slice(0, CLOSEPAW_GOAL_MAX_CHARS).join('').replace(/ +$/g, '');
 }
 
-// 署名付き承認 (SIGNED-APPROVAL) — Migration step 2 (lib/signed-approval/wiring.ts).
-// Master dormancy switch for the EXECUTOR half. Mirrors, byte-for-byte in intent,
-// lib/signed-approval/wiring.ts's SIGNED_APPROVAL_ENABLED (a separate TS constant
-// because this file is plain CommonJS and cannot import .ts at runtime). The two
-// constants MUST be flipped together at the flag-ON cutover described there
-// (step 2: "the PlanSpec executor's requestActionApproval accept-path calls
-// verifyApprovalReply instead of the current runId + requestSha256 equality
+// 署名付き承認 (SIGNED-APPROVAL) — Migration step 2. The TypeScript reference
+// (lib/signed-approval, named in comments below) was removed in 2026-12; this
+// file is now the only implementation of the v2 reply format.
+// Dormancy switch. At the flag-ON cutover (step 2: "the PlanSpec executor's requestActionApproval accept-path calls
+// verifySignedApprovalReply instead of the current runId + requestSha256 equality
 // check"). While false, requestActionApproval's accept-path runs the exact
 // naive-equality check that shipped before this file existed — byte-identical
 // live behavior is the load-bearing invariant here, not the new verifier code
