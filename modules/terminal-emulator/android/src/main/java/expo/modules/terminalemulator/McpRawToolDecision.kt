@@ -47,6 +47,9 @@ object McpRawToolDecision {
     const val COMMAND_REQUIRED = "command is required"
     const val EXPIRED_ERROR = "the request expired before it could run"
     const val SKIP_TURNED_OFF_ERROR = "MCP: Run without approval was turned off before this call ran; call it again (it will need the approval tap)"
+    /** KEEP IN SYNC: lib/mcp-server-bridge.ts STOP_ALL_ERROR / STOP_ALL_KILLED_ERROR. */
+    const val STOP_ALL_ERROR = "all agents are stopped (STOP-ALL is on)"
+    const val STOP_ALL_KILLED_ERROR = "the command was stopped by STOP-ALL before it finished; it may have run in part"
     const val AUDIT_FAILED_ERROR = "not run: its audit line could not be written"
     const val BUSY_ERROR = "Shelly is already running the maximum number of MCP calls; try again shortly"
     const val HANDOFF_FAILED_ERROR = "Shelly could not pass the request to the app for approval (internal file move failed); nothing was run"
@@ -54,15 +57,18 @@ object McpRawToolDecision {
 
     // ── Route ────────────────────────────────────────────────────────────
 
-    enum class Route { EXECUTE, HAND_OFF }
+    enum class Route { EXECUTE, HAND_OFF, HALTED }
 
     /**
-     * Native runs the call only when the owner's Keystore-verified switch is
-     * on, the exec setting is on, and STOP-ALL is not active. Anything else
-     * goes to RN, which answers it exactly as before (approval tap).
+     * STOP-ALL refuses the call outright: no approval tap can run it. Native
+     * runs it only when the owner's Keystore-verified switch and the exec
+     * setting are on. Anything else goes to RN for the approval tap.
      */
-    fun route(skipApprovalOn: Boolean, execOn: Boolean, halted: Boolean): Route =
-        if (skipApprovalOn && execOn && !halted) Route.EXECUTE else Route.HAND_OFF
+    fun route(skipApprovalOn: Boolean, execOn: Boolean, halted: Boolean): Route = when {
+        halted -> Route.HALTED
+        skipApprovalOn && execOn -> Route.EXECUTE
+        else -> Route.HAND_OFF
+    }
 
     // ── Arguments ────────────────────────────────────────────────────────
 

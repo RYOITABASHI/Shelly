@@ -16,6 +16,7 @@
 
 ## History
 
+- 2026-12-24: CC（ブランチ `fix/stop-all-covers-mcp-commands`）が、STOP-ALL を MCP の `run_command` / `write_file` に効かせた。それまでは停止中でも「承認なし」が外れるだけで、承認タップをすれば実行でき、実行中のコマンドも止まらなかった。**残り（P1、実機未検証）**: (1) STOP-ALL 中に MCP から `run_command`・`write_file` を呼び、承認画面なしで `halted` になること、(2) `sleep 60` の実行中に STOP-ALL を押し、数秒以内に終わって `halted` が返ること、(3) RESUME 後に元どおり動くこと。**対象外**: 自分で `setsid` などにより別のプロセスグループへ抜けたコマンドは止まらない（タイムアウトと同じ制限）。
 - 2026-12-24: CC（ブランチ `chore/remove-dead-features`、オーナー決定の D 分類 11 件）が、到達できない・効かない部品を削除した。GPU 描画、旧 pseudo-shell / セットアップ / FirstMate、AiBlock / GitGuide、処理の無い @ 指定、`shelly-gemini-auth.js`、休眠部品（`lib/{event-queue,signed-approval,boot-autostart,model-router}`、`capability-exec`、`memory/storage-sqlite`）、効かない設定（Command Safety / CLI Approval Level / Experience Mode / AI Interpreter / Realtime Translate）、A2A サーバー、プラグイン API、Web 専用キー割り当て、未到達ファイル。以下の過去の項目がこれらのパスを指していても、履歴としてそのまま残す。**残したもの**: executor と Kotlin の署名付き承認の実装（executor 側は `SIGNED_APPROVAL_ENABLED=false` のまま、TS の参照実装だけ削除）、`BootCompletedReceiver` と再アーム、記憶（MEMORY-001）、`lib/connectivity-guardian-core.ts`。
 
 - 2026-12-12: ハヤト（Shelly開発）が MCP ingress の stage-2 縮小スコープ（RS-1 来歴記録 PR #309／RS-2 `put_file` PR #314／RS-3 `put_agent_definition` PR #310）の main 着地を下記「MCP の入口」項目に記録。verified-clean 発行・送信ゲートは将来増分として同項目に残置。

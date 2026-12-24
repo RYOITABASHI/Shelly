@@ -6,6 +6,12 @@ All notable changes to Shelly are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **STOP-ALL covers MCP commands and file writes.** While it is on,
+  `run_command` and `write_file` are refused instead of being offered for
+  approval, and a command already running is killed when it is turned on.
+
 ### Added
 
 - **`claude-install`.** One command, or one tap in the Builds screen, and

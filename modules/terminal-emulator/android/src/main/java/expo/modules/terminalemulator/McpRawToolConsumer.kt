@@ -358,9 +358,11 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
             delete(claimed)
             return
         }
-        val halted = haltedOnDisk()
+        val halted = haltedOnDisk() || IngressHaltCoordinator.halted(app)
         if (halted) turnOffForStopAll()
         when (McpRawToolDecision.route(skipOn(), execOn(), halted)) {
+            McpRawToolDecision.Route.HALTED ->
+                finish(request, claimed, event, "mcp_raw_tool_refused", "halted", McpRawToolDecision.errorResult(McpRawToolDecision.STOP_ALL_ERROR))
             McpRawToolDecision.Route.HAND_OFF -> handOff(request, name, claimed, event)
             McpRawToolDecision.Route.EXECUTE -> {
                 val pool = synchronized(this) { workers }
@@ -420,7 +422,7 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
         if (!execOn()) return "disabled" to McpRawToolDecision.EXEC_DISABLED_ERROR
         if (haltedOnDisk()) {
             turnOffForStopAll()
-            return "halted" to McpRawToolDecision.SKIP_TURNED_OFF_ERROR
+            return "halted" to McpRawToolDecision.STOP_ALL_ERROR
         }
         if (!skipOn()) return "skip_off" to McpRawToolDecision.SKIP_TURNED_OFF_ERROR
         if (McpTypedOpDecision.isExpired(request.receivedAtMs, System.currentTimeMillis())) return "expired" to McpRawToolDecision.EXPIRED_ERROR
@@ -465,13 +467,14 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
             r
         }
         if (refusal != null) return finish(request, claimed, event, "mcp_raw_tool_refused", refusal.first, McpRawToolDecision.errorResult(refusal.second))
-        val out: Array<String> = try {
-            ShellyJNI.execSubprocess("/system/bin/linker64", bashPath, libPath, homePath, script, timeout.toInt())
+        val ran = try {
+            IngressHaltCoordinator.execRaw(app, bashPath, libPath, homePath, script, timeout.toInt())
         } finally {
             // Ids that appeared are recorded; a failed listing leaves the window
             // open, recovered (fail closed) on the next journal read.
             McpNativeIngress.closeWindow(app, request.callId, McpRawToolDecision.agentRequestIds(runCatching { home.list() }.getOrNull()))
         }
+        val out = ran.output
         val exit = out.getOrNull(0)?.toIntOrNull() ?: -1
         Log.i(TAG, "run_command ran headless exit=$exit")
         if (!isCurrent()) {
@@ -479,6 +482,9 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
             audit("mcp_raw_tool_done", null, request.principal, "revoked", event)
             delete(claimed)
             return
+        }
+        if (ran.halted) {
+            return finish(request, claimed, event, "mcp_raw_tool_done", "halted", McpRawToolDecision.errorResult(McpRawToolDecision.STOP_ALL_KILLED_ERROR))
         }
         finish(request, claimed, event, "mcp_raw_tool_done", if (exit == 0) "ok" else "failed",
             McpRawToolDecision.commandResult(out.getOrNull(1) ?: "", out.getOrNull(2) ?: "", exit))

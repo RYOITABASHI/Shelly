@@ -45,6 +45,8 @@ const mockNative: Record<string, any> = {
   getApproveAllWithoutAsking: jest.fn(async () => false),
   cancelMcpRunTickets: jest.fn(async () => 0),
   mcpAlwaysAllowPurgeExcept: jest.fn(async () => true),
+  ingressHalted: async () => false,
+  execMcpCommand: (...a: unknown[]) => (mockExecCommand as any)(...a),
 };
 jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({ __esModule: true, default: mockNative }));
 const mockExecCommand = jest.fn(async () => ({ stdout: 'pwned', stderr: '', exitCode: 0 }));

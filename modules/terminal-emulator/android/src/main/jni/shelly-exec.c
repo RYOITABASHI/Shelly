@@ -18,6 +18,7 @@
 #include <jni.h>
 #include <limits.h>
 #include <signal.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +37,11 @@
 
 /* Max output buffer: 4 MB per stream */
 #define MAX_OUTPUT (4 * 1024 * 1024)
+
+/* Bumped by STOP-ALL (stopHaltableExecs). A haltable command remembers the
+ * value it was forked under and is killed as soon as the two differ. */
+static atomic_uint g_halt_generation;
+#define HALT_POLL_MS 200
 
 /* Read all data from fd into a malloc'd buffer. Returns length, -1 on error. */
 /* Child side, between fork and exec. dup2() gives the target a clear close-on-exec
@@ -86,7 +92,8 @@ static jobjectArray exec_subprocess(
         jstring commandJ,
         jint    timeoutMs,
         jobject monitor,
-        jobject beforeFork)
+        jobject beforeFork,
+        int     haltable)
 {
     const char *linkerPath = (*env)->GetStringUTFChars(env, linkerPathJ, NULL);
     const char *bashPath   = (*env)->GetStringUTFChars(env, bashPathJ,   NULL);
@@ -193,6 +200,8 @@ static jobjectArray exec_subprocess(
             goto refused_start;
         }
     }
+    /* Read while the monitor is held: STOP-ALL bumps it under the same one. */
+    const unsigned halt_generation = atomic_load(&g_halt_generation);
     pid_t pid = fork();
     int fork_errno = errno;
     if (monitor && pid != 0) (*env)->MonitorExit(env, monitor);
@@ -362,7 +371,15 @@ static jobjectArray exec_subprocess(
             }
             break;
         }
+        if (haltable && atomic_load(&g_halt_generation) != halt_generation) {
+            LOGI("execSubprocess: STOP-ALL, killing process group %d", (int)pid);
+            if (kill(-pid, SIGKILL) != 0) {
+                kill(pid, SIGKILL);
+            }
+            break;
+        }
         int poll_ms = (int)((remaining > 2) ? 2 : remaining) * 1000;
+        if (haltable && poll_ms > HALT_POLL_MS) poll_ms = HALT_POLL_MS;
 
         int ret = poll(pfds, 2, poll_ms);
         if (ret < 0) {
@@ -453,8 +470,18 @@ static jobjectArray exec_subprocess(
     close(stderr_pipe[0]);
 
     /* Wait for child */
-    int status;
-    waitpid(pid, &status, 0);
+    int status = 0;
+    if (haltable) {
+        /* A command that closed its own stdout/stderr is still running here. */
+        while (waitpid(pid, &status, WNOHANG) == 0) {
+            if (atomic_load(&g_halt_generation) != halt_generation && kill(-pid, SIGKILL) != 0) {
+                kill(pid, SIGKILL);
+            }
+            poll(NULL, 0, 20);
+        }
+    } else {
+        waitpid(pid, &status, 0);
+    }
     /* Child (and its bash) is gone — the staged command file is one-shot.
      * This is the single cleanup point for every parent path: normal exit,
      * timeout/SIGKILL (breaks the read loop above and still reaches here),
@@ -526,7 +553,7 @@ Java_expo_modules_terminalemulator_ShellyJNI_execSubprocess(
         JNIEnv *env, jclass clazz __attribute__((unused)),
         jstring linker, jstring bash, jstring libs, jstring home, jstring command, jint timeout)
 {
-    return exec_subprocess(env, linker, bash, libs, home, command, timeout, NULL, NULL);
+    return exec_subprocess(env, linker, bash, libs, home, command, timeout, NULL, NULL, 0);
 }
 
 JNIEXPORT jobjectArray JNICALL
@@ -535,7 +562,24 @@ Java_expo_modules_terminalemulator_ShellyJNI_execSubprocessGated(
         jstring linker, jstring bash, jstring libs, jstring home, jstring command, jint timeout,
         jobject monitor, jobject beforeFork)
 {
-    return exec_subprocess(env, linker, bash, libs, home, command, timeout, monitor, beforeFork);
+    return exec_subprocess(env, linker, bash, libs, home, command, timeout, monitor, beforeFork, 0);
+}
+
+/* As execSubprocessGated, and STOP-ALL also kills it while it runs. */
+JNIEXPORT jobjectArray JNICALL
+Java_expo_modules_terminalemulator_ShellyJNI_execSubprocessHaltable(
+        JNIEnv *env, jclass clazz __attribute__((unused)),
+        jstring linker, jstring bash, jstring libs, jstring home, jstring command, jint timeout,
+        jobject monitor, jobject beforeFork)
+{
+    return exec_subprocess(env, linker, bash, libs, home, command, timeout, monitor, beforeFork, 1);
+}
+
+JNIEXPORT void JNICALL
+Java_expo_modules_terminalemulator_ShellyJNI_stopHaltableExecs(
+        JNIEnv *env __attribute__((unused)), jclass clazz __attribute__((unused)))
+{
+    atomic_fetch_add(&g_halt_generation, 1);
 }
 
 /*

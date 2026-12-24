@@ -13,6 +13,13 @@ import org.junit.Test
 
 class IngressHaltCoordinatorTest {
     @Test
+    fun aKilledRawCommandIsStopAllOnlyWhenAHaltCameAfterItStarted() {
+        assertTrue(IngressHaltCoordinator.killedByHalt("137", 3L, 4L))
+        assertFalse(IngressHaltCoordinator.killedByHalt("137", 3L, 3L)) // its own timeout
+        assertFalse(IngressHaltCoordinator.killedByHalt("0", 3L, 4L)) // finished before the kill
+    }
+
+    @Test
     fun haltAcknowledgesOnlyAfterDurableLatchSwitchesAndBothDrainsWithoutAService() {
         val operations = mutableListOf<String>()
         val failures = IngressHaltCoordinator.haltBoundary(

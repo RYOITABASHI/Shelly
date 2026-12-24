@@ -1648,6 +1648,29 @@ class TerminalEmulatorModule : Module() {
             IngressHaltCoordinator.installGate(requireReactContext(), callId, start = false)
         }
 
+        // STOP-ALL as every MCP op sees it (unreadable state counts as stopped).
+        AsyncFunction("ingressHalted") {
+            IngressHaltCoordinator.halted(requireReactContext())
+        }
+
+        // An approved MCP run_command (lib/mcp-server-bridge.ts runMcpCommand):
+        // execCommand's serial lane, refused at the fork while STOP-ALL is
+        // on and killed when it is turned on.
+        AsyncFunction("execMcpCommand") Coroutine { command: String, timeoutMs: Int ->
+            val context = requireReactContext()
+            val libPath = LibExtractor.ensureExtracted(context).first.absolutePath
+            val bashPath = LibExtractor.getBashPath(context)
+            val homePath = HomeInitializer.getHomeDir(context).absolutePath
+            NativeExecEnvironment.seedTls(context, homePath)
+            val wrapped = NativeExecEnvironment.wrap(libPath, homePath, command)
+            val ran = ExecLanes.named(null).withPermit {
+                withContext(Dispatchers.IO) {
+                    IngressHaltCoordinator.execRaw(context, bashPath, libPath, homePath, wrapped, timeoutMs)
+                }
+            }
+            mapOf("exitCode" to ran.output[0].toInt(), "stdout" to ran.output[1], "stderr" to ran.output[2], "halted" to ran.halted)
+        }
+
         AsyncFunction("ingressHandoffLive") { callId: String ->
             IngressHaltCoordinator.isLive(requireReactContext(), callId)
         }

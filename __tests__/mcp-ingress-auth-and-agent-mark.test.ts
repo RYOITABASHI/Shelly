@@ -44,7 +44,13 @@ jest.mock('@/store/settings-store', () => ({
 jest.mock('@/store/terminal-store', () => ({
   useTerminalStore: { getState: () => ({ sessions: [], activeSessionId: null }) },
 }));
-jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({ __esModule: true, default: {} }));
+jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
+  __esModule: true,
+  default: {
+    ingressHalted: async () => false,
+    execMcpCommand: async (...a: unknown[]) => ({ ...(await (mockExecCommand as any)(...a)), halted: false }),
+  },
+}));
 jest.mock('@/lib/agent-user-policy-store', () => ({
   getCachedUserPolicyPin: () => null,
   getCachedUserPolicy: () => ({ unavailable: false, data: { rules: [], trust: { allows: [], counts: {} } } }),

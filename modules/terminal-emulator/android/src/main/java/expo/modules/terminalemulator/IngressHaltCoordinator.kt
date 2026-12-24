@@ -499,6 +499,7 @@ internal object IngressHaltCoordinator {
         var runIds: Set<String> = emptySet()
         return haltBoundary(
             finalize = { attempt ->
+                attempt("MCP commands") { ShellyJNI.stopHaltableExecs(); true }
                 attempt("halt sentinel") {
                     val file = StopAllSwitches.haltedSentinel(context)
                     check(file.parentFile!!.let { it.isDirectory || it.mkdirs() })
@@ -557,6 +558,31 @@ internal object IngressHaltCoordinator {
             },
         )
     }
+
+    /** What a raw MCP command returned, and whether STOP-ALL refused or killed it. */
+    internal class RawExec(val output: Array<String>, val halted: Boolean)
+
+    /**
+     * Runs an MCP run_command. STOP-ALL and the start exclude each other under
+     * [lock]: a stopped Shelly never starts it, and a halt that comes later
+     * kills its process group (shelly-exec.c).
+     */
+    fun execRaw(context: Context, bash: String, lib: String, home: String, command: String, timeoutMs: Int): RawExec {
+        var started = 0L
+        val output = try {
+            ShellyJNI.execSubprocessHaltable("/system/bin/linker64", bash, lib, home, command, timeoutMs, lock) {
+                if (halted(context)) throw StartRefused(STOP_ALL)
+                started = generation
+            }
+        } catch (refused: StartRefused) {
+            return RawExec(arrayOf("1", "", ""), halted = true)
+        }
+        return RawExec(output, killedByHalt(output.getOrNull(0), started, generation()))
+    }
+
+    /** SIGKILL alone may be the command's own timeout; only a halt since the start makes it STOP-ALL. */
+    internal fun killedByHalt(exitCode: String?, startedGeneration: Long, nowGeneration: Long): Boolean =
+        exitCode == "137" && nowGeneration != startedGeneration
 
     fun resume(context: Context) = synchronized(lock) {
         check(haltsInProgress == 0 && !haltFailed && reconcile(context))
