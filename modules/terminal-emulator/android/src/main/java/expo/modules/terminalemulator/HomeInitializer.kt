@@ -1575,7 +1575,8 @@ patchCodex(libDir);
     //      (claudeMuslRunnerScript, derived from the same function), started by
     //      the native claude_exec launcher for council-executor.
     // v295: optional Tailcat wrapper and private transfer helper.
-    private const val BASHRC_VERSION = 295
+    // v296: removed the shelly-cs / cs functions (GitHub Codespaces helper).
+    private const val BASHRC_VERSION = 296
 
     // v250: see BASHRC_VERSION 250 — bash-only sourcing of ~/.bashrc.
     internal const val SHELLY_PROFILE =
@@ -1663,43 +1664,14 @@ patchCodex(libDir);
         // patcher logic ship with the bashrc regen.
         File(home, ".shelly-patcher.js").writeText(PATCHER_JS)
 
-        // v34: ship shelly-cs — the GitHub Codespaces CLI for Shelly
-        // (standalone, pure Node, no gh-CLI dependency). The script lives
-        // as an APK asset (modules/.../assets/shelly-cs.js) so it can be
-        // edited as normal JS without Kotlin string escaping, and is
-        // re-extracted on every launch so bashrc-version bumps include the
-        // latest script.
-        //
-        // Invoked via the `shelly-cs` shell function defined later in
-        // .bashrc, which routes through the bundled bionic node.
-        val shellyCsDir = File(home, ".shelly-cs")
-        shellyCsDir.mkdirs()
-        val shellyCsScript = File(shellyCsDir, "shelly-cs.js")
-        try {
-            context.assets.open("shelly-cs.js").use { input ->
-                input.copyToAtomically(shellyCsScript)
-            }
-            shellyCsScript.setExecutable(true, false)
-        } catch (e: Exception) {
-            android.util.Log.e("HomeInitializer", "shelly-cs.js extract failed: ${e.message}")
+        // v296: the GitHub Codespaces helper was removed. Drop its scripts, its
+        // remembered default and the GitHub token it saved. Anything else the
+        // user put in the folder stays (delete() keeps a non-empty folder).
+        val removedCsDir = File(home, ".shelly-cs")
+        for (name in listOf("shelly-cs.js", "shelly-cs-tunnel.js", "token", "config.json")) {
+            File(removedCsDir, name).delete()
         }
-
-        // Phase 1.5 Day 2: ship shelly-cs-tunnel.js alongside the main
-        // script. shelly-cs.js lazy-require's this library only when the
-        // user runs `shelly-cs ssh <name> --probe-tunnel`, so it doesn't
-        // run at all on a plain `shelly-cs open` path (no @microsoft/
-        // dev-tunnels-connections cost for users who don't use SSH).
-        // Refresh on every launch so APK upgrades that change the tunnel
-        // protocol (new API version, new tunnel relay hosts, etc.)
-        // propagate without the user deleting ~/.shelly-cs/.
-        val shellyCsTunnelScript = File(shellyCsDir, "shelly-cs-tunnel.js")
-        try {
-            context.assets.open("shelly-cs-tunnel.js").use { input ->
-                input.copyToAtomically(shellyCsTunnelScript)
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("HomeInitializer", "shelly-cs-tunnel.js extract failed: ${e.message}")
-        }
+        removedCsDir.delete()
 
         // v39: shelly-codex-auth — pure-JS ChatGPT subscription device-auth
         // for the Codex CLI. Upstream codex-rs ships `codex login
@@ -5841,18 +5813,7 @@ patchCodex(libDir);
             sb.appendLine("  echo \"[codex-diagnose] result bash=\$__rc_version smoke=\$__rc_smoke canary=\$__rc_canary edit=\$__rc_edit patch=\$__rc_patch\"")
             sb.appendLine("  [ \"\$__rc_version\" -eq 0 ] && [ \"\$__rc_smoke\" -eq 0 ] && [ \"\$__rc_canary\" -eq 0 ] && [ \"\$__rc_edit\" -eq 0 ] && [ \"\$__rc_patch\" -eq 0 ]")
             sb.appendLine("}")
-            // v34: shelly-cs — GitHub Codespaces helper CLI (pure Node, REST API).
-            // Invokes the extracted script at ~/.shelly-cs/shelly-cs.js via the
-            // bundled bionic node. See HomeInitializer.initialize() where the
-            // script is copied from assets/shelly-cs.js on every launch.
-            sb.appendLine("shelly-cs() { _run $libDir/node \"\$HOME/.shelly-cs/shelly-cs.js\" \"\$@\"; }")
-            // `cs` shortcut — v36 convenience. Lets the user get from any cwd
-            // to their default codespace with a single two-letter command:
-            //   cs use <name>    (first time)
-            //   cs               (every subsequent time — opens default in
-            //                     Browser Pane)
-            sb.appendLine("cs() { shelly-cs \"\$@\"; }")
-            sb.appendLine("export -f bash codex __shelly_codex_runtime_tui codex-login shelly-codex-smoke shelly-codex-canary shelly-codex-edit-canary shelly-codex-repo-canary shelly-codex-patch-canary shelly-codex-diagnose shelly-cs cs")
+            sb.appendLine("export -f bash codex __shelly_codex_runtime_tui codex-login shelly-codex-smoke shelly-codex-canary shelly-codex-edit-canary shelly-codex-repo-canary shelly-codex-patch-canary shelly-codex-diagnose")
             sb.appendLine()
 
             // Coreutils: use --coreutils-prog=NAME to select applet

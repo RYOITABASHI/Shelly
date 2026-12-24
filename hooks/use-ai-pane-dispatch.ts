@@ -944,10 +944,9 @@ export function useAIPaneDispatch(paneIdRaw: string) {
       // Capability-question interception (2026-07-23): answers "こんなこと
       // できる？"-style questions typed into `@agent <NL>` using the SAME
       // grounded feature-catalog prompt + [AVAILABLE]/[PLANNED]/
-      // [NOT_AVAILABLE] status-tag convention components/panes/AskPane.tsx
-      // uses (see lib/agent-capability-answer.ts's answerCapabilityQuestion,
-      // which tries every provider the user has configured — not just
-      // AskPane's hardcoded Groq). Deliberately does NOT touch the
+      // [NOT_AVAILABLE] status-tag convention from lib/ask-context.ts (see
+      // lib/agent-capability-answer.ts's answerCapabilityQuestion, which tries
+      // every provider the user has configured). Deliberately does NOT touch the
       // agent-creation flow at all: no draft is built, no pending session is
       // set, nothing is registered — see
       // lib/agent-llm-fallback.ts's isCapabilityQuestionForAgentFlow for the

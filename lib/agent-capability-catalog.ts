@@ -2,7 +2,7 @@
  * lib/agent-capability-catalog.ts — "what can an agent do for me?" discovery data.
  *
  * Sibling to lib/feature-catalog.ts, built on the SAME `Feature` shape so it
- * keeps feeding the existing catalog consumers (lib/ask-context.ts's ASK Pane
+ * keeps feeding the existing catalog consumers (lib/ask-context.ts's capability
  * system prompt + main-AI-Chat capability grounding blocks) automatically —
  * the `'agent'` category entries live in FEATURE_CATALOG itself, this module
  * just re-exports the filtered slice plus a small, VERIFIED example-utterance

@@ -505,7 +505,7 @@ function SplitMenu({
     onClose();
   };
 
-  const suggestedTab: PaneTab = (['terminal', 'ai', 'agent-chat', 'browser', 'markdown', 'ask'] as PaneTab[])
+  const suggestedTab: PaneTab = (['terminal', 'ai', 'agent-chat', 'browser', 'markdown'] as PaneTab[])
     .find((t) => t !== currentTab) ?? 'terminal';
 
   return (
@@ -540,7 +540,7 @@ function SplitMenu({
         ) : (
           <>
             <Text style={[menuStyles.title, { color: C.text2 }]}>{t('pane.open_in_new')}</Text>
-            {(['terminal', 'ai', 'agent-chat', 'browser', 'markdown', 'ask'] as PaneTab[]).map((tabOption) => (
+            {(['terminal', 'ai', 'agent-chat', 'browser', 'markdown'] as PaneTab[]).map((tabOption) => (
               <Pressable
                 key={tabOption}
                 style={[

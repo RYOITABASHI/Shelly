@@ -60,18 +60,6 @@ export const PANE_REGISTRY: Record<PaneTab, PaneEntry> = {
     icon: 'preview',
     getComponent: () => require('@/components/panes/PreviewPane').default,
   },
-  // ASK Pane — Shelly's self-documenting assistant. Answers "can Shelly
-  // do X?" / "how do I use Y?" using the bundled feature-catalog as
-  // context and routes unknown features into GitHub issues via the
-  // shelly-cs OAuth token.
-  ask: {
-    title: 'Ask',
-    titleKey: 'pane.ask.title',
-    headerTitle: 'Ask',
-    headerTitleKey: 'pane.ask.header',
-    icon: 'help-outline',
-    getComponent: () => require('@/components/panes/AskPane').default,
-  },
   // Agent Runs pane — scrollable history of past background-agent runs
   // (agent-store's runHistory, up to 30 per agent) with the per-run audit
   // detail the Sidebar's 3-button Alert could never fit.

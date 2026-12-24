@@ -1,8 +1,8 @@
 /**
  * lib/ask-context.ts
  *
- * Builds the system prompt for the ASK Pane (Shelly's self-documenting
- * assistant). Aggregates the structured feature catalog plus a trimmed
+ * Builds the system prompt for capability questions typed into the AI pane
+ * (lib/agent-capability-answer.ts). Aggregates the structured feature catalog plus a trimmed
  * slice of the high-level docs so any capable LLM can answer "can
  * Shelly do X?" / "how do I use Y?" grounded in facts.
  *
@@ -15,8 +15,8 @@
 import { FEATURE_CATALOG, getCompressedCatalog, type Feature } from './feature-catalog';
 
 const PRIMER = `
-You are the ASK Pane of Shelly — a chat-first terminal IDE for Android
-(Samsung Galaxy Z Fold6 primary target). Users open this pane to ask
+You are the assistant inside Shelly — a chat-first terminal IDE for Android
+(Samsung Galaxy Z Fold6 primary target). The user is asking
 "can Shelly do X?" / "how do I use Y?" Answer based only on the
 context provided below. Do not invent features or behaviour.
 
@@ -27,12 +27,8 @@ Answer rules:
 3. End every response on its own final line with one of these status
    tags — no other text after, no markdown around them:
      [AVAILABLE]      — the feature ships today; walk through usage.
-     [PLANNED]        — in the backlog (BACKLOG section); mention
-                        priority if stated, otherwise "planned".
-     [NOT_AVAILABLE]  — no evidence in any source; recommend the user
-                        file an issue (Shelly has built-in support:
-                        one tap on the "Create GitHub issue" button
-                        below the answer).
+     [PLANNED]        — the context says it is planned.
+     [NOT_AVAILABLE]  — no evidence in any source; say so plainly.
 4. If the question is ambiguous, prefer [AVAILABLE] and describe the
    closest feature — users would rather discover something nearby than
    be told "not found".
@@ -57,28 +53,14 @@ SHIPPING (as of 2026-05):
 - Local LLM and cloud API panes are available for non-CLI assistant work.
 - CLI update checks are limited to Codex and run only when explicitly
   requested by the user.
-- GitHub Codespaces integration via shelly-cs CLI: OAuth device flow,
-  list / create / open / use / stop / delete / doctor. The \`cs\`
-  alias resolves to a default codespace for a one-tap "open my dev
-  env" flow. Opens the codespace in Shelly's in-app Browser Pane via
-  a shelly://browser?url=… deep link.
 - Multi-pane layout: up to 4 panes on wide (Z Fold6 expanded), 1 on
-  compact/standard. Pane types: Terminal, AI, Browser, Markdown,
-  Preview, Ask.
+  compact/standard. Pane types include Terminal, AI, Browser, Markdown,
+  and Preview.
 - Cross-Pane Intelligence: AI Pane auto-injects Terminal output into
   its context (READING TERMINAL badge when active).
 - Paste pipeline: bracketed-paste via an ESC-free \\C-x\\C-b trigger
   to bracketed-paste-begin — works around bionic bash's readline
   meta-prefix bug. Multi-line paste is atomic again.
-
-ROADMAP / PLANNED (DEFERRED.md highlights):
-- SSH tunneling for shelly-cs (dev-tunnels-connections + ssh2). Will
-  drop the user directly into the codespace's bash inside Shelly's
-  Terminal Pane instead of the web terminal.
-- SecureStore bridge for the shelly-cs token (currently 0600 file).
-- "What's new" card in the Ask Pane pulling from CHANGELOG.md.
-- Sidebar CODESPACES section (Worktrees-pattern) for one-tap codespace
-  management.
 
 EXPLICITLY OUT OF SCOPE:
 - Cloud storage providers (Google Drive / Dropbox / OneDrive) — Shelly

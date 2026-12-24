@@ -433,7 +433,7 @@ export const purplePalette: Palette = {
 // 2026-09-12-case-file-theme-handoff.md), reapplied here to the app-chrome
 // Palette shape so Sidebar/AgentBar/tabs actually repaint — the theme-engine
 // entry alone only styles a handful of modal components (DiffViewerModal,
-// AskPane, etc.), never the visible app chrome.
+// etc.), never the visible app chrome.
 export const caseFilePalette: Palette = {
   bgDeep:     '#E8E3D0',
   bgSurface:  '#F2ECD6',

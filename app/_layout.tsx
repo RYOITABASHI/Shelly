@@ -37,7 +37,6 @@ import { useDmPairingStore } from '@/store/dm-pairing-store';
 import { useDotfilesStore } from '@/lib/dotfiles-sync';
 import { completeXOAuthCallback, isXOAuthSuccess, type XOAuthCallbackResult } from '@/lib/x-oauth-connect';
 import * as Linking from 'expo-linking';
-import * as Clipboard from 'expo-clipboard';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as WebBrowser from 'expo-web-browser';
 import { useBrowserStore } from '@/store/browser-store';
@@ -975,11 +974,6 @@ export default function RootLayout() {
     //   shelly://backup | shelly://restore — open the encrypted backup / restore modal.
     //   shelly:///agent-chat?compose=1   — open Agent Chat and focus input.
     //   shelly://agent-chat?compose=1    — legacy form, still accepted.
-    //
-    // Primary client today is `shelly-cs open <codespace>` which fires
-    //   am start -a android.intent.action.VIEW \
-    //     -d 'shelly://browser?url=https%3A%2F%2F<name>.github.dev'
-    // to keep the codespace web UI inside Shelly instead of Chrome.
     let agentChatResumeInFlight = false;
 
     const normalizeDeepLinkTarget = (parsed: { hostname?: string | null; path?: string | null }) => {
@@ -1599,19 +1593,6 @@ export default function RootLayout() {
             ensureBrowserPane();
             useBrowserStore.getState().openUrl(browserUrl);
             logInfo('DeepLink', `openUrl dispatched: ${browserUrl}`);
-          }
-        } else if (target === 'clipboard') {
-          // shelly://clipboard?text=<encoded>
-          // Used by shelly-cs auth to copy the OAuth device code to the
-          // clipboard automatically. Avoids making the user squint at the
-          // terminal and type the 8-char code by hand.
-          const rawText = parsed.queryParams?.text;
-          const text = Array.isArray(rawText) ? rawText[0] : rawText;
-          if (typeof text === 'string' && text.length > 0) {
-            Clipboard.setStringAsync(text).catch((e) => {
-              logError('DeepLink', 'clipboard set failed', e);
-            });
-            logInfo('DeepLink', `clipboard set (${text.length} chars)`);
           }
         } else if (target === 'scouter') {
           useSettingsStore.getState().setShowScouterDetail(true);

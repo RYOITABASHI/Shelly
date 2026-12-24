@@ -29,17 +29,38 @@ import { releaseThreadSlot } from '@/lib/agent-thread-selection';
 
 // ─── Core types ──────────────────────────────────────────────────────────────
 
-export type PaneTab =
-  | 'terminal'
-  | 'ai'
-  | 'agent-chat'
-  | 'browser'
-  | 'markdown'
-  | 'preview'
-  | 'ask'
-  | 'agent-runs'
-  | 'memory-workbench'
-  | 'monitor';
+export const PANE_TABS = [
+  'terminal',
+  'ai',
+  'agent-chat',
+  'browser',
+  'markdown',
+  'preview',
+  'agent-runs',
+  'memory-workbench',
+  'monitor',
+] as const;
+
+export type PaneTab = (typeof PANE_TABS)[number];
+
+function isPaneTab(tab: unknown): tab is PaneTab {
+  return (PANE_TABS as readonly unknown[]).includes(tab);
+}
+
+/** A saved layout can name a pane type this build no longer has (e.g. the
+ *  removed Ask pane). Looking it up in PANE_REGISTRY would crash the header,
+ *  so the slot keeps its place and becomes an AI pane. */
+function withKnownTabs(slots: MultiPaneCoreState['slots']): MultiPaneCoreState['slots'] {
+  return slots.map((slot) => {
+    if (!slot) return slot;
+    const { returnTab, ...rest } = slot;
+    return {
+      ...rest,
+      tab: isPaneTab(slot.tab) ? slot.tab : 'ai',
+      ...(isPaneTab(returnTab) ? { returnTab } : {}),
+    };
+  }) as MultiPaneCoreState['slots'];
+}
 
 export type PresetId =
   | 'p1'
@@ -443,6 +464,15 @@ const persistOptions: PersistOptions<MultiPaneStore, PersistedV2> = {
       focusedSlot: 0,
       ratios: { ...DEFAULT_RATIOS },
       maximizedSlot: null,
+    };
+  },
+  // Runs on every rehydrate (migrate only runs on a version change).
+  merge: (persisted, current) => {
+    const p = (persisted ?? {}) as Partial<PersistedV2>;
+    return {
+      ...current,
+      ...p,
+      ...(Array.isArray(p.slots) ? { slots: withKnownTabs(p.slots) } : {}),
     };
   },
   onRehydrateStorage: () => (state) => {
