@@ -26,7 +26,7 @@
  *   ("no longer pending" / "stale"), the RN drain cancels the notification,
  *   and noteActionApprovalGone() retires the chat line.
  *
- *   Review-required types (cli / intent / dm-reply / browser-pane /
+ *   Review-required types (cli / intent / browser-pane /
  *   social-post — lib/agent-action-types.ts REVIEW_REQUIRED_ACTION_TYPES) are
  *   NEVER accepted by a chat "OK": the chat "OK" opens the same review screen
  *   the notification's Review button opens (decideActionApprovalFromChat →
@@ -47,7 +47,7 @@ export type ChatApprovalDecision = 'accept' | 'decline';
  */
 export const ACTION_DISPLAY_FIELDS = [
   'actionType', 'preview', 'destinationHost', 'command', 'safetyLevel', 'intentMode', 'intentTarget',
-  'intentShareText', 'dmPairingLabel', 'dmReplyText', 'browserPaneActionKind', 'browserPaneSelector',
+  'intentShareText', 'browserPaneActionKind', 'browserPaneSelector',
 ] as const;
 export const ESCALATION_DISPLAY_FIELDS = ['command', 'cwd', 'reason'] as const;
 

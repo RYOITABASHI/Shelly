@@ -33,7 +33,8 @@ import { useA11yStore } from '@/lib/accessibility';
 import { useCosmeticStore } from '@/store/cosmetic-store';
 import { useSettingsStore } from '@/store/settings-store';
 import { useThemeVersionStore } from '@/store/theme-version-store';
-import { useDmPairingStore } from '@/store/dm-pairing-store';
+import { isAutoResolvableActionType } from '@/lib/agent-action-types';
+import { clearRemovedDmReplyData } from '@/lib/removed-dm-reply-cleanup';
 import { useDotfilesStore } from '@/lib/dotfiles-sync';
 import { completeXOAuthCallback, isXOAuthSuccess, type XOAuthCallbackResult } from '@/lib/x-oauth-connect';
 import * as Linking from 'expo-linking';
@@ -340,7 +341,7 @@ type AgentActionApprovalRequest = {
   // as webhook), but the type/parser stay complete for consistency and so a
   // future review-required flag flip for it doesn't ALSO require rediscovering
   // this gap.
-  actionType: 'draft' | 'notify' | 'webhook' | 'cli' | 'intent' | 'dm-reply' | 'browser-pane' | 'social-post' | 'api-call';
+  actionType: 'draft' | 'notify' | 'webhook' | 'cli' | 'intent' | 'browser-pane' | 'social-post' | 'api-call';
   /** POLICY-001: executor-written, UNTRUSTED run origin (informational only;
    *  policy uses trustedRequestOrigin() — lib/agent-policy-approval.ts, M2). */
   origin?: string | null;
@@ -358,11 +359,8 @@ type AgentActionApprovalRequest = {
   intentMode?: 'launch' | 'share' | 'closepaw' | null;
   intentTarget?: string | null;
   intentShareText?: string | null;
-  dmPairingId?: string | null;
-  dmPairingLabel?: string | null;
-  dmReplyText?: string | null;
   /** browser-pane: already-validated action kind + selector, and the
-   *  ALREADY {{result}}-resolved fill value (mirrors dmReplyText). See
+   *  ALREADY {{result}}-resolved fill value (mirrors intentShareText). See
    *  lib/agent-browser-pane-review.ts's ReviewedAgentBrowserPaneAction. */
   browserPaneActionKind?: 'click' | 'fill' | 'extractText' | null;
   browserPaneSelector?: string | null;
@@ -373,8 +371,8 @@ type AgentActionApprovalRequest = {
   actionNonce?: string | null;
   /** Project owner directive 2026-07-14: the executor resolved the global/
    *  per-agent runtime-approval default to 'auto' for this request. Only
-   *  meaningful for intent/dm-reply here (the only two types that still
-   *  always reach this bridge regardless of mode) — see
+   *  meaningful for intent here (the only type that still
+   *  always reaches this bridge regardless of mode) — see
    *  autoResolveActionApproval below. */
   autoAccept?: boolean;
 };
@@ -505,29 +503,6 @@ export default function RootLayout() {
             ? t('agent_action_confirm_closepaw_not_installed')
             : t('agent_action_confirm_intent_failed'),
         );
-        return;
-      }
-    }
-    if (decision === 'accept' && request.actionType === 'dm-reply') {
-      let sent = false;
-      try {
-        sent = await TerminalEmulator.sendPairedDmReply(
-          request.dmPairingId ?? '',
-          request.dmReplyText ?? '',
-        );
-      } catch (error) {
-        logError('AgentActionApproval', 'sendPairedDmReply failed', error);
-      }
-      if (!sent) {
-        await TerminalEmulator.resolveAgentActionApproval(
-          request.runId,
-          'decline',
-          requestSha256,
-          actionNonce,
-        ).catch(() => undefined);
-        setPendingAgentActionApproval(null);
-        setAgentActionResolving(false);
-        Alert.alert(t('agent_action_confirm_dmreply_failed'));
         return;
       }
     }
@@ -743,8 +718,7 @@ export default function RootLayout() {
     logInfo('RootLayout', 'Loaded: a11y');
     useCosmeticStore.getState().loadCosmetics();
     logInfo('RootLayout', 'Loaded: cosmetics');
-    useDmPairingStore.getState().loadPairings();
-    logInfo('RootLayout', 'Loaded: dm-pairings');
+    void clearRemovedDmReplyData();
     // 2026-08-06 on-device QA finding (docs/superpowers/DEFERRED.md):
     // useDotfilesStore.loadConfig() had no caller anywhere in the codebase,
     // so the PAT/gistId/includeAgentData toggle never survived an app
@@ -1347,7 +1321,6 @@ export default function RootLayout() {
         actionType !== 'webhook' &&
         actionType !== 'cli' &&
         actionType !== 'intent' &&
-        actionType !== 'dm-reply' &&
         actionType !== 'browser-pane' &&
         actionType !== 'social-post' &&
         actionType !== 'api-call'
@@ -1385,9 +1358,6 @@ export default function RootLayout() {
         intentMode,
         intentTarget: str('intentTarget') || null,
         intentShareText: str('intentShareText') || null,
-        dmPairingId: str('dmPairingId') || null,
-        dmPairingLabel: str('dmPairingLabel') || null,
-        dmReplyText: typeof value.dmReplyText === 'string' ? value.dmReplyText : null,
         browserPaneActionKind,
         browserPaneSelector: str('browserPaneSelector') || null,
         browserPaneValue: typeof value.browserPaneValue === 'string' ? value.browserPaneValue : null,
@@ -1427,9 +1397,6 @@ export default function RootLayout() {
       intentMode: request.intentMode,
       intentTarget: request.intentTarget,
       intentShareText: request.intentShareText,
-      dmPairingId: request.dmPairingId,
-      dmPairingLabel: request.dmPairingLabel,
-      dmReplyText: request.dmReplyText,
       browserPaneActionKind: request.browserPaneActionKind,
       browserPaneSelector: request.browserPaneSelector,
       browserPaneValue: request.browserPaneValue,
@@ -1472,7 +1439,6 @@ export default function RootLayout() {
           !request ||
           (request.actionType !== 'cli' &&
             request.actionType !== 'intent' &&
-            request.actionType !== 'dm-reply' &&
             request.actionType !== 'browser-pane' &&
             request.actionType !== 'social-post')
         ) {
@@ -2728,9 +2694,9 @@ export default function RootLayout() {
       notifiedActionApprovals.set(key, { runId: request.runId, agentId: request.agentId, seenAt: Date.now() });
     };
 
-    // Project owner directive 2026-07-14: intent/dm-reply can ONLY ever fire
-    // via RN (fireAgentIntent/sendPairedDmReply), and they stay attended-only
-    // (the .sh/.js executors' hard unattended refusal for both is UNCHANGED
+    // Project owner directive 2026-07-14: intent can ONLY ever fire
+    // via RN (fireAgentIntent), and it stays attended-only
+    // (the .sh/.js executors' hard unattended refusal is UNCHANGED
     // by this directive). So when the executor flags a request autoAccept
     // (the global/per-agent runtime-approval default resolved to 'auto'),
     // this resolves it itself — mints the same read-time nonce the human
@@ -2782,58 +2748,46 @@ export default function RootLayout() {
         approveAllToken?: string;
       },
     ): Promise<boolean> => {
-      if (parsed.actionType !== 'intent' && parsed.actionType !== 'dm-reply') return false;
+      if (!isAutoResolvableActionType(parsed.actionType)) return false;
       // ClosePaw hand-off: never auto-accepted, always the human Review —
       // unless sealed by the registration approval (re-verified below on the
       // minted copy).
-      if (parsed.actionType === 'intent' && intentRequiresHumanReview(parsed) && !opts?.closePawPreapproved) return false;
+      if (intentRequiresHumanReview(parsed) && !opts?.closePawPreapproved) return false;
       if (!TerminalEmulator.resolveAgentActionApproval || !TerminalEmulator.readAgentActionApprovalRequest) return false;
       try {
         const minted = parseActionApprovalRequest(await TerminalEmulator.readAgentActionApprovalRequest(parsed.runId));
         const requestSha256 = minted?.requestSha256;
         const actionNonce = minted?.actionNonce;
         if (!minted || !requestSha256 || !actionNonce) return false;
+        if (!isAutoResolvableActionType(minted.actionType)) return false;
         if (minted.expiresAt && minted.expiresAt < Date.now()) return false;
         if (opts?.verifyMinted && !(await opts.verifyMinted(minted))) return false;
         if (opts?.approveAllToken !== undefined && !(await checkApproveAllToken(opts.approveAllToken))) {
           logInfo('AgentActionApproval', `approve-all not applied run=${minted.runId} reason=token-stale`);
           return false;
         }
-        if (minted.actionType === 'intent') {
-          if (!TerminalEmulator.fireAgentIntent) return false;
-          if (intentRequiresHumanReview(minted)) {
-            if (!opts?.closePawPreapproved || minted.agentId !== parsed.agentId || !(await closePawPreapprovedFor(minted))) return false;
-            // One hand-off per native run: claim (atomically, natively) BEFORE firing.
-            if (!(await claimClosePawHandoffForRun(minted.agentId))) return false;
+        if (!TerminalEmulator.fireAgentIntent) return false;
+        if (intentRequiresHumanReview(minted)) {
+          if (!opts?.closePawPreapproved || minted.agentId !== parsed.agentId || !(await closePawPreapprovedFor(minted))) return false;
+          // One hand-off per native run: claim (atomically, natively) BEFORE firing.
+          if (!(await claimClosePawHandoffForRun(minted.agentId))) return false;
+        }
+        try {
+          const outcome = await fireReviewedAgentIntent(minted, TerminalEmulator.fireAgentIntent);
+          if (minted.intentMode === 'closepaw') {
+            const key = closePawOutcomeKey(outcome);
+            if (key) postClosePawChatLine(t(key));
           }
-          try {
-            const outcome = await fireReviewedAgentIntent(minted, TerminalEmulator.fireAgentIntent);
-            if (minted.intentMode === 'closepaw') {
-              const key = closePawOutcomeKey(outcome);
-              if (key) postClosePawChatLine(t(key));
-            }
-          } catch (e) {
-            // Mirrors resolvePendingAgentActionApproval's own catch: log only
-            // the error class/type (message may embed intent content), fail
-            // closed (decline) rather than leaving the executor to time out.
-            const errorKind = (e as { constructor?: { name?: string } } | undefined)?.constructor?.name ?? 'UnknownError';
-            logError('AgentActionApproval', `auto-accept fireAgentIntent failed: ${errorKind}`);
-            const refusal = minted.intentMode === 'closepaw' ? closePawRefusalFromError(e) : null;
-            if (refusal) postClosePawChatLine(t(closePawRefusalKey(refusal)));
-            await TerminalEmulator.resolveAgentActionApproval(minted.runId, 'decline', requestSha256, actionNonce).catch(() => undefined);
-            return true;
-          }
-        } else {
-          let sent = false;
-          try {
-            sent = await TerminalEmulator.sendPairedDmReply(minted.dmPairingId ?? '', minted.dmReplyText ?? '');
-          } catch (e) {
-            logError('AgentActionApproval', 'auto-accept sendPairedDmReply failed', e);
-          }
-          if (!sent) {
-            await TerminalEmulator.resolveAgentActionApproval(minted.runId, 'decline', requestSha256, actionNonce).catch(() => undefined);
-            return true;
-          }
+        } catch (e) {
+          // Mirrors resolvePendingAgentActionApproval's own catch: log only
+          // the error class/type (message may embed intent content), fail
+          // closed (decline) rather than leaving the executor to time out.
+          const errorKind = (e as { constructor?: { name?: string } } | undefined)?.constructor?.name ?? 'UnknownError';
+          logError('AgentActionApproval', `auto-accept fireAgentIntent failed: ${errorKind}`);
+          const refusal = minted.intentMode === 'closepaw' ? closePawRefusalFromError(e) : null;
+          if (refusal) postClosePawChatLine(t(closePawRefusalKey(refusal)));
+          await TerminalEmulator.resolveAgentActionApproval(minted.runId, 'decline', requestSha256, actionNonce).catch(() => undefined);
+          return true;
         }
         if (opts?.approveAllToken !== undefined) {
           if (!(await resolveApproveAllAction(minted.runId, requestSha256, actionNonce, opts.approveAllToken))) {
@@ -3288,8 +3242,6 @@ export default function RootLayout() {
               <Text style={actionApprovalStyles.eyebrow}>
                 {pendingAgentActionApproval.actionType === 'intent'
                   ? t('agent_action_confirm_title_intent')
-                  : pendingAgentActionApproval.actionType === 'dm-reply'
-                    ? t('agent_action_confirm_title_dmreply')
                   : pendingAgentActionApproval.actionType === 'browser-pane'
                     ? t('agent_action_confirm_title_browserpane')
                   : pendingAgentActionApproval.actionType === 'social-post'
@@ -3301,8 +3253,6 @@ export default function RootLayout() {
                   ? (pendingAgentActionApproval.intentMode === 'closepaw'
                     ? t('agent_action_confirm_body_closepaw')
                     : t('agent_action_confirm_body_intent'))
-                  : pendingAgentActionApproval.actionType === 'dm-reply'
-                    ? t('agent_action_confirm_body_dmreply')
                   : pendingAgentActionApproval.actionType === 'browser-pane'
                     ? t('agent_action_confirm_body_browserpane')
                   : pendingAgentActionApproval.actionType === 'social-post'
@@ -3347,19 +3297,6 @@ export default function RootLayout() {
                       </ScrollView>
                     </>
                   ) : null}
-                </>
-              ) : pendingAgentActionApproval.actionType === 'dm-reply' ? (
-                <>
-                  <Text style={actionApprovalStyles.label}>{t('agent_action_confirm_dmreply_target')}</Text>
-                  <Text selectable style={actionApprovalStyles.commandText}>
-                    {pendingAgentActionApproval.dmPairingLabel || ''}
-                  </Text>
-                  <Text style={actionApprovalStyles.label}>{t('agent_action_confirm_dmreply_text')}</Text>
-                  <ScrollView style={actionApprovalStyles.commandBox}>
-                    <Text selectable style={actionApprovalStyles.commandText}>
-                      {pendingAgentActionApproval.dmReplyText || ''}
-                    </Text>
-                  </ScrollView>
                 </>
               ) : pendingAgentActionApproval.actionType === 'webhook' ? (
                 <>

@@ -90,8 +90,8 @@ object WidgetAgentRepository {
         file: File,
         expectedId: String
     ): ScouterWidgetAgentTarget? {
-        // Non-agent state files can share this directory (e.g. dm-pairings.json,
-        // a JSON *array* of DM pairings — its filename "dm-pairings" happens to
+        // Non-agent state files can share this directory (e.g. the
+        // dm-pairings.json *array* of an older version — its filename happens to
         // match SAFE_AGENT_ID's charset, so the filename filter above doesn't
         // exclude it). org.json's JSONObject(String) constructor embeds the
         // *entire remaining source text* in its JSONException message when the

@@ -60,7 +60,7 @@
  *                     an allowlist), but it is deliberately NOT done here.
  *  - `intent`       → IRREVERSIBLE. Launches another app / fires an OS share
  *                     sheet. Off-device, off-app effect.
- *  - `dm-reply`     → IRREVERSIBLE. A sent message cannot be unsent.
+ *  - `dm-reply`     → removed action; never runs. Kept IRREVERSIBLE (fail closed).
  *  - `api-call`     → IRREVERSIBLE. An outbound HTTP call to an allowlisted
  *                     host; the remote side's state is not ours to revert.
  *  - `browser-pane` → IRREVERSIBLE. Clicks/fills a live, on-screen web page

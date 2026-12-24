@@ -426,7 +426,7 @@ describe('restore', () => {
     expect(storage2.has('some_unknown_key')).toBe(false);
     expect(summary.skippedSettingsKeys).toEqual(expect.arrayContaining([
       { key: 'shelly_android_update_download', reason: 'install_specific' },
-      { key: 'shelly_dm_pairings', reason: 'approval_not_selected' },
+      { key: 'shelly_dm_pairings', reason: 'install_specific' },
       { key: 'some_unknown_key', reason: 'unknown_key' },
     ]));
 
@@ -477,7 +477,6 @@ describe('restore', () => {
       trustAllows: ['git push'],
       policyRules: ['deny: never post to x'],
       policyRuleCount: 1,
-      dmPairings: 1,
       hasAny: true,
     });
     // opening writes nothing
@@ -493,8 +492,11 @@ describe('restore', () => {
     expect(secure2.get('shelly_policy_file_seal')).toBe(sha256Hex(POLICY_TEXT));
     expect(setSeal).toHaveBeenCalledWith(sha256Hex(POLICY_TEXT));
     expect(summary.policy).toEqual({ state: 'with_approvals', ruleCount: 1 });
-    expect(storage2.get('shelly_dm_pairings')).toBe('[{"id":"p1"}]');
-    expect(fresh.home.get('.shelly/agents/dm-pairings.json')!.toString()).toBe('[{"id":"p1"}]');
+    // The backup still holds the removed message-reply data: never written back,
+    // even with approvals restored, and the rest of the restore succeeds.
+    expect(storage2.has('shelly_dm_pairings')).toBe(false);
+    expect(fresh.home.has('.shelly/agents/dm-pairings.json')).toBe(false);
+    expect(fresh.home.get('.shelly/agents/daily.json')!.toString()).toContain('Daily digest');
   });
 
   it('without the native seal bridge, policy.json is NOT written (never an unsealed non-empty policy)', async () => {

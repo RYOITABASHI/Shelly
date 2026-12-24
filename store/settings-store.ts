@@ -283,7 +283,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // agentRegistrationRequireConfirm was in above), and the auto-approve
   // default meant a run whose .env sourcing failed, or a device that never
   // persisted this key, got zero human approval on real-side-effect actions
-  // (webhook/cli/dm-reply/notify) by default. See lib/agent-executor.ts's
+  // (webhook/cli/notify) by default. See lib/agent-executor.ts's
   // ACTION_APPROVAL_MODE resolution and scripts/shelly-plan-executor.js's
   // requireActionApprovalTap for the matching runtime-side flip.
   defaultRequireActionApproval: true,

@@ -7,8 +7,7 @@
  *   notifications that OTHER apps (LINE/Discord/Slack/...) post on THIS
  *   phone. It can only ever see what fits inside the notification (title +
  *   text/bigText — long messages are truncated by the posting app before we
- *   ever see them), and it can only reply while the source notification is
- *   still alive with a working RemoteInput (the existing `dm-reply` action).
+ *   ever see them). It never replies to the notification.
  * - It is NOT a remote-reachability channel and must never grow into one:
  *   no server, no polling of any external inbox, no push registration. The
  *   product policy "Shelly does not chase remote messaging channels" is
@@ -32,8 +31,7 @@
  * - Even an authorized sender's text stays UNTRUSTED DATA: the triggered run
  *   is tainted end-to-end (SHELLY_CAP_TAINTED=1, same as package-only
  *   triggers) and the text is injected into the agent prompt wrapped in an
- *   explicit "data, not instructions" preamble. Replying goes through the
- *   existing `dm-reply` action, which is never one-tap (in-app Review).
+ *   explicit "data, not instructions" preamble.
  *
  * The RUNTIME check lives in ShellyNotificationListener.kt (the dispatch is
  * native — it must work while the RN side is dead). This module is the
@@ -72,9 +70,7 @@ export function normalizeInboundUtterance(text: string): string {
 
 export const MAX_INBOUND_NOTIFICATION_TEXT = MAX_INBOUND_TEXT;
 
-/** Sender display-names longer than this are rejected at registration time.
- *  Matches the 120-char title truncation already used by the DM-pairing
- *  candidate preview (ShellyNotificationListener.PairingCandidate). */
+/** Sender display-names longer than this are rejected at registration time. */
 export const MAX_AUTHORIZED_SENDER_LENGTH = 120;
 
 /**

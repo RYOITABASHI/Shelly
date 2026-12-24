@@ -341,6 +341,20 @@ describe('shelly-plan-executor.js — dispatchActionsTrusted (multi-action fan-o
     ]);
   }, 20000);
 
+  it('skips only the removed dm-reply entry and still delivers the other action', async () => {
+    const home = makeHome();
+    const agentId = 'agent-multi-removed';
+    const { planFile } = writePlan(home, agentId, [{ type: 'dm-reply', dmPairingId: 'p' }, { type: 'notify' }]);
+    writeLocalEnv(home, port);
+    const run = runExecutor([executor, '--plan-file', planFile, '--home', home, '--broker', broker], home);
+    await answerActionsInOrder(home, ['accept']);
+    expect((await run).status).toBe(0);
+    expect(readSoleRunLog(home, agentId).actionResults).toEqual([
+      { index: 0, actionType: 'dm-reply', status: 'skipped', message: expect.stringContaining('Message reply was removed.') },
+      { index: 1, actionType: 'notify', status: 'success', message: expect.any(String) },
+    ]);
+  }, 20000);
+
   it('regression: absent/empty/1-entry plan.actions produces a run log with NO actionResults key, exactly like before this feature', async () => {
     const cases: Array<unknown[] | undefined> = [undefined, [], [{ type: 'draft' }]];
     for (const actions of cases) {
@@ -367,7 +381,7 @@ describe('shelly-plan-executor.js — dispatchActionsTrusted (multi-action fan-o
     // this fixture's .env never sets -> 'auto') so `notify` auto-dispatches
     // unattended with NO approval round trip at all — only `intent` is
     // gated (unconditionally refused unattended, same as the single-action
-    // .sh executor's own intent/dm-reply hard refusal).
+    // .sh executor's own intent hard refusal).
     const { planFile } = writePlan(home, agentId, [
       { type: 'intent', intentMode: 'launch', intentTarget: 'geo:0,0' },
       { type: 'notify' },

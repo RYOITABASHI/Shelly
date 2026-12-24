@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=85
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=86
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -335,7 +335,11 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // structure-only shape fields (result keys, block classes, array paths).
 // v82: support stateless AIDB handshakes and locate failures by stage.
 // v83: retry one AIDB transport failure and reduce searches to one keyword.
-const EXECUTOR_SCRIPT_VERSION = 85;
+// v86: the dm-reply action was removed; a stored one is skipped, never sent.
+const EXECUTOR_SCRIPT_VERSION = 86;
+// An agent saved before the removal keeps its action. It is skipped, not failed.
+const REMOVED_ACTION_TYPE = 'dm-reply';
+const REMOVED_ACTION_MESSAGE = 'Message reply was removed. Edit this agent and choose another action.';
 const KILL_SWITCH_MESSAGE = 'All agents are stopped (global kill-switch is on).';
 const PLAN_SPEC_KIND = 'shelly.agent.plan';
 // ClosePaw hand-off (intent mode 'closepaw'): byte-identical port of
@@ -832,7 +836,6 @@ function runtimePaths(home, agentId) {
     logsDir,
     logDir,
     envFile: path.join(agentsDir, '.env'),
-    dmPairingsFile: path.join(agentsDir, 'dm-pairings.json'),
     haltSentinel: path.join(agentsDir, '.halted'),
     resultFile: path.join(tmpDir, `agent-result-${agentId}.md`),
     lockFile: path.join(locksDir, `${agentId}.pid`),
@@ -978,7 +981,7 @@ function fullResultText(text) {
 // lib/agent-escalation-ladder.ts's own doc comments on each pattern set for
 // the full on-device repro history; ported verbatim here, not re-derived).
 // Checked BEFORE any action that publishes outside the run's own log
-// (webhook/dm-reply) in dispatchActionTrusted below, so a bad
+// (webhook) in dispatchActionTrusted below, so a bad
 // completion never reaches the human-facing approval card in the first
 // place. Runs against the whitespace-collapsed `preview` (see previewText
 // above), matching what the .sh path checks (clean_result_preview already
@@ -11567,9 +11570,11 @@ function canonicalApprovalRequest(request) {
     String(request.intentMode || ''),
     String(request.intentTarget || ''),
     String(request.intentShareText || ''),
-    String(request.dmPairingId || ''),
-    String(request.dmPairingLabel || ''),
-    String(request.dmReplyText || ''),
+    // Three slots of the removed dm-reply action. The positions are hashed, so
+    // they stay empty instead of going away.
+    '',
+    '',
+    '',
     String(request.resultPath || ''),
     String(request.ts),
     String(request.expiresAt),
@@ -11840,9 +11845,6 @@ function requestActionApprovalBlocking(paths, plan, actionType, preview, resultF
     intentMode: extra.intentMode || '',
     intentTarget: extra.intentTarget || '',
     intentShareText: extra.intentShareText || '',
-    dmPairingId: extra.dmPairingId || '',
-    dmPairingLabel: extra.dmPairingLabel || '',
-    dmReplyText: extra.dmReplyText || '',
     // browser-pane (2026-08-04): browserPaneUrlAllowlist carries a
     // JSON-encoded string[] (decoded by lib/agent-browser-pane-review.ts on
     // the RN side), never a nested array field, so this stays a flat string
@@ -12006,15 +12008,14 @@ function requestActionApprovalBlocking(paths, plan, actionType, preview, resultF
 // request file is ever written, mirroring lib/agent-executor.ts's
 // request_and_wait_approval (.sh executor) exactly, for the same reason: an
 // unattended scheduled run must not depend on JS/native being alive to reply.
-// intent/dm-reply are excluded from the skip — they only ever fire
+// intent is excluded from the skip — it only ever fires
 // via RN/native (see each case's own comment in dispatchActionTrusted) — and
-// always go through the full requestActionApproval; their own
+// always goes through the full requestActionApproval; its own
 // autoAccept request field (set by the caller via `details`) drives
 // RN/native's auto-resolution instead.
 function maybeRequestActionApproval(paths, plan, actionType, preview, resultFile, config, details) {
   if (
     actionType !== 'intent' &&
-    actionType !== 'dm-reply' &&
     actionType !== 'browser-pane' &&
     !requireActionApprovalTap(plan, config)
   ) {
@@ -12765,8 +12766,8 @@ function trustedNativeLowRiskAction(args, plan, actionType) {
 // silently skipped here after the routing change, a strict regression.
 // The .sh executor's policy (lib/agent-executor.ts's dispatch_agent_action):
 // draft/notify/webhook/cli fire unattended whenever ACTION_APPROVAL_MODE is
-// "auto" (the default), with NO dependency on agent.autonomous; intent/
-// dm-reply are always hard-refused unattended. Mirror that exactly here —
+// "auto" (the default), with NO dependency on agent.autonomous; intent
+// is always hard-refused unattended. Mirror that exactly here —
 // requireActionApprovalTap() is this executor's equivalent of
 // ACTION_APPROVAL_MODE != "manual", and trustedNativeLowRiskAction() is what
 // already gates the draft/notify agent.autonomous fast path (via
@@ -12893,6 +12894,7 @@ function unattendedPreflightFailure(args, plan, config = {}, paths = null) {
   if (!argTruthy(args.unattended)) return '';
   const actionType = plan.action.type;
   if (actionType === '__suppressed__') return '';
+  if (actionType === REMOVED_ACTION_TYPE) return REMOVED_ACTION_MESSAGE;
   // POLICY-001: no approver is present on an unattended run, so an action the
   // policy wants a human to approve is refused BEFORE any model IO. deny /
   // draft_only are enforced at dispatch (dispatchActionTrusted), where
@@ -12909,8 +12911,8 @@ function unattendedPreflightFailure(args, plan, config = {}, paths = null) {
   // forgeable from this process). Anything else falls back to the human
   // Review / times out fail-closed. Other intent modes stay refused.
   const closePawHandoff = actionType === 'intent' && plan.action && plan.action.intentMode === 'closepaw';
-  if (!closePawHandoff && (actionType === 'intent' || actionType === 'dm-reply' || actionType === 'browser-pane')) {
-    // browser-pane (2026-08-04): joins intent/dm-reply's hard unattended
+  if (!closePawHandoff && (actionType === 'intent' || actionType === 'browser-pane')) {
+    // browser-pane (2026-08-04): joins intent's hard unattended
     // refusal -- there is no BrowserPane UI surface (nothing rendered,
     // nothing on screen) during an unattended/alarm-fired PlanSpec run for
     // trustedNativeLowRiskAction to even meaningfully vouch for. See
@@ -12956,7 +12958,7 @@ function unattendedPreflightFailure(args, plan, config = {}, paths = null) {
 //   - draft: a file write confined to the scoped output roots (the broker's
 //     fs.write root jail — see writeDraftOutputs / scopedRoots);
 //   - notify: a local Android notification.
-// Everything else (webhook, cli, api-call, social-post, intent, dm-reply,
+// Everything else (webhook, cli, api-call, social-post, intent,
 // browser-pane) keeps its existing unattended behavior exactly. POLICY-001
 // (policyActionEffect: deny / draft_only / ask, incl. policy-unavailable) is
 // evaluated BEFORE this and still blocks. Attended runs are unchanged: the
@@ -12996,7 +12998,7 @@ function articleDraftSaveNeedsNoTap(plan, actionType, policyForcedApproval) {
 // an ABSENT or unset config value as "no tap needed" — so a run whose .env
 // sourcing failed, or that predates this setting existing at all, silently
 // got zero human approval for actions with real side effects (webhook/cli/
-// dm-reply/notify). That is the wrong failure mode for a security gate:
+// notify). That is the wrong failure mode for a security gate:
 // unknown state must mean "still gated", not "already approved". Only an
 // EXPLICIT opt-out (argFalsy: '0'/'false'/'no'/'off') now skips the tap;
 // anything else — including absence — requires it. Bumped
@@ -13046,7 +13048,11 @@ async function dispatchActionTrusted(paths, opts, plan, config, roots, resultTex
     await writeDraftOutputs(paths, opts, plan, config, roots, true);
     return { status: 'success', preview };
   }
-  if (actionType !== 'draft' && actionType !== 'notify' && actionType !== 'webhook' && actionType !== 'cli' && actionType !== 'intent' && actionType !== 'dm-reply' && actionType !== 'api-call' && actionType !== 'social-post' && actionType !== 'browser-pane') {
+  if (actionType === REMOVED_ACTION_TYPE) {
+    // Tainted agents keep their own refusal: run log and audit line, no notice.
+    throw ingressTaintRefusal(paths, plan, 'action', actionType) || new ActionSkipped(REMOVED_ACTION_MESSAGE);
+  }
+  if (actionType !== 'draft' && actionType !== 'notify' && actionType !== 'webhook' && actionType !== 'cli' && actionType !== 'intent' && actionType !== 'api-call' && actionType !== 'social-post' && actionType !== 'browser-pane') {
     throw new PlanFailure(`unsupported PlanSpec action: ${actionType}`, { exitCode: EXIT.TOOL_DENY });
   }
   // v59 MCP ingress taint Inc 5 (DEFERRED.md P1 "MCP の入口"): an agent created
@@ -13060,7 +13066,7 @@ async function dispatchActionTrusted(paths, opts, plan, config, roots, resultTex
   // generated text available so keyword rules apply. deny ⇒ skipped;
   // draft_only ⇒ the result is saved as a draft and NOT dispatched; ask ⇒ a
   // human approval tap is forced (plan.agent.requireActionApproval=true also
-  // turns off intent/dm-reply autoAccept), or the action is refused when
+  // turns off intent autoAccept), or the action is refused when
   // nobody is there to approve it.
   const policy = policyActionEffect(paths, plan, config, actionType, preview);
   let policyForcedApproval = false;
@@ -13091,7 +13097,7 @@ async function dispatchActionTrusted(paths, opts, plan, config, roots, resultTex
     policyForcedApproval = true;
   }
   // draft/notify have no per-type validation branch below (unlike
-  // webhook/dm-reply), so the quality gate has to sit here instead —
+  // webhook), so the quality gate has to sit here instead —
   // before the trust shortcut AND before the approval-request fallback below,
   // so a bad completion is blocked no matter which path a run takes. Mirrors
   // the .sh executor's is_low_quality_completion call placed at the top of
@@ -13127,8 +13133,8 @@ async function dispatchActionTrusted(paths, opts, plan, config, roots, resultTex
     // Project owner directive 2026-07-14: draft/notify/webhook/cli skip the
     // approval request ENTIRELY when the resolved approval-mode is 'auto' —
     // no dependency on JS/native being alive to reply (unattended scheduled
-    // runs must not block on that). intent/dm-reply always request (they can
-    // only ever fire via RN) but pass autoAccept so RN resolves them without
+    // runs must not block on that). intent always requests (it can
+    // only ever fire via RN) but passes autoAccept so RN resolves it without
     // a human tap. maybeRequestActionApproval below encapsulates the skip
     // decision so every case's validation code is unchanged either way.
     if (actionType === 'webhook') {
@@ -13274,51 +13280,6 @@ async function dispatchActionTrusted(paths, opts, plan, config, roots, resultTex
       }
       return { status: 'success', preview };
     }
-    if (actionType === 'dm-reply') {
-      const dmPairingId = String(plan.action.dmPairingId || '').trim();
-      if (!dmPairingId) {
-        const message = 'DM-reply action is missing a paired conversation.';
-        writeNotification(paths, plan, 'error', message);
-        return { status: 'error', preview: message, errorMessage: message };
-      }
-      let pairings;
-      try { pairings = JSON.parse(readFile(paths.dmPairingsFile)); } catch (_) { pairings = null; }
-      if (!Array.isArray(pairings)) {
-        const message = 'Could not verify the DM-reply pairing.';
-        writeNotification(paths, plan, 'error', message);
-        return { status: 'error', preview: message, errorMessage: message };
-      }
-      const pairing = pairings.find((p) => p && typeof p === 'object' && p.id === dmPairingId);
-      if (!pairing) {
-        const message = 'DM-reply target is no longer paired.';
-        writeNotification(paths, plan, 'error', message);
-        return { status: 'error', preview: message, errorMessage: message };
-      }
-      if (typeof pairing.revoked !== 'boolean' || typeof pairing.label !== 'string') {
-        const message = 'Could not verify the DM-reply pairing.';
-        writeNotification(paths, plan, 'error', message);
-        return { status: 'error', preview: message, errorMessage: message };
-      }
-      if (pairing.revoked) {
-        const message = 'DM-reply target is no longer paired.';
-        writeNotification(paths, plan, 'error', message);
-        return { status: 'error', preview: message, errorMessage: message };
-      }
-      if (isLowQualityCompletion(preview)) {
-        const message = 'DM-reply content looks like a prompt echo or AI refusal, not real content — escalating.';
-        writeNotification(paths, plan, 'error', message);
-        return { status: 'error', preview: message, errorMessage: message };
-      }
-      const dmReplyText = String(plan.action.dmReplyText || '').split('{{result}}').join(preview);
-      maybeRequestActionApproval(paths, plan, actionType, preview, paths.resultFile, config, {
-        dmPairingId,
-        dmPairingLabel: pairing.label,
-        dmReplyText,
-        // Attended-only, same reasoning as intent above.
-        autoAccept: !requireActionApprovalTap(plan, config),
-      });
-      return { status: 'success', preview };
-    }
     if (actionType === 'browser-pane') {
       // browser-pane (2026-08-04): drives a LIVE, on-screen Browser Pane
       // WebView through lib/browser-pane-automation.ts's closed
@@ -13326,7 +13287,7 @@ async function dispatchActionTrusted(paths, opts, plan, config, roots, resultTex
       // by unattendedPreflightFailure() unconditionally -- this case only
       // ever runs on an attended fire. The actual side effect happens in RN
       // (fireReviewedAgentBrowserPaneAction) at the moment the human taps
-      // Allow, BEFORE the accept reply appears -- mirrors intent/dm-reply's
+      // Allow, BEFORE the accept reply appears -- mirrors intent's
       // "fire-then-reply" invariant; no broker/native call here.
       const browserAction = plan.action.browserPaneAction;
       const kind = browserAction && String(browserAction.kind || '').trim();
@@ -13350,7 +13311,7 @@ async function dispatchActionTrusted(paths, opts, plan, config, roots, resultTex
         return { status: 'error', preview: message, errorMessage: message };
       }
       // Only the fill kind's value may carry {{result}} — the selector never
-      // does (it is a CSS selector, not content), mirroring intent/dm-reply's
+      // does (it is a CSS selector, not content), mirroring intent's
       // convention for which fields get the substitution.
       const value = kind === 'fill'
         ? String((browserAction && browserAction.value) || '').split('{{result}}').join(preview)
@@ -13360,10 +13321,10 @@ async function dispatchActionTrusted(paths, opts, plan, config, roots, resultTex
         browserPaneSelector: selector,
         browserPaneValue: value,
         browserPaneUrlAllowlist: JSON.stringify(urlAllowlist),
-        // Deliberately ALWAYS false, unlike intent/dm-reply's
+        // Deliberately ALWAYS false, unlike intent's
         // !requireActionApprovalTap(plan, config) -- a blind click/fill
         // against a live page is a higher risk tier than launching a known
-        // app or replying to a known paired contact; see
+        // app; see
         // store/types.ts's AgentAction.browserPaneAction doc comment.
         autoAccept: false,
       });
@@ -13739,7 +13700,7 @@ async function dispatchActionsTrusted(paths, opts, plan, config, roots, resultTe
     // unattendedPreflightFailure's top-level call in run() is skipped
     // entirely for a multi-action plan (see that call site's own comment) —
     // gate EACH action individually here instead, so one action ineligible
-    // for unattended dispatch (e.g. intent/dm-reply, or a social-post host
+    // for unattended dispatch (e.g. intent, or a social-post host
     // not opted into SHELLY_SOCIAL_HOST_ALLOWLIST) is recorded as its own
     // 'skipped' outcome without blocking the others.
     const gateFailure = unattendedPreflightFailure(args, subPlan, config, paths);
@@ -13795,7 +13756,8 @@ async function dispatchActionsTrusted(paths, opts, plan, config, roots, resultTe
   // failure -> error; else (every action gated as skipped) -> skipped.
   const status = successCount > 0 ? 'success' : errorCount > 0 ? 'error' : (skippedCount > 0 ? 'skipped' : 'success');
   const summary = `${successCount}/${plan.actions.length} actions delivered`;
-  const preview = status === 'success' ? summary : `${summary}.`;
+  const removedNote = plan.actions.some((a) => a && a.type === REMOVED_ACTION_TYPE) ? REMOVED_ACTION_MESSAGE : '';
+  const preview = removedNote ? `${summary}. ${removedNote}` : status === 'success' ? summary : `${summary}.`;
   // writeNotification overwrites paths.notifyFile — every per-action
   // dispatchActionTrusted call above may already have written its OWN
   // notification; native reads this file ONCE, after the whole process
@@ -17760,9 +17722,9 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
 
 // Shared epilogue for the pre-run refuse paths (kill-switch, unattended-not-trusted):
 // notify + run log + a `plan_finish status:skipped` audit line, then exit cleanly.
-function finishSkipped(paths, plan, startedAt, message) {
+function finishSkipped(paths, plan, startedAt, message, notify = true) {
   const durationMs = Date.now() - startedAt;
-  writeNotification(paths, plan, 'skipped', message);
+  if (notify) writeNotification(paths, plan, 'skipped', message);
   writeRunLog(paths, plan, 'skipped', message, durationMs, message);
   appendJsonl(paths.planAuditFile, {
     ts: new Date().toISOString(),
@@ -17899,6 +17861,11 @@ async function run(args) {
   // inside dispatchActionsTrusted, so one ineligible action is recorded as
   // its own 'skipped' outcome without blocking the others.
   const isMultiActionPlan = Array.isArray(plan.actions) && plan.actions.length >= 2;
+  // Nothing left to deliver: skip before the lock and the model call. A
+  // tainted agent gets no notification (same rule as its other refusals).
+  if ((isMultiActionPlan ? plan.actions : [plan.action]).every((a) => a && a.type === REMOVED_ACTION_TYPE)) {
+    return finishSkipped(paths, plan, startedAt, REMOVED_ACTION_MESSAGE, !ingressTainted());
+  }
   const unattendedFailure = isMultiActionPlan ? '' : unattendedPreflightFailure(args, plan, config, paths);
   if (unattendedFailure) {
     return finishSkipped(paths, plan, startedAt, redact(unattendedFailure));
@@ -18764,7 +18731,7 @@ module.exports = {
   policySealAccepts,
   isProactiveRunOrigin,
   // 2026-07-15 quality gate (prompt-echo/refusal detection before
-  // webhook/dm-reply dispatch) — exported for host unit tests only,
+  // webhook dispatch) — exported for host unit tests only,
   // same convention as the exports above. See isLowQualityCompletion's doc
   // comment near previewText for the three-copy sync requirement.
   isLowQualityCompletion,

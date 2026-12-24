@@ -113,7 +113,6 @@ export type HeadlessActionRequest = {
   intentMode?: string | null;
   intentTarget?: string | null;
   intentShareText?: string | null;
-  dmReplyText?: string | null;
 };
 
 /** Types this path may answer while the master switch is on: draft /
@@ -152,7 +151,6 @@ export function parseHeadlessActionRequest(raw: unknown, opts?: { approveAll?: b
     intentMode: str('intentMode') || null,
     intentTarget: str('intentTarget') || null,
     intentShareText: str('intentShareText') || null,
-    dmReplyText: typeof value.dmReplyText === 'string' ? value.dmReplyText : null,
   };
 }
 

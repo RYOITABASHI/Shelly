@@ -34,6 +34,14 @@
  * will tell you exactly which file(s) you still need to touch.
  */
 
+/**
+ * Action types RN itself fires and may accept with no tap. Anything else must
+ * go to a person: accepting it here would report a run that did nothing.
+ */
+export function isAutoResolvableActionType(actionType: string | null | undefined): actionType is 'intent' {
+  return actionType === 'intent';
+}
+
 /** Every action type any approval-request payload may carry. */
 export const ALL_APPROVAL_ACTION_TYPES = [
   'draft',
@@ -41,11 +49,28 @@ export const ALL_APPROVAL_ACTION_TYPES = [
   'webhook',
   'cli',
   'intent',
-  'dm-reply',
   'api-call',
   'social-post',
   'browser-pane',
 ] as const;
+
+/**
+ * Removed 2026-12-24. Agents saved before that keep this action, so it is
+ * still recognised, but every executor skips it and shows the message below.
+ */
+export const REMOVED_ACTION_TYPE = 'dm-reply' as const;
+export const REMOVED_ACTION_MESSAGE = 'Message reply was removed. Edit this agent and choose another action.';
+
+/** True when an agent has nothing left to deliver without the removed action. */
+export function hasOnlyRemovedAction(agent: {
+  action?: { type?: string } | null;
+  actions?: readonly ({ type?: string } | null)[] | null;
+}): boolean {
+  if (agent.actions && agent.actions.length >= 2) {
+    return agent.actions.every((a) => a?.type === REMOVED_ACTION_TYPE);
+  }
+  return agent.action?.type === REMOVED_ACTION_TYPE;
+}
 
 export type ApprovalActionType = (typeof ALL_APPROVAL_ACTION_TYPES)[number];
 
@@ -58,7 +83,7 @@ export type ApprovalActionType = (typeof ALL_APPROVAL_ACTION_TYPES)[number];
  * The dividing line (see NotificationDispatcher.kt's comment on this exact
  * bucket): a one-tap Allow calls AgentActionApprovalBridge.writeHumanReply
  * directly with no RN round trip, so any action type whose accept path
- * needs to actually DO something beyond that (fire an intent, send a DM,
+ * needs to actually DO something beyond that (fire an intent,
  * click a browser element, or — social-post — irreversibly publish content
  * the user never saw resolved) must force the human through the full review
  * screen first.
@@ -66,7 +91,6 @@ export type ApprovalActionType = (typeof ALL_APPROVAL_ACTION_TYPES)[number];
 export const REVIEW_REQUIRED_ACTION_TYPES = [
   'cli',
   'intent',
-  'dm-reply',
   'browser-pane',
   'social-post',
 ] as const;
@@ -114,7 +138,7 @@ export function isUnattendedLocalOnlyActionType(actionType: string): boolean {
  * Whether a run of this action type would wait on the per-run manual approval
  * tap. `requireApprovalTap` is the resolved approval mode (see
  * lib/agent-action-reversibility.ts's runWouldRequireApprovalTap). This only
- * covers the approval-MODE dimension; hard refusals (intent / dm-reply /
+ * covers the approval-MODE dimension; hard refusals (intent /
  * browser-pane unattended, social-post host opt-in) and POLICY-001 are
  * separate gates.
  */

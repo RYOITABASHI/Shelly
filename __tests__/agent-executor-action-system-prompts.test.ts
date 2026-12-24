@@ -44,17 +44,6 @@ describe('agent action output system prompts', () => {
     expect(script).toContain('keep it to a few words or one sentence.');
   });
 
-  it('frames a Groq dm-reply result as a natural short conversational reply', () => {
-    const script = generateRunScript(agent(
-      { type: 'groq' },
-      { type: 'dm-reply', dmPairingId: 'pair-1', dmReplyText: '{{result}}' },
-    ));
-
-    expect(script).toContain(OPENAI_SYSTEM_THEN_USER);
-    expect(script).toContain('Write the reply message itself as a natural, short conversational response');
-    expect(script).toContain('unless explicit user instructions request otherwise.');
-  });
-
   it('uses the same action prompt in Perplexity, Gemini native system instructions, and article evaluation', () => {
     const perplexity = generateRunScript(agent({ type: 'perplexity' }, { type: 'webhook', webhookUrl: 'https://hooks.example.com/x' }));
     expect(perplexity).toContain(OPENAI_SYSTEM_THEN_USER);

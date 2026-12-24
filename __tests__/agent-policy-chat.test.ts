@@ -79,6 +79,24 @@ afterEach(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
+describe('saved rules that name the removed dm-reply action', () => {
+  it('still load, so an update never makes the rules unavailable', async () => {
+    const text = JSON.stringify({
+      version: 1, kind: 'shelly.user-policy', updatedAt: 1,
+      compiledActionRules: [
+        'ask|dm-reply||', 'ask|intent||',
+      ],
+      userPolicy: {
+        rules: [{ id: 'r1', effect: 'ask', match: { capability: 'message' }, source: 'ask before messages', createdAt: 1 }],
+        trust: {},
+      },
+    });
+    const parsed = parseUserPolicyFile(text);
+    expect(parsed.unavailable).toBe(false);
+    expect(parsed.data.rules.map((r) => r.id)).toEqual(['r1']);
+  });
+});
+
 describe('custom rule flow (C): echo → explicit confirm → store', () => {
   it('a rule utterance stores NOTHING until confirmed, then stores exactly the echoed rule', async () => {
     const posted: Posted[] = [];

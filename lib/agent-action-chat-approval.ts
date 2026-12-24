@@ -88,8 +88,6 @@ export interface ActionApprovalAskRequest {
   intentMode?: string | null;
   intentTarget?: string | null;
   intentShareText?: string | null;
-  dmPairingLabel?: string | null;
-  dmReplyText?: string | null;
   browserPaneActionKind?: string | null;
   browserPaneSelector?: string | null;
 }
@@ -126,10 +124,6 @@ function describe(req: ActionApprovalAskRequest, l: Locale): { what: string; det
     case 'intent':
       if (req.intentMode === 'closepaw') parts.push(req.intentShareText ?? '');
       else parts.push(`${req.intentMode ?? ''}: ${req.intentTarget ?? ''}`);
-      break;
-    case 'dm-reply':
-      if (req.dmPairingLabel) parts.push(req.dmPairingLabel);
-      if (req.dmReplyText) parts.push(req.dmReplyText);
       break;
     case 'browser-pane':
       parts.push(`${req.browserPaneActionKind ?? ''}: ${req.browserPaneSelector ?? ''}`);

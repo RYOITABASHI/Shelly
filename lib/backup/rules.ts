@@ -7,7 +7,7 @@
  *   'secret'  — ONLY the encrypted .shellybak (never the tar). Two kinds
  *               (secretKind): 'credential' (auth files, keys, tokens, .env,
  *               .git/config …) and 'state' (ALL of ~/.shelly: agent
- *               definitions, policy.json, memory, dm-pairings, skills …,
+ *               definitions, policy.json, memory, skills …,
  *               which can hold personal data and approval state).
  *   'exclude' — Shelly-generated runtimes/wrappers, caches, models, transient
  *               queues, shell/REPL histories, and large files (unless

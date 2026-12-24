@@ -197,8 +197,8 @@ describe('unchanged paths', () => {
     expect(executor.unattendedPreflightFailure({ unattended: '1' }, plan('webhook'), { SHELLY_DEFAULT_REQUIRE_ACTION_APPROVAL: '0' })).toBe('');
   });
 
-  it('intent / dm-reply / browser-pane stay hard-refused unattended regardless of approval mode', () => {
-    for (const t of ['intent', 'dm-reply', 'browser-pane']) {
+  it('intent / browser-pane stay hard-refused unattended regardless of approval mode', () => {
+    for (const t of ['intent', 'browser-pane']) {
       expect(executor.unattendedPreflightFailure({ unattended: '1' }, plan(t), { SHELLY_DEFAULT_REQUIRE_ACTION_APPROVAL: '0' })).toBe(
         `unsupported unattended PlanSpec action: ${t}`,
       );

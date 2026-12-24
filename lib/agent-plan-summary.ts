@@ -146,7 +146,7 @@ export function hasDraftAssumptions(draft: ParsedAgentDraft): boolean {
  * approval-frequency knob" reasoning as the fireable-schedule check right
  * above it. This function is called for TWO groups of draft: (a) every
  * non-chat-confirm (AgentConfirmCard-eligible) draft — webhook/cli/intent/
- * dm-reply/api-call — where this is the only gate protecting an assumption-
+ * api-call — where this is the only gate protecting an assumption-
  * bearing draft, and (b) as of the 2026-07-23 fix below, draft/notify too,
  * even though they use the chat-confirm UI surface — see
  * isAutoRegisterEligibleOnChatConfirm's doc comment for why social-post/
@@ -231,7 +231,7 @@ export function isAutoRegisterEligibleDraft(draft: ParsedAgentDraft): boolean {
  * majority of everyday single-step agents ("毎日ニュースをまとめて" /
  * "毎朝リマインドして"), so this is the change that makes chat-native confirm
  * the DEFAULT experience rather than the exception. webhook/cli/intent/
- * dm-reply/api-call and a plain (no pinned tool) multi-step chain are
+ * api-call and a plain (no pinned tool) multi-step chain are
  * unchanged and still use AgentConfirmCard — out of scope for this phase.
  */
 export function shouldUseChatConfirm(draft: ParsedAgentDraft): boolean {
@@ -450,7 +450,8 @@ function actionText(action: AgentAction, draft: ParsedAgentDraft | undefined, lo
         ? `${label} → ${action.intentTarget}`
         : label;
     case 'dm-reply':
-      return label;
+      // Removed action: an old agent still lists it and must pick another.
+      return `${label} — ${tl('agents.dm_reply_removed')}`;
     case 'browser-pane': {
       // The confirm bubble MUST show the EXACT target URL and CSS selector —
       // this line is the human-review moment the whole NL registration path

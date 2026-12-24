@@ -33,13 +33,13 @@ const agent = (overrides: Partial<Agent> = {}): Agent => ({
   ...overrides,
 });
 
-// Bluesky (social-post) + a paired DM reply — the exact "post to multiple
+// Bluesky (social-post) + a share intent — the "post to multiple
 // destinations at once" scenario docs/superpowers/DEFERRED.md's
 // "multi-platform-simultaneous-post gap" entry names. Two structurally
 // different action types (different baked ACTION_MULTI_* fields) make this
 // the realistic two-action combination for this feature.
 const blueskyAction: AgentAction = { type: 'social-post', socialPost: { platform: 'bluesky', connectorId: 'my-bsky' } };
-const dmReplyAction: AgentAction = { type: 'dm-reply', dmPairingId: 'pair-1', dmReplyText: '{{result}}' };
+const shareAction: AgentAction = { type: 'intent', intentMode: 'share', intentShareText: '{{result}}' };
 
 describe('generateRunScript — Agent.actions multi-destination fan-out (regression: byte-identical single-action output)', () => {
   it('agent.actions ABSENT produces the exact same script as before this field existed', () => {
@@ -65,7 +65,7 @@ describe('generateRunScript — Agent.actions multi-destination fan-out (regress
   it('a suppressed orchestration step (opts.suppressAction) ignores agent.actions even with >= 2 entries, byte-identical to the pre-existing suppressed output', () => {
     const suppressedWithoutActions = generateRunScript(agent({ action: { type: 'draft' } }), { suppressAction: true });
     const suppressedWithActions = generateRunScript(
-      agent({ action: { type: 'draft' }, actions: [blueskyAction, dmReplyAction] }),
+      agent({ action: { type: 'draft' }, actions: [blueskyAction, shareAction] }),
       { suppressAction: true },
     );
     expect(suppressedWithActions).toBe(suppressedWithoutActions);
@@ -73,24 +73,24 @@ describe('generateRunScript — Agent.actions multi-destination fan-out (regress
     expect(suppressedWithActions).not.toContain('ACTION_MULTI_');
   });
 
-  it('the SHELLY_AGENT_SCRIPT_VERSION bump (currently 81) applies uniformly, single- or multi-action', () => {
+  it('the SHELLY_AGENT_SCRIPT_VERSION bump (currently 82) applies uniformly, single- or multi-action', () => {
     const single = generateRunScript(agent({ action: { type: 'draft' } }));
-    const multi = generateRunScript(agent({ action: { type: 'draft' }, actions: [blueskyAction, dmReplyAction] }));
-    expect(single).toContain('SHELLY_AGENT_SCRIPT_VERSION=81');
-    expect(multi).toContain('SHELLY_AGENT_SCRIPT_VERSION=81');
+    const multi = generateRunScript(agent({ action: { type: 'draft' }, actions: [blueskyAction, shareAction] }));
+    expect(single).toContain('SHELLY_AGENT_SCRIPT_VERSION=82');
+    expect(multi).toContain('SHELLY_AGENT_SCRIPT_VERSION=82');
   });
 });
 
 describe('generateRunScript — Agent.actions multi-destination fan-out (>= 2 entries)', () => {
-  const s = generateRunScript(agent({ action: { type: 'draft' }, actions: [blueskyAction, dmReplyAction] }));
+  const s = generateRunScript(agent({ action: { type: 'draft' }, actions: [blueskyAction, shareAction] }));
 
   it('bakes one ACTION_MULTI_* bash array per baked field, indexed like Agent.actions', () => {
     expect(s).toContain('ACTION_MULTI_COUNT=2');
-    expect(s).toContain("ACTION_MULTI_TYPES=('social-post' 'dm-reply')");
+    expect(s).toContain("ACTION_MULTI_TYPES=('social-post' 'intent')");
     expect(s).toContain("ACTION_MULTI_SOCIAL_PLATFORMS=('bluesky' '')");
     expect(s).toContain("ACTION_MULTI_SOCIAL_CONNECTOR_IDS=('my-bsky' '')");
-    expect(s).toContain("ACTION_MULTI_DM_PAIRING_IDS=('' 'pair-1')");
-    expect(s).toContain("ACTION_MULTI_DM_REPLY_TEXTS=('' '{{result}}')");
+    expect(s).toContain("ACTION_MULTI_INTENT_MODES=('' 'share')");
+    expect(s).toContain("ACTION_MULTI_INTENT_SHARE_TEXTS=('' '{{result}}')");
   });
 
   it('the top-level ACTION_TYPE constant (built from the unused legacy Agent.action) is overwritten from the array before every dispatch, never left at its placeholder value', () => {

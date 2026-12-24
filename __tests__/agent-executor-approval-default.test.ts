@@ -83,7 +83,7 @@ describe('runtime approval default (reversed 2026-08-25, Fable5 review)', () => 
     expect(out).toBe('manual');
   });
 
-  it('draft/notify/webhook/cli skip the approval round trip ENTIRELY in auto mode; intent/dm-reply always request (bash proof of request_and_wait_approval)', () => {
+  it('draft/notify/webhook/cli skip the approval round trip ENTIRELY in auto mode; intent/browser-pane always request (bash proof of request_and_wait_approval)', () => {
     // Bash-level proof of the exact skip/always-request contract
     // request_and_wait_approval implements — mirrors the existing
     // "the gate skips the approval wait only when autonomous (bash)" test
@@ -97,7 +97,7 @@ describe('runtime approval default (reversed 2026-08-25, Fable5 review)', () => 
       '  approval_type="$1"',
       '  if [ "$ACTION_APPROVAL_MODE" != "manual" ]; then',
       '    case "$approval_type" in',
-      '      intent|dm-reply) ;;',
+      '      intent|browser-pane) ;;',
       '      *) return 0 ;;',
       '    esac',
       '  fi',
@@ -105,14 +105,14 @@ describe('runtime approval default (reversed 2026-08-25, Fable5 review)', () => 
       '  wait_action_approval "$approval_type"',
       '}',
       'ACTION_APPROVAL_MODE="auto"',
-      'for t in draft notify webhook cli intent dm-reply; do',
+      'for t in draft notify webhook cli intent browser-pane; do',
       '  request_and_wait_approval "$t"',
       'done',
       'echo "$LOG"',
     ].join('\n');
     const out = execFileSync('bash', ['-c', script], { encoding: 'utf8' }).trim();
-    // auto mode: draft/notify/webhook/cli never write/wait; intent/dm-reply always do.
-    expect(out).toBe('WROTE:intent;WAITED:intent;WROTE:dm-reply;WAITED:dm-reply;');
+    // auto mode: draft/notify/webhook/cli never write/wait; intent/browser-pane always do.
+    expect(out).toBe('WROTE:intent;WAITED:intent;WROTE:browser-pane;WAITED:browser-pane;');
   });
 
   it('opt-in ON (manual mode) restores the full write+wait round trip for every action type (bash proof)', () => {
@@ -125,7 +125,7 @@ describe('runtime approval default (reversed 2026-08-25, Fable5 review)', () => 
       '  approval_type="$1"',
       '  if [ "$ACTION_APPROVAL_MODE" != "manual" ]; then',
       '    case "$approval_type" in',
-      '      intent|dm-reply) ;;',
+      '      intent|browser-pane) ;;',
       '      *) return 0 ;;',
       '    esac',
       '  fi',

@@ -80,8 +80,8 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   getNotificationTriggerEnabled(): Promise<boolean>;
   /** NOTIFY-001 Increment 2: writes Shelly's own dormant flag gating the notification-trigger feature. */
   setNotificationTriggerEnabled(enabled: boolean): Promise<void>;
-  /** Independent, default-off native gate for sending notification replies. */
-  getNotificationReplyEnabled(): Promise<boolean>;
+  /** Deletes what the removed message-reply feature left behind. Idempotent. */
+  clearRemovedDmReplyData?(): Promise<void>;
   /**
    * "Keep ChatGPT connected" (CodexRemoteHost.kt): the Keystore-HMAC'd native
    * switch behind settings.codexRemoteAutostart. The shell can only turn it off
@@ -142,20 +142,6 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   completeIngressHandoff(callId: string, body: string): Promise<boolean>;
   attachIngressPresentation(callId: string, deadline: number): Promise<string | null>;
   bringMcpApprovalToForeground(waitUntilMs: number): Promise<string>;
-  setNotificationReplyEnabled(enabled: boolean): Promise<void>;
-  sendNotificationReply(packageName: string, replyText: string): Promise<boolean>;
-  findDmPairingCandidates(code: string): Promise<Array<{
-    packageName: string;
-    notificationId: number;
-    notificationTag: string | null;
-    shortcutId: string | null;
-    title: string;
-    textPreview: string;
-  }>>;
-  sendPairedDmReply(dmPairingId: string, replyText: string): Promise<boolean>;
-  postDmReplyTestNotification(): Promise<boolean>;
-  getDmReplyTestResult(): Promise<{ receivedText: string | null; receivedAtMs: number | null }>;
-  clearDmReplyTestResult(): Promise<void>;
   testExecve(): Promise<{ success: boolean; result?: string; error?: string }>;
   scheduleAgent(agentId: string, intervalMs: number, triggerAtMs: number, cron?: string | null): Promise<void>;
   cancelAgent(agentId: string): Promise<void>;
@@ -435,7 +421,7 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   readAgentActionApprovalRequest?(runId: string): Promise<{
     runId: string;
     agentId: string;
-    actionType: 'draft' | 'notify' | 'webhook' | 'cli' | 'intent' | 'dm-reply' | 'browser-pane' | 'social-post' | 'api-call';
+    actionType: 'draft' | 'notify' | 'webhook' | 'cli' | 'intent' | 'browser-pane' | 'social-post' | 'api-call';
     preview?: string | null;
     destinationHost?: string | null;
     destinationHostAllowlisted?: boolean;
@@ -450,9 +436,6 @@ declare class TerminalEmulatorModuleType extends NativeModule {
     intentMode?: 'launch' | 'share' | 'closepaw' | null;
     intentTarget?: string | null;
     intentShareText?: string | null;
-    dmPairingId?: string | null;
-    dmPairingLabel?: string | null;
-    dmReplyText?: string | null;
     browserPaneActionKind?: string | null;
     browserPaneSelector?: string | null;
     actionNonce?: string | null;
@@ -460,7 +443,7 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   notifyAgentActionApprovalNeeded?(request: {
     runId: string;
     agentId?: string | null;
-    actionType: 'draft' | 'notify' | 'webhook' | 'cli' | 'intent' | 'dm-reply' | 'browser-pane' | 'social-post' | 'api-call';
+    actionType: 'draft' | 'notify' | 'webhook' | 'cli' | 'intent' | 'browser-pane' | 'social-post' | 'api-call';
     preview?: string | null;
     destinationHost?: string | null;
     destinationHostAllowlisted?: boolean;
@@ -474,9 +457,6 @@ declare class TerminalEmulatorModuleType extends NativeModule {
     intentMode?: 'launch' | 'share' | 'closepaw' | null;
     intentTarget?: string | null;
     intentShareText?: string | null;
-    dmPairingId?: string | null;
-    dmPairingLabel?: string | null;
-    dmReplyText?: string | null;
     /** Review H1: resolves to the request exactly as native read it (fields
      *  + requestSha256 of the same bytes) for the RN ask line. */
   }): Promise<Record<string, unknown> | null>;

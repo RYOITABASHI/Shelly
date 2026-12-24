@@ -40,6 +40,7 @@ import { CHAIN_LOCK_SHELL } from './agent-chain-lock-protocol';
 import { migrateSeededSampleAgents } from './agent-seeded-sample-migration';
 import { CONTINUOUS_CHECKPOINT_FILE, CONTINUOUS_STOP_MARKER_FILE, isContinuousAgent, normalizeContinuousConfig } from './agent-continuous';
 import { t } from '@/lib/i18n';
+import { hasOnlyRemovedAction, REMOVED_ACTION_TYPE } from './agent-action-types';
 import {
   isOneShotSchedule,
   mergeOneShotDiskState,
@@ -205,8 +206,8 @@ export function isSafeAgentId(agentId: unknown): agentId is string {
 
 /**
  * Shape guard for metadata loaded from ~/.shelly/agents/*.json. The agents dir
- * also holds NON-agent top-level json files (dm-pairings.json — a JSON array —
- * and the policy.json deny-path), plus whatever future sidecar files land
+ * also holds NON-agent top-level json files (the policy.json
+ * deny-path, or an old dm-pairings.json array), plus whatever future sidecar files land
  * there. Before this guard, any JSON.parse-able chunk slipped through
  * isSafeAgentId(parsed.id) via the "undefined" string coercion above and
  * rendered as a blank ghost row in the Sidebar AGENT list. Require the
@@ -555,6 +556,10 @@ export function createAgent(params: CreateAgentParams): Agent {
 }
 
 function buildAgent(params: CreateAgentParams): Agent {
+  // Every new agent passes here, so a removed action can never be registered.
+  if ([params.action, ...(params.actions ?? [])].some((a) => a?.type === REMOVED_ACTION_TYPE)) {
+    throw new Error(t('agents.dm_reply_removed'));
+  }
   if (params.id !== undefined) {
     if (!/^agent-[0-9a-z]{1,20}$/.test(params.id) || useAgentStore.getState().agents.some((a) => a.id === params.id)) {
       throw new Error('createAgent: the pre-chosen agent id is invalid or already used');
@@ -1792,6 +1797,9 @@ async function runAgentNowInner(
     if (hasApiCallStep || orchestrationAgent.action?.type === 'api-call') {
       throw new Error(t('agents.api_call_attended_unsupported'));
     }
+    if (hasOnlyRemovedAction(orchestrationAgent)) {
+      throw new Error(t('agents.dm_reply_removed'));
+    }
     // Article pipeline (2026-11-09): the serial chain has no `local` step and
     // its per-step .sh cannot carry longform text, so shelly-plan-executor.js
     // runOrchestrationChain is the only runner. Run now launches that SAME
@@ -2452,13 +2460,13 @@ async function runLadderAttempts(
     // failure (error / fallback digest) climbs.
     if (!attemptFailed(finalLog?.status, finalLog?.outputPreview, materializeOpts.priorStepContent)) break;
     // P3 UX fix (docs/superpowers/DEFERRED.md "エスカレーションラダーが「毎回
-    // 人間承認」アクションで人間に多重リクエストする"): cli/intent/dm-reply
+    // 人間承認」アクションで人間に多重リクエストする"): cli/intent
     // require an in-app approval tap on EVERY attempt because the run result
     // IS the approval object. When this attempt's failure is a deterministic
     // dispatch-time/environment failure (e.g. the cli action's fixed command
     // exits 127 because it isn't on Shelly's PATH), switching to the next
     // ladder tool re-runs generation but replays the exact same dispatch
-    // (same fixed command / intent target / dm pairing) against the same
+    // (same fixed command / intent target) against the same
     // environment — it cannot succeed differently, so climbing would only ask
     // the human to approve the identical doomed action a second time. End as
     // a single failure instead. A genuine model-quality failure (prompt echo,
@@ -4586,7 +4594,13 @@ function scheduleAgentStartupRepair(
 ): void {
   // Continuous loops are repaired too (an app update / process death can drop
   // their armed alarm); installSchedule re-arms them at lastRun + cooldown.
-  const scheduledAgents = agents.filter((agent) => agent.enabled && (agent.schedule || isContinuousAgent(agent)));
+  // Notification-triggered agents own no alarm, but native still refuses an
+  // out-of-date script, so their files are refreshed here too.
+  const isTriggerOnly = (agent: Agent) =>
+    !agent.schedule && !isContinuousAgent(agent) && !!agent.notificationTrigger?.packageNames?.length;
+  const scheduledAgents = agents.filter(
+    (agent) => agent.enabled && (agent.schedule || isContinuousAgent(agent) || isTriggerOnly(agent)),
+  );
   if (scheduledAgents.length === 0) return;
 
   setTimeout(() => {
@@ -4639,6 +4653,16 @@ function scheduleAgentStartupRepair(
         // run re-arms its own next occurrence (native arm-before-run).
         if (await isAgentRunLockLive(agent.id, runCommand)) {
           logInfo('AgentStartupRepair', `skipping ${agent.id}: a run holds its lock`);
+          continue;
+        }
+        // No alarm to arm and no occurrence to miss: only the files are rewritten.
+        if (isTriggerOnly(storeAgent)) {
+          try {
+            await materializeAgent(storeAgent, runCommand, false, false);
+            await new Promise((resolve) => setTimeout(resolve, 250));
+          } catch (error) {
+            console.warn('Failed to refresh notification-triggered agent on startup', agent.id, error);
+          }
           continue;
         }
         // Continuous mode: native disables a loop when it stops (Stop button,

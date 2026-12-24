@@ -26,7 +26,7 @@
  *     (only a destination NAME, resolved through resolvePlatformHintConnector()
  *     against connectors the user already registered), and — by default —
  *     never a privileged action type: webhook / cli / api-call /
- *     intent / dm-reply are all rejected, exactly as in
+ *     intent are all rejected, exactly as in
  *     lib/agent-llm-fallback.ts. Out of the box the only action types the model
  *     can CAUSE are `'draft'` and `'notify'`; `'social-post'` is tolerated as a
  *     no-op declaration (Phase 2) but still reachable only through the
@@ -1074,7 +1074,7 @@ export function buildConversationTranscript(
 
 /** The closed set of action-type NAMES the model is allowed to utter without
  *  that being recorded as a rejection. Everything else — the privileged types
- *  (webhook / cli / api-call / intent / dm-reply) and any
+ *  (webhook / cli / api-call / intent) and any
  *  hallucinated name — is dropped and reported in rejectedFields.
  *
  *  'draft' and 'notify' are the two types the model can actually CAUSE (Phase
@@ -1494,7 +1494,7 @@ export function mergeConversationalExtractionIntoDraft(
   if (extraction.actionType !== undefined) {
     if (!allowedActionTypes.has(extraction.actionType)) {
       // The security-critical branch: a model that proposes
-      // 'api-call' / 'intent' / 'dm-reply' (or invents a type name) gets it
+      // 'api-call' / 'intent' (or invents a type name) gets it
       // dropped here, never merged — and so do 'webhook' / 'cli' unless the
       // caller explicitly opted in via ctx.allowHighRiskActions.
       rejectedFields.push('actionType');

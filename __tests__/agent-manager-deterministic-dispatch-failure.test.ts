@@ -3,7 +3,7 @@
  * 承認」アクションで人間に多重リクエストする"): runLadderAttempts
  * (lib/agent-manager.ts) used to escalate to the next candidate tool on ANY
  * failed attempt, regardless of action type or failure cause. For cli /
- * intent / dm-reply — action types whose run RESULT *is* the human-facing
+ * intent — action types whose run RESULT *is* the human-facing
  * approval object, requiring an in-app approval tap on every attempt — a
  * deterministic dispatch-time/environment failure (e.g. the cli action's
  * fixed command isn't on Shelly's PATH → exit 127) reproduces identically no
@@ -137,9 +137,7 @@ function agentWithAction(actionType: AgentActionType): Agent {
         ? { type: 'cli', command: 'ls' }
         : actionType === 'intent'
           ? { type: 'intent', intentMode: 'share', intentShareText: 'hi' }
-          : actionType === 'dm-reply'
-            ? { type: 'dm-reply', dmPairingId: 'p1', dmReplyText: 'hi' }
-            : { type: actionType },
+          : { type: actionType },
   };
 }
 
@@ -186,7 +184,7 @@ describe('runLadderAttempts — deterministic dispatch-time failure does not dou
     expect(attemptCount()).toBe(2);
   });
 
-  it('draft action + the SAME deterministic-shaped failure text → STILL escalates (fix is scoped to cli/intent/dm-reply only)', async () => {
+  it('draft action + the SAME deterministic-shaped failure text → STILL escalates (fix is scoped to cli/intent only)', async () => {
     const agent = agentWithAction('draft');
     useAgentStore.getState().setAgents([agent]);
     const { runCommand } = makeRunCommand([

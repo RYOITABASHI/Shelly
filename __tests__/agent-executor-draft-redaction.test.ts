@@ -7,7 +7,7 @@
  * unredacted into computeAgentSlug()'s slug).
  *
  * clean_result_preview()/clean_result_full() already redact before a result
- * reaches a webhook body, notification, or dm-reply text — save_draft_result()
+ * reaches a webhook body or notification — save_draft_result()
  * was the one emission point that wrote $result_file straight to disk with no
  * redact_secrets_text pass at all. This extracts the REAL emitted
  * save_draft_result()/redact_secrets_text()/register_source_urls() shell

@@ -174,7 +174,6 @@ export type ApprovalPreview = {
   trustAllows: string[];
   policyRules: string[];
   policyRuleCount: number;
-  dmPairings: number;
   hasAny: boolean;
 };
 
@@ -539,16 +538,12 @@ export function buildApprovalPreview(payload: BackupPayload): ApprovalPreview {
   const rules = policy && !policy.unavailable ? policy.data.rules : [];
   const policyRules = rules.slice(0, 10).map((r) => `${r.effect}: ${(r.source || '').slice(0, 80)}`);
 
-  const dmRaw = safeJson(payload.asyncStorage['shelly_dm_pairings']) ?? safeJson(bundleFileText(payload, DM_PAIRINGS_REL));
-  const dmPairings = Array.isArray(dmRaw) ? dmRaw.length : 0;
-
   return {
     closePawAgents,
     trustAllows,
     policyRules,
     policyRuleCount: rules.length,
-    dmPairings,
-    hasAny: closePawAgents.length > 0 || trustAllows.length > 0 || dmPairings > 0,
+    hasAny: closePawAgents.length > 0 || trustAllows.length > 0,
   };
 }
 
@@ -736,15 +731,9 @@ export async function applyRestore(deps: BackupDeps, opened: OpenedBackup, opts:
       }
       if (policy.state === 'skipped') skippedFiles.push({ path: USER_POLICY_RELATIVE_PATH, reason: `policy_${policy.reason}` });
     }
-    const dmB64 = payload.files[DM_PAIRINGS_REL];
-    if (typeof dmB64 === 'string') {
-      if (approvals) {
-        await writeBundleFile(deps, DM_PAIRINGS_REL, dmB64);
-        written.push(DM_PAIRINGS_REL);
-        stateFiles++;
-      } else {
-        skippedFiles.push({ path: DM_PAIRINGS_REL, reason: 'approval_not_selected' });
-      }
+    // Removed message-reply feature: an old bundle's pairing file is never written.
+    if (typeof payload.files[DM_PAIRINGS_REL] === 'string') {
+      skippedFiles.push({ path: DM_PAIRINGS_REL, reason: 'feature_removed' });
     }
     if (approvals) {
       for (const k of [CLOSEPAW_PREAPPROVAL_KEY, TRUST_ALLOW_SEAL_KEY]) {

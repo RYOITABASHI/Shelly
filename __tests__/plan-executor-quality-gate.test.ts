@@ -308,15 +308,12 @@ describe('shelly-plan-executor quality gate blocks dispatch (PlanSpec path)', ()
     expect(notify.preview).toContain('prompt echo or AI refusal');
   });
 
-  it('blocks a dm-reply dispatch when the completion is refusal boilerplate, without requesting approval', async () => {
+  it('blocks a share-intent dispatch when the completion is refusal boilerplate, without requesting approval', async () => {
     const home = makeHome();
     const { plan, planFile } = makePlan(home, port);
     fixtureContent = 'As an AI, I cannot generate a real reply for you.';
-    (plan as any).action = { type: 'dm-reply', dmPairingId: 'pair-1', dmReplyText: 'Reply: {{result}}' };
+    (plan as any).action = { type: 'intent', intentMode: 'share', intentShareText: 'Reply: {{result}}' };
     fs.writeFileSync(planFile, JSON.stringify(plan, null, 2));
-    fs.writeFileSync(path.join(home, '.shelly/agents/dm-pairings.json'), JSON.stringify([
-      { id: 'pair-1', label: 'Test conversation', revoked: false },
-    ]));
 
     const result = await runExecutor([
       executor, '--plan-file', planFile, '--home', home, '--agent-id', plan.agent.id, '--broker', broker,

@@ -1,7 +1,7 @@
 // Superseded 2026-08-25 (Fable5 review): the 2026-07-14 project-owner
 // directive this file used to cite ("デフォは承認なしな" — default is
 // no-approval) put an unattended agent with real side effects (webhook/cli/
-// dm-reply/notify) at zero human approval the moment `.env` sourcing failed
+// notify) at zero human approval the moment `.env` sourcing failed
 // or a device had never persisted the setting — an "unknown state ⇒
 // approved" failure mode for a security gate. Reversed: the default is now
 // REQUIRE approval (manual), and only an explicit opt-out
@@ -59,9 +59,9 @@ describe('requireActionApprovalTap (Node executor global/per-agent resolution)',
 });
 
 describe('trustedNativeLowRiskAction / unattendedPreflightFailure — unattended dispatch gating', () => {
-  it('intent/dm-reply are always refused unattended, matching the legacy .sh executor\'s hard refusal for these two', () => {
+  it('intent/browser-pane are always refused unattended, matching the legacy .sh executor\'s hard refusal for these two', () => {
     // No approval-mode or trust flag can unlock them (unlike cli/webhook below).
-    for (const actionType of ['intent', 'dm-reply']) {
+    for (const actionType of ['intent', 'browser-pane']) {
       const plan = basePlan({ action: { type: actionType } });
       expect(executor.unattendedPreflightFailure({ unattended: '1' }, plan)).not.toBe('');
     }

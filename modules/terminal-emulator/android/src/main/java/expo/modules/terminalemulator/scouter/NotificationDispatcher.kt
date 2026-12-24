@@ -148,7 +148,6 @@ class NotificationDispatcher(private val context: Context) {
                 "webhook" -> context.getString(R.string.scouter_notification_agent_action_what_webhook)
                 "cli" -> context.getString(R.string.scouter_notification_agent_action_what_cli)
                 "intent" -> context.getString(R.string.scouter_notification_agent_action_what_intent)
-                "dm-reply" -> context.getString(R.string.scouter_notification_agent_action_what_dm_reply)
                 "api-call" -> context.getString(R.string.scouter_notification_agent_action_what_api_call)
                 "browser-pane" -> context.getString(R.string.scouter_notification_agent_action_what_browser_pane)
                 else -> request.actionType
@@ -192,14 +191,6 @@ class NotificationDispatcher(private val context: Context) {
                     },
                     context.getString(R.string.scouter_notification_agent_action_intent_review_required),
                 ).joinToString("\n")
-                "dm-reply" -> listOfNotNull(
-                    engineLine,
-                    actionPhrase,
-                    request.dmPairingLabel?.let {
-                        context.getString(R.string.scouter_notification_agent_action_dm_reply_target, it.redactForScouter())
-                    },
-                    context.getString(R.string.scouter_notification_agent_action_dm_reply_review_required),
-                ).joinToString("\n")
                 // Track F (docs/superpowers/DEFERRED.md, api-call authoring surface
                 // v1 follow-up): mirrors webhook's host line above (same string,
                 // same field), but does NOT reuse webhook's known/new-host copy —
@@ -237,7 +228,7 @@ class NotificationDispatcher(private val context: Context) {
                 ).joinToString("\n")
             }
             val actionNonce = AgentActionApprovalBridge.registerNotificationNonce(request.runId, requestSha256)
-            // cli/intent/dm-reply/browser-pane/social-post MUST stay in this
+            // cli/intent/browser-pane/social-post MUST stay in this
             // "Review" bucket (never one-tap Allow): the ALLOW pending intent
             // below calls AgentActionApprovalBridge.writeHumanReply directly
             // with no RN round trip (see
@@ -252,7 +243,7 @@ class NotificationDispatcher(private val context: Context) {
             // bucket in the same 2026-08-29 fix, but was missed here, so a
             // one-tap Allow from the notification shade could accept the post
             // sight-unseen.
-            val requiresReview = request.actionType == "cli" || request.actionType == "intent" || request.actionType == "dm-reply" || request.actionType == "browser-pane" || request.actionType == "social-post"
+            val requiresReview = request.actionType == "cli" || request.actionType == "intent" || request.actionType == "browser-pane" || request.actionType == "social-post"
             val actions = if (requiresReview) {
                 listOf(
                     action(context.getString(R.string.scouter_notification_action_review), agentActionReviewPendingIntent(request, requestSha256)),

@@ -58,8 +58,6 @@ export interface PlanAction {
   intentMode?: 'launch' | 'share' | 'closepaw';
   intentTarget?: string;
   intentShareText?: string;
-  dmPairingId?: string;
-  dmReplyText?: string;
   apiCall?: AgentApiCallConfig;
   /** social-post (2026-07-22): platform/connectorId/text only — the
    *  connector's host/meta + secrets are resolved by the executor at run
@@ -69,7 +67,7 @@ export interface PlanAction {
    *  browserPaneUrlAllowlist verbatim — see store/types.ts's doc comment for
    *  the attended-only rationale. scripts/shelly-plan-executor.js's own
    *  unattendedPreflightFailure refuses this type unattended exactly like
-   *  intent/dm-reply, with NO Tier-B allowance. */
+   *  intent, with NO Tier-B allowance. */
   browserPaneAction?:
     | { kind: 'click'; selector: string }
     | { kind: 'fill'; selector: string; value: string }
@@ -545,11 +543,8 @@ function toPlanAction(
         intentShareText: action?.intentShareText,
       };
     case 'dm-reply':
-      return {
-        type: 'dm-reply',
-        dmPairingId: action?.dmPairingId,
-        dmReplyText: action?.dmReplyText,
-      };
+      // Removed action: only the type is kept so the executor can skip it.
+      return { type: 'dm-reply' };
     case 'api-call':
       return { type: 'api-call', apiCall: action?.apiCall };
     case 'social-post':
