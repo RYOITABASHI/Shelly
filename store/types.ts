@@ -290,10 +290,12 @@ export type AppSettings = {
    *  Nacre IME (space.manus.nacre) via a shared-storage JSON file so its
    *  conversion candidates can be biased toward the user's current work. See
    *  lib/nacre-bridge-context.ts for the sanitization pipeline and the fixed
-   *  file-path/JSON-schema contract shared with the Nacre side. Default ON;
+   *  file-path/JSON-schema contract shared with the Nacre side. Default OFF;
    *  the file is only ever written while the app is foregrounded and is
    *  deleted (or left to expire within 5 minutes) once it backgrounds. */
   nacreBridgeEnabled?: boolean;
+  /** The one-time move of a stored `true` to the off default has run. */
+  nacreBridgeDefaultOffApplied?: boolean;
   /** MCP (Model Context Protocol) server (hooks/use-mcp-server-bridge.ts,
    *  MCPBridge.kt) — exposes read-only tools (git_status, list_agents,
    *  list_repos; read_terminal_output only with mcpReadTerminalEnabled) to

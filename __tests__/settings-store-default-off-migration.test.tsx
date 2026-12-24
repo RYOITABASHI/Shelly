@@ -14,6 +14,7 @@ const load = async () => {
 
 describe.each([
   ['profileLearningEnabled', 'profileLearningDefaultOffApplied'],
+  ['nacreBridgeEnabled', 'nacreBridgeDefaultOffApplied'],
 ] as const)('%s default', (key, applied) => {
   afterEach(() => AsyncStorage.clear());
 

@@ -300,14 +300,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // answers with a saved cloud key first — see lib/companion-brain.ts.
   companionBrainMode: 'local-only',
   companionBrainLocalDefaultApplied: false,
-  // Nacre Bridge (feature B) — default ON, opt-out. See AppSettings.nacreBridgeEnabled
-  // for what this shares and lib/nacre-bridge-context.ts for the sanitization contract.
-  // 2026-08-30: briefly defaulted OFF while a reported settings-screen scroll
-  // freeze (that appeared the same day this feature landed) was still
-  // unexplained. Root-caused and fixed as an unrelated SettingsDropdown.tsx
-  // responder-negotiation bug (backdrop Pressable racing the ScrollView) —
-  // this hook was never involved. Restored to the intended default.
-  nacreBridgeEnabled: true,
+  // Nacre Bridge — opt-in: it only serves one specific keyboard app.
+  nacreBridgeEnabled: false,
+  nacreBridgeDefaultOffApplied: false,
 };
 
 type LegacySettings = Omit<AppSettings, 'defaultAgent' | 'teamMembers'> & {
@@ -534,6 +529,12 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       if (!settings.profileLearningDefaultOffApplied) {
         settings.profileLearningEnabled = false;
         settings.profileLearningDefaultOffApplied = true;
+        shouldPersist = true;
+      }
+      // Migration, once: same shape, for the Nacre Bridge default.
+      if (!settings.nacreBridgeDefaultOffApplied) {
+        settings.nacreBridgeEnabled = false;
+        settings.nacreBridgeDefaultOffApplied = true;
         shouldPersist = true;
       }
       // Front agent: a value outside the known options (hand-edited / future
