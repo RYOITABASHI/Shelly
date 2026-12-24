@@ -96,6 +96,6 @@ drag が効かない原因は未特定。Gesture activation threshold, Modal の
 
 ## 備考
 
-- ワイヤレス ADB は接続可能 (`192.168.3.5:38977`)
+- ワイヤレス ADB は接続可能 (`<device-ip>:<port>`)
 - adb logcat は `--pid=$(adb shell pidof dev.shelly.terminal)` で絞るのが高速
 - スクショは `~/storage/dcim/Screenshots/` に保存

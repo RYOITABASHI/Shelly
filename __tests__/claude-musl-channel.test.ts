@@ -1,5 +1,5 @@
 /**
- * On-device Claude Code, musl channel (shelly-hayato-bridge #6, Step 2).
+ * On-device Claude Code, musl channel (internal tracker #6, Step 2).
  *
  * council-executor spawns COUNCIL_CLAUDE_COMMAND without a shell, so the channel
  * is a native `claude_exec` (jni/shelly-claude-exec.c, extracted to

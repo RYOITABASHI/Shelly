@@ -1,5 +1,5 @@
 /**
- * shelly-hayato-bridge #6 (2026-11-28): a paste into Claude Code's setup-token
+ * internal tracker #6 (2026-11-28): a paste into Claude Code's setup-token
  * prompt arrived 2 characters too long. Claude Code enables bracketed paste
  * (DECSET 2004) without the alternate screen or mouse tracking, so paste()
  * took it for the bash prompt and sent the readline-only BEGIN trigger

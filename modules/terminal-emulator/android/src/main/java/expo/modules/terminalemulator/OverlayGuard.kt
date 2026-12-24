@@ -8,7 +8,7 @@ import android.provider.Settings
 import android.util.Log
 
 /**
- * Detection only (shelly-hayato-bridge #6 item 1): watches
+ * Detection only (internal tracker #6 item 1): watches
  * Settings.Global `overlay_display_devices` (readable without a permission)
  * and, whenever it holds a display (not null / "" / "none"), writes one audit
  * line (`residency_guard`, event/action `overlay`, code `overlay_detected`,

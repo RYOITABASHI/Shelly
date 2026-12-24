@@ -12,7 +12,7 @@
  * Which Claude Code: the musl build staged in `$SHELLY_LIB_DIR/claude-musl/`
  * (`claude` = the official, UNMODIFIED @anthropic-ai/claude-code-linux-arm64-musl
  * binary, `ld-musl-aarch64.so.1` = Alpine's musl loader; Step 1 of the
- * on-device Claude Code bundle, shelly-hayato-bridge #6). Never a
+ * on-device Claude Code bundle, internal tracker #6). Never a
  * caller-supplied path.
  *
  * How: it does not start claude itself. It runs the generated non-interactive
