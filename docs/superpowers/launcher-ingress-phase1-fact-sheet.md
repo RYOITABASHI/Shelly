@@ -86,7 +86,7 @@ Phase 1 の受け入れは「受理＋監査＋承認状態つきの記録＋同
 ## 2. 呼び出し元検証（F2/F3、A3）
 
 受け入れ：
-- 呼び出しごとに `Binder.getCallingUid()` → `PackageManager.getPackagesForUid(uid)` を解決し、**ちょうど1パッケージ**かつ `com.rebuildfactoryz.hayatoos` と一致すること（sharedUserId で複数返る場合は拒否）。`getCallingPackage()` は自己申告由来になり得るので信頼の根拠にしない（UID からの解決を正とする）。
+- 呼び出しごとに `Binder.getCallingUid()` → `PackageManager.getPackagesForUid(uid)` を解決し、**ちょうど1パッケージ**かつ `<launcher-package>` と一致すること（sharedUserId で複数返る場合は拒否）。`getCallingPackage()` は自己申告由来になり得るので信頼の根拠にしない（UID からの解決を正とする）。
 - そのパッケージの署名証明書 SHA-256 がピン集合のいずれかと一致すること。判定は `PackageManager.hasSigningCertificate(pkg, certBytes, CERT_INPUT_SHA256)`（API 28+。28 未満は拒否）。現行ピン：`a8ad4766f1ca993aad465ea7f4f81a193187d2845607e2844dfe2827acc100cd`。
 - ピンは**配列（複数世代）**として保持する構造（ローテーション手順は D4）。
 - 通過時のみ `origin=launcher` を発行する（MCP とは別の確認済み起源値）。失敗時は origin を発行せず `denied`/`VERIFY_FAILED`、監査には詳細（どの検査か）を残す。
@@ -195,7 +195,7 @@ D2 下の終端：A の受け入れは「受理＋監査＋run レコードに�
 - D3：上限値（correlation_ref・nonce の長さ、call タイムアウト秒数＝ランチャー側、承認期限、保留件数上限、feed 上限）。本シートの推奨値を実装の初期値とし、統合確認で確定。
 - D4：署名ピンのローテーション運用手順（構造は配列で複数世代）。
 - **D5（新規）**：`hayato://chat/<slug>` の解決先「チャット」の定義。候補：(i) Muse のサイドチャットを開く（Muse 側のディープリンク対応が外部依存、設計 §7.3）、(ii) Shelly 内の対応ビュー（例：該当ラインの状況表示）を開く、(iii) slug を `correlation_ref` 付きの投入画面に渡す。HAYATO-OS ラインとの統合確認で決める。
-- **D6（新規、Shelly 不変条件との整合）**：「オーナーの個人情報・利用パターン・環境固有値を公開リポジトリとその既定値に入れない」「Shelly はハヤト無しで完全に動く」との関係。契約どおりに実装すると公開リポジトリに `com.rebuildfactoryz.hayatoos`・署名ピン・`hayato://` スキーム・slug 表が入る。推奨：コードは汎用（「信頼する呼び出し元の登録」「チャット参照スキーム」）とし、具体値は端末側の封印済み設定（Keystore HMAC。既存 `McpAlwaysAllowStore` と同型）にオーナー操作で登録。ただし intent-filter のスキームはビルド時固定なのでマニフェストに入らざるを得ない → スキーム名の扱いをメインで判断。
+- **D6（新規、Shelly 不変条件との整合）**：「オーナーの個人情報・利用パターン・環境固有値を公開リポジトリとその既定値に入れない」「Shelly はハヤト無しで完全に動く」との関係。契約どおりに実装すると公開リポジトリに `<launcher-package>`・署名ピン・`hayato://` スキーム・slug 表が入る。推奨：コードは汎用（「信頼する呼び出し元の登録」「チャット参照スキーム」）とし、具体値は端末側の封印済み設定（Keystore HMAC。既存 `McpAlwaysAllowStore` と同型）にオーナー操作で登録。ただし intent-filter のスキームはビルド時固定なのでマニフェストに入らざるを得ない → スキーム名の扱いをメインで判断。
 - **D7（新規）**：理由区分の補完値（`DISABLED`・`BUSY`・`INVALID_PAYLOAD`・`GATE_DENIED`・`INTERNAL_ERROR`）と `approval` フィールドをバッチ20 と擦り合わせて確定。
 - **D8（新規）**：「新しい承認系を作らない」の解釈。既存 MCP 承認は同期ダイアログ（最大 90 秒）で、非同期承認（Binder 応答後に承認）は既存部品の組み合わせ（承認ストア＋モーダル＋AgentAddHandoff 型の通知）で実現するが、MCP には非同期承認の前例が無い。これを「既存承認系の利用」と見なしてよいかをメイン（ゲート担当）で確認する。
 - D9：feed 投入 op を常時許可（無人）にすること（P5）の承認。feed は taint 付きデータだが、op 自体は「アプリ専用領域の1ファイルを原子的に差し替える」だけで実行力を持たない。

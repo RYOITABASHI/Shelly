@@ -1330,7 +1330,7 @@ jobs:
       # "emulator launch check のABI不整合" for the redesign options
       # (real arm64-v8a image on an HVF-accelerated runner, or excluding
       # :terminal-emulator from a CI-only debug variant) and
-      # shelly-hayato-bridge#7.
+      # internal tracker#7.
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

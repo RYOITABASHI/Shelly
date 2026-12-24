@@ -1,6 +1,6 @@
 name: Build overlay sentinel
 
-# Builds tools/overlay-guard/sentinel into one dex (shelly-hayato-bridge #6 item 1).
+# Builds tools/overlay-guard/sentinel into one dex (internal tracker #6 item 1).
 # The dex runs on the phone as the shell uid via app_process; it is not part
 # of the APK.
 on:

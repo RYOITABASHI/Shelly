@@ -20,7 +20,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Overlay sentinel (shelly-hayato-bridge #6, item 1).
+ * Overlay sentinel (internal tracker #6, item 1).
  *
  * Runs as the shell uid through app_process, the way scrcpy and Shizuku start
  * their servers:

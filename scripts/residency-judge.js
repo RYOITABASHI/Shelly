@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * PC-side residency judge (shelly-hayato-bridge #6 item 2). Reads the JSON
+ * PC-side residency judge (internal tracker #6 item 2). Reads the JSON
  * that the MCP tool read_residency returned (a file path argument, or stdin)
  * and reports, for the window --from .. --to cut into --slot sized slots:
  *
