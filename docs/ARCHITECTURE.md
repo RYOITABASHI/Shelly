@@ -1,6 +1,6 @@
 # Architecture Detail
 
-Deeper diagrams for [Shelly](../README.md)'s architecture. The [README's Architecture section](../README.md#architecture) covers the system-level picture and the cross-pane data flow; this file has the internals underneath specific subsystems.
+Deeper diagrams for [Shelly](../README.md)'s architecture. The [README's Architecture section](REFERENCE.md#architecture) covers the system-level picture and the cross-pane data flow; this file has the internals underneath specific subsystems.
 
 ### Screen Layout
 

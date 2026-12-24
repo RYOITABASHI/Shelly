@@ -8,7 +8,7 @@ Shelly is an open-source Android terminal app with AI agents built in. It runs a
 
 ## What is verified and what is not
 
-Source: the Status table in the [README](../README.md#status) and [docs/STATUS.md](./STATUS.md). Dates and evidence are in STATUS.md.
+Source: the Status table in the [README](REFERENCE.md#status) and [docs/STATUS.md](./STATUS.md). Dates and evidence are in STATUS.md.
 
 Verified on a real Galaxy Z Fold6 (N=1):
 

@@ -1,6 +1,6 @@
 # Feature Details
 
-Full feature-by-feature breakdown for [Shelly](../README.md). The [README's Highlights table](../README.md#features) covers the pitch-level summary; this file is the detail underneath each one. See [Status](STATUS.md) for what's actually been verified on real hardware.
+Full feature-by-feature breakdown for [Shelly](../README.md). The [README's Highlights table](REFERENCE.md#features) covers the pitch-level summary; this file is the detail underneath each one. See [Status](STATUS.md) for what's actually been verified on real hardware.
 
 <details>
 <summary><strong>Scouter Widget — what it shows</strong></summary>
@@ -215,7 +215,7 @@ Currently registered:
 - **Companion Memory** — view, edit, or delete what Shelly's companion journal has automatically recorded from your conversations, plus the shared `_global` notes — reachable even with zero registered agents.
 - **Inline API key editor** — Gemini / Cerebras / Groq / Perplexity / OpenRouter and local/OpenAI-compatible API keys in the Settings dropdown with masked display and per-row `EDIT / CLEAR / SAVE / CANCEL`. Keys live in `expo-secure-store`.
 - **Settings TUI** — full settings also accessible via a terminal-style text UI
-- **Command safety** — regex-based 5-level risk assessment (seatbelt, not firewall — see [Security](../README.md#security))
+- **Command safety** — regex-based 5-level risk assessment (seatbelt, not firewall — see [Security](REFERENCE.md#security))
 - **Workspace isolation** — per-project cwd / env / AI context
 - **Background agents** — `@agent list`, `@agent status`, `@agent run <name>`, `@agent stop <name>`, `@agent history <name>`, or `@agent <natural language>` to create one. Scheduled agents run through AlarmManager when configured.
 - **Managed Codex runtime updater** — the Updates UI reads the public `codex-runtime-latest/codex-runtime.json` manifest, downloads the tarball, verifies SHA-256, smoke-tests `codex_tui --version` and `codex_tui exec --help`, then promotes the runtime under `~/.shelly-runtime/codex/current`. The new runtime is used by newly opened terminal tabs; **Reset** falls back to the APK-bundled runtime.

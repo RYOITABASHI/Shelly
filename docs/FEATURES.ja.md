@@ -1,6 +1,6 @@
 # 機能詳細
 
-[Shelly](../README.ja.md)の機能を一つずつ解説します。[READMEのHighlightsテーブル](../README.ja.md#機能)がピッチ向けの要約、このファイルはその下にある詳細です。実機で何が検証済みかは[Status](STATUS.ja.md)を参照してください。
+[Shelly](../README.ja.md)の機能を一つずつ解説します。[READMEのHighlightsテーブル](REFERENCE.ja.md#機能)がピッチ向けの要約、このファイルはその下にある詳細です。実機で何が検証済みかは[Status](STATUS.ja.md)を参照してください。
 
 <details>
 <summary><strong>Scouter ウィジェット — 表示される内容</strong></summary>
@@ -213,7 +213,7 @@
 - **Companion Memory** — Shellyのコンパニオンジャーナルが会話から自動記録した内容と、共有の`_global`ノートを、閲覧・編集・削除できます――登録済みエージェントがゼロでも到達可能です。
 - **インライン API キーエディタ** — Gemini / Cerebras / Groq / Perplexity / OpenRouter とローカル / OpenAI 互換の API キーを、設定のドロップダウン内でマスク表示と行ごとの `EDIT / CLEAR / SAVE / CANCEL` で編集できます。キーは `expo-secure-store` に保存されます。
 - **設定 TUI** — 全設定はターミナル風のテキスト UI からも触れます
-- **コマンドの安全性** — 正規表現ベースの 5 段階リスク評価（ファイアウォールではなくシートベルトです。[セキュリティ](../README.ja.md#セキュリティ)を参照）
+- **コマンドの安全性** — 正規表現ベースの 5 段階リスク評価（ファイアウォールではなくシートベルトです。[セキュリティ](REFERENCE.ja.md#セキュリティ)を参照）
 - **ワークスペース分離** — プロジェクトごとの cwd / env / AI コンテキスト
 - **バックグラウンドエージェント** — `@agent list`、`@agent status`、`@agent run <name>`、`@agent stop <name>`、`@agent history <name>`、または `@agent <自然言語>` で新規作成。スケジュール済みエージェントは設定に応じて AlarmManager 経由で動きます。
 - **管理された Codex ランタイム更新** — Updates UI が公開の `codex-runtime-latest/codex-runtime.json` マニフェストを読み、tarball をダウンロードし、SHA-256 を検証し、`codex_tui --version` と `codex_tui exec --help` でスモークテストしてから、`~/.shelly-runtime/codex/current` 以下にランタイムを昇格させます。新しいランタイムは新たに開いたターミナルタブから使われ、**Reset** で APK 同梱ランタイムに戻せます。
