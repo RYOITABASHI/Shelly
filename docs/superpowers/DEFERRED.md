@@ -12,7 +12,8 @@
 - MEMORY.md や README.md に反映すべきものは **`→ sync:`** で明記
 - 新しい項目を追加するときは `## History
 
-- 2026-12-24: CC（ブランチ `fix/fork-child-sigsegv-reset`）が、`execCommand` の子プロセスが exec の前に固まり、直列レーンを時間切れ（120 秒）まで塞ぐ不具合を直した。build 3419 の実機で、起動直後の最初の命令で発生し、AI ペインの返答とエージェント一覧が約 2 分止まった。固まった子の最後のログは libsigchain の `Setting SIGSEGV to SIG_DFL` で、ART の `sigaction()` は SIGSEGV を SIG_DFL に戻すときだけスタックトレースを出す（fork 直後のロック待ちと推定）。`shelly-exec.c` と `shelly-pty.c` の子は SIGSEGV を飛ばす（ハンドラは exec が戻す）。以前からの不具合で、頻度は低い。**残り（P1、実機未検証）**: 新しいビルドで、命令ごとの `libsigchain` の警告が出なくなること
+- 2026-12-24: CC が build 3421 の実機で、オフラインの受入試験に合格した。機内モード ON・Wi-Fi OFF（外部への ping 不達）、llama-server 停止状態から、(1) AI ペインの会話、(2) 文章作成エージェントの Run now、(3) 画面ロック中の予定実行（15:33、48 秒で完了）がすべて成功した。対象は文章だけを書く作業。Codex・Web を使う作業はオフラインでは動かない。あわせて、命令ごとの libsigchain の警告が出なくなったことを確認し、`fix/fork-child-sigsegv-reset` の残りを解消した。**残り**: (P2) 端末内モデルの返答が、会話履歴にある「⏳ Running」の行をそのまま繰り返すことがある。(P2) AI ペインは Local 表示でも既定（`companionBrainMode: auto`）ではクラウドを先に試す。変えるかはオーナーの判断待ち。(P3) `capability-broker.test.ts` の同時更新テストが、CI が混むと約 1 秒のロック待ちで時間切れになり、まれに落ちる（再実行で成功）。(P1) STOP-ALL の MCP 実機確認は、試験側の接続トークンが合わず（401）未実施
+- 2026-12-24: CC（ブランチ `fix/fork-child-sigsegv-reset`）が、`execCommand` の子プロセスが exec の前に固まり、直列レーンを時間切れ（120 秒）まで塞ぐ不具合を直した。build 3419 の実機で、起動直後の最初の命令で発生し、AI ペインの返答とエージェント一覧が約 2 分止まった。固まった子の最後のログは libsigchain の `Setting SIGSEGV to SIG_DFL` で、ART の `sigaction()` は SIGSEGV を SIG_DFL に戻すときだけスタックトレースを出す（fork 直後のロック待ちと推定）。`shelly-exec.c` と `shelly-pty.c` の子は SIGSEGV を飛ばす（ハンドラは exec が戻す）。以前からの不具合で、頻度は低い。build 3421 の実機で、警告が出なくなったことを確認した
 ` に日付 + 誰が気付いたか 1 行メモ
 
 ---
