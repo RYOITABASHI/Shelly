@@ -43,6 +43,9 @@ function update(changes) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
+  // A crash can leave a block of NUL bytes in the file. Bash then refuses to
+  // source it (or silently ignores what follows), which fails every agent run.
+  content = content.split('\0').join('');
   const lines = content.split('\n');
   if (lines.at(-1) === '') lines.pop();
   const prefixes = changes.add.map(line => line.slice(0, line.indexOf('=') + 1));
@@ -61,7 +64,14 @@ function update(changes) {
   const next = kept.concat(changes.add);
   const tmp = path.join(dir, '.env.' + crypto.randomUUID() + '.tmp');
   try {
-    fs.writeFileSync(tmp, next.length ? next.join('\n') + '\n' : '', { flag: 'wx', mode: 0o600 });
+    const fd = fs.openSync(tmp, 'wx', 0o600);
+    try {
+      fs.writeFileSync(fd, next.length ? next.join('\n') + '\n' : '');
+      // Without this, a crash after the rename can leave NUL bytes in the file.
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     fs.renameSync(tmp, file);
   } finally {
     fs.rmSync(tmp, { force: true });

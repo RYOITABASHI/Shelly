@@ -6472,7 +6472,8 @@ patchCodex(libDir);
             return
         }
         try {
-            val current = if (envFile.exists()) envFile.readText() else ""
+            // NUL bytes left by a crash make bash refuse to source the file.
+            val current = (if (envFile.exists()) envFile.readText() else "").replace("\u0000", "")
             val lines = current.lines().filter { it.isNotEmpty() }.toMutableList()
             var hasUrl = false
             var hasModel = false
@@ -6530,7 +6531,10 @@ patchCodex(libDir);
             val tmp = File.createTempFile(".env.", ".tmp", agentsDir)
             try {
                 android.system.Os.chmod(tmp.absolutePath, 384) // 0600
-                tmp.writeText(migrated.joinToString("\n") + "\n")
+                java.io.FileOutputStream(tmp).use { out ->
+                    out.write((migrated.joinToString("\n") + "\n").toByteArray(Charsets.UTF_8))
+                    out.fd.sync()
+                }
                 android.system.Os.rename(tmp.absolutePath, envFile.absolutePath)
             } finally {
                 tmp.delete()
