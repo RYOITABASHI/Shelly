@@ -209,7 +209,7 @@
 <details>
 <summary><strong>設定・API キー・バックグラウンドエージェント</strong></summary>
 
-- **コンパニオン / 開発者の分離** — 歯車アイコンのSettingsシートは、既定ではコンパニオン関連のセクション（Display、Wallpaper、Language、Agents、API Keys、Companion Memory、Social Connectors、DM Pairing、Updates、Codex Login、Recovery）だけを表示します。Doctor、Integrations（MCP/llama.cpp）、Webhook Allowlist、Scouter、Resetはワンタップ先の単一の**Developer**行の裏にまとまっています――上記Sidebarの分離と同じ「そこにはあるが、最初の主役ではない」という考え方です。
+- **コンパニオン / 開発者の分離** — 歯車アイコンのSettingsシートは、既定ではコンパニオン関連のセクション（Display、Wallpaper、Language、Agents、API Keys、Companion Memory、Social Connectors、DM Pairing、Updates、Codex Login、Recovery）だけを表示します。Doctor、Integrations（llama.cpp）、Webhook Allowlist、Scouter、Resetはワンタップ先の単一の**Developer**行の裏にまとまっています――上記Sidebarの分離と同じ「そこにはあるが、最初の主役ではない」という考え方です。
 - **Companion Memory** — Shellyのコンパニオンジャーナルが会話から自動記録した内容と、共有の`_global`ノートを、閲覧・編集・削除できます――登録済みエージェントがゼロでも到達可能です。
 - **インライン API キーエディタ** — Gemini / Cerebras / Groq / Perplexity / OpenRouter とローカル / OpenAI 互換の API キーを、設定のドロップダウン内でマスク表示と行ごとの `EDIT / CLEAR / SAVE / CANCEL` で編集できます。キーは `expo-secure-store` に保存されます。
 - **設定 TUI** — 全設定はターミナル風のテキスト UI からも触れます

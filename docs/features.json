@@ -89,7 +89,6 @@
         {"id": "termux-bridge", "name": "Termuxブリッジ", "description": "Termux↔アプリ間のセキュアWebSocket通信", "usage": "セットアップウィザードで自動設定"},
         {"id": "pty-helper", "name": "PTYヘルパー", "description": "TCP接続のPTYセッション管理（heartbeat/ring buffer付き）", "usage": "自動（バックグラウンド）"},
         {"id": "obsidian-integration", "name": "Obsidian連携", "description": "arxiv/Semantic Scholarからのデイリーブリーフィング", "usage": "設定でObsidian Vault パス設定"},
-        {"id": "mcp-manager", "name": "MCP管理", "description": "Model Context Protocolサーバーの管理", "usage": "設定 → MCP Servers"},
         {"id": "session-persistence", "name": "セッション永続化", "description": "アプリ再起動時のターミナルセッション復元", "usage": "自動（tmuxベース）"},
         {"id": "tmux-integration", "name": "tmux連携", "description": "tmuxセッションの作成・管理", "usage": "自動（Immortal Sessions）"},
         {"id": "smart-wakelock", "name": "スマートWakeLock", "description": "コマンド実行中のデバイススリープ防止", "usage": "自動"},
