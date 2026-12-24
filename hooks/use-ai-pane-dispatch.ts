@@ -23,6 +23,7 @@ import {
 } from '@/lib/ai-pane-context';
 import type { ChatMessage, AppSettings } from '@/store/types';
 import { detectProviderConnectRequest, providerDisplayName } from '@/lib/provider-connect-intent';
+import { runResultFallbackKey } from '@/lib/agent-companion-notice';
 import { logInfo, logWarn, logError } from '@/lib/debug-logger';
 import { detectPostFormatDirective } from '@/lib/post-format-directive';
 import { groqChatStream, GROQ_DEFAULT_MODEL } from '@/lib/groq';
@@ -2235,7 +2236,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
                 const log = useAgentStore.getState().getRunHistory(updatedAgent.id).at(-1);
                 const preview = (log?.outputPreview || '').trim();
                 const icon = log?.status === 'error' ? '❌' : log?.status === 'skipped' ? '⏭️' : '✅';
-                const resultLine = preview ? `${icon} ${preview}` : `${icon} ${correctionStrings[log?.status === 'skipped' ? 'agentplan.run_now_skipped' : 'agentplan.run_now_done']}`;
+                const resultLine = preview ? `${icon} ${preview}` : `${icon} ${correctionStrings[runResultFallbackKey(log?.status)]}`;
                 const runResult = {
                   content: summaryText ? `${summaryText}\n\n${resultLine}` : resultLine,
                   agentRollbackOffer: buildRollbackOffer(updatedAgent.id, updatedAgent),
@@ -4910,7 +4911,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
             const log = useAgentStore.getState().getRunHistory(created.id).at(-1);
             const preview = (log?.outputPreview || '').trim();
             const icon = log?.status === 'error' ? '❌' : log?.status === 'skipped' ? '⏭️' : '✅';
-            const resultLine = preview ? `${icon} ${preview}` : `${icon} ${runStrings[log?.status === 'skipped' ? 'agentplan.run_now_skipped' : 'agentplan.run_now_done']}`;
+            const resultLine = preview ? `${icon} ${preview}` : `${icon} ${runStrings[runResultFallbackKey(log?.status)]}`;
             const runResult = {
               content: `${baseContent}\n\n${resultLine}`,
               agentRollbackOffer: buildRollbackOffer(created.id, created),

@@ -932,6 +932,7 @@ const en: Record<string, string> = {
   // one-off run, not a schedule replacement.
   'agentplan.run_now_started': 'Running "{{name}}" right now — its recurring schedule stays unchanged.',
   'agentplan.run_now_done': 'Done.',
+  'agentplan.run_now_error': 'Failed. The run log has no reason.',
   'agentplan.run_now_skipped': 'Stopped before it finished.',
   'agentplan.run_now_failed': 'The run-now request failed',
   // 2026-08-10 on-device QA finding: a local-LLM (on-device route) one-shot
@@ -2393,6 +2394,7 @@ const en: Record<string, string> = {
   'sidebar.directory_not_git_title': 'Not a git repository',
   'sidebar.directory_not_git_body': 'The path "{{path}}" exists but doesn\'t contain a .git folder. Pick a folder that\'s already a git repository.',
   'sidebar.agent_failed_title': 'Agent failed',
+  'sidebar.agent_failed_halted_body': 'All agents are stopped, so "{{name}}" did not start. Tap Resume to run it.',
   'sidebar.agent_failed_body': 'Could not start "{{name}}".',
   'sidebar.agent_already_running_toast': '"{{name}}" is already starting or running',
   'sidebar.agent_completed_title': 'Agent completed',

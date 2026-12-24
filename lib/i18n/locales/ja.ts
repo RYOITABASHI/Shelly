@@ -911,6 +911,7 @@ const ja: Record<string, string> = {
   // applyCorrectionToJustRegisteredAgent のコメント参照。
   'agentplan.run_now_started': '「{{name}}」を今すぐ実行します（定期スケジュールはそのまま維持されます）。',
   'agentplan.run_now_done': '完了しました。',
+  'agentplan.run_now_error': '失敗しました。実行ログに理由が残っていません。',
   'agentplan.run_now_skipped': '途中で止まりました。',
   'agentplan.run_now_failed': '今すぐ実行がエラーになりました',
   // 2026-08-10 実機QA所見: ローカルLLM（オンデバイスルート）経由の@agent
@@ -2352,6 +2353,7 @@ const ja: Record<string, string> = {
   'sidebar.directory_not_git_title': 'Gitリポジトリではありません',
   'sidebar.directory_not_git_body': 'パス "{{path}}" は存在しますが、.git フォルダが含まれていません。既存のGitリポジトリを選んでください。',
   'sidebar.agent_failed_title': 'エージェントに失敗しました',
+  'sidebar.agent_failed_halted_body': '全停止中のため "{{name}}" を開始しませんでした。「再開」を押すと実行できます。',
   'sidebar.agent_failed_body': '"{{name}}" を開始できませんでした。',
   'sidebar.agent_already_running_toast': '"{{name}}" は開始中または実行中です',
   'sidebar.agent_completed_title': 'エージェントが完了しました',

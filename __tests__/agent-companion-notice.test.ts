@@ -6,6 +6,7 @@ import {
   postCompanionJournalDormancyNotice,
   postLatestAgentRunToCompanion,
   postSeededAgentsOffNotice,
+  runResultFallbackKey,
 } from '@/lib/agent-companion-notice';
 import { COMPANION_CONVERSATION_KEY, useAIPaneStore } from '@/store/ai-pane-store';
 import { useAgentStore } from '@/store/agent-store';
@@ -175,5 +176,15 @@ describe('agent completion notice preview strips markdown', () => {
     );
     expect(msg.content).toBe('News: ✅ On-Device AI News Briefing 1. Gemma ships fast code link');
     expect(msg.content).not.toMatch(/[#*`]/);
+  });
+});
+
+describe('runResultFallbackKey', () => {
+  it.each([
+    ['error', 'agentplan.run_now_error'],
+    ['skipped', 'agentplan.run_now_skipped'],
+    ['success', 'agentplan.run_now_done'],
+  ] as const)('%s without a preview reads as %s', (status, key) => {
+    expect(runResultFallbackKey(status)).toBe(key);
   });
 });

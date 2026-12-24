@@ -12,6 +12,13 @@ export function agentRunLogIdentity(log: Pick<AgentRunLog, 'agentId' | 'timestam
   return `${log.agentId}:${log.timestamp}`;
 }
 
+/** Result text for a run whose log has no output preview. A failed run must not read "Done.". */
+export function runResultFallbackKey(status: AgentRunLog['status'] | undefined): string {
+  if (status === 'error') return 'agentplan.run_now_error';
+  if (status === 'skipped') return 'agentplan.run_now_skipped';
+  return 'agentplan.run_now_done';
+}
+
 export function buildAgentCompanionNotice(
   log: AgentRunLog,
   agentName: string,

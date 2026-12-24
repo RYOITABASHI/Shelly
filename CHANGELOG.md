@@ -18,6 +18,11 @@ All notable changes to Shelly are documented here. Format loosely follows
 
 ### Fixed
 
+- **A damaged agent settings file no longer fails every agent run.** NUL bytes
+  left in the file are removed at startup and on the next save, and the file is
+  flushed to storage before it replaces the old one. A failed run without a
+  recorded reason no longer reads "Done.", and Run now says so when all agents
+  are stopped.
 - **STOP-ALL covers MCP commands and file writes.** While it is on,
   `run_command` and `write_file` are refused instead of being offered for
   approval, and a command already running is killed when it is turned on, along

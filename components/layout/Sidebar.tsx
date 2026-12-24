@@ -97,7 +97,7 @@ import { usePaneStore } from '@/store/pane-store';
 import { selectRunAgent } from '@/lib/agent-runs-selection';
 import { openAgentChatThread } from '@/lib/agent-thread-open';
 import { useAIPaneStore } from '@/store/ai-pane-store';
-import { postAgentRunStartedNotice, postLatestAgentRunToCompanion } from '@/lib/agent-companion-notice';
+import { postAgentRunStartedNotice, postLatestAgentRunToCompanion, runResultFallbackKey } from '@/lib/agent-companion-notice';
 import { agentToParsedAgentDraft } from '@/lib/agent-draft-patch';
 import { summarizeAgentDraftAsText, hasDraftAssumptions, humanizeAgentSchedule } from '@/lib/agent-plan-summary';
 import { oneShotState } from '@/lib/agent-oneshot';
@@ -942,7 +942,7 @@ export function Sidebar() {
     try {
       postAgentRunStartedNotice(agentId, agentName);
       await runAgentNow(agentId, runCommandForAgentSync);
-      postLatestAgentRunToCompanion(agentId, agentName, t('agentplan.run_now_done'));
+      postLatestAgentRunToCompanion(agentId, agentName, t(runResultFallbackKey(useAgentStore.getState().getRunHistory(agentId).at(-1)?.status)));
       offerSkillSave(agentId);
       // Complementary to the save offer (which is skipped for agents already
       // reusing a skill): a skill-reusing run may have staged a body-learning
@@ -966,7 +966,8 @@ export function Sidebar() {
         next.delete(agentId);
         return next;
       });
-      Alert.alert(t('sidebar.agent_failed_title'), t('sidebar.agent_failed_body', { name: agentName }));
+      const bodyKey = useAgentStore.getState().halted ? 'sidebar.agent_failed_halted_body' : 'sidebar.agent_failed_body';
+      Alert.alert(t('sidebar.agent_failed_title'), t(bodyKey, { name: agentName }));
     }
   }, [refreshRunningAgents, runCommandForAgentSync, offerSkillSave, offerSkillImprovement, t, pendingAgentIds, runningAgentIds]);
 
