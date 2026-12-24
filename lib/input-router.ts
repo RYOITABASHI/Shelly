@@ -45,7 +45,8 @@ const MENTION_PATTERNS: Array<{ pattern: RegExp; target: RouteTarget; label: str
   { pattern: /^@cerebras\s*/i,    target: 'cerebras',    label: 'Cerebras' },
   { pattern: /^@agent\s*/i,        target: 'agent',       label: 'AI Agent' },
   { pattern: /^@edit\s*/i,         target: 'agent',       label: 'AI Agent' },
-  { pattern: /^@code\s*/i,         target: 'agent',       label: 'AI Agent' },
+  // Not "@codex": that prefix has no handler, and the rest would read "x ...".
+  { pattern: /^@code(?!x)\s*/i,         target: 'agent',       label: 'AI Agent' },
 ];
 
 // ─── 自然言語 + ツール名キーワード ────────────────────────────────────────────
@@ -150,8 +151,9 @@ const LIGHTWEIGHT_PATTERNS: Array<{ pattern: RegExp; command: string; label: str
   { pattern: /^(?:IP.*アドレス|ipアドレス|ip address|my ip)/i, command: 'ip addr show 2>/dev/null || ifconfig 2>/dev/null || echo "ip command not found"', label: 'ip addr' },
   // Package management (npm for npm packages, guidance for system packages)
   { pattern: /^(?:パッケージ|package|npm)(?:を|)(?:更新|アップデート|update)/i, command: 'npm update -g', label: 'npm update' },
-  { pattern: /^(?:(?:install|インストール)\s+)([a-z0-9@\-._\/+\s]+)/i, command: 'npm install $1', label: 'npm install', hasCaptureGroup: true },
-  { pattern: /^(?:(?:remove|削除|アンインストール)\s+)([a-z0-9@\-._\/+\s]+)/i, command: 'npm uninstall $1', label: 'npm uninstall', hasCaptureGroup: true },
+  // A sentence ("install react and run tests") is not a package list.
+  { pattern: /^(?:(?:install|インストール)\s+)(?!.*\b(?:and|then|the|my)\b)([a-z0-9@\-._\/+\s]+)/i, command: 'npm install $1', label: 'npm install', hasCaptureGroup: true },
+  { pattern: /^(?:(?:remove|削除|アンインストール)\s+)(?!.*\b(?:and|then|the|my)\b)([a-z0-9@\-._\/+\s]+)/i, command: 'npm uninstall $1', label: 'npm uninstall', hasCaptureGroup: true },
 ];
 
 /** Shell-safe character set for package names / search terms */
