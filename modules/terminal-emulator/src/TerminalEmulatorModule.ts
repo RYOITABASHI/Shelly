@@ -14,16 +14,6 @@ export interface SessionConfig {
   frontAgent?: 'claude';
 }
 
-export interface OnDeviceSttNativeStatus {
-  available: boolean;
-  /** installed | pending | downloadable | unsupported | unknown */
-  languageStatus: string;
-  reason?: string;
-  sdkInt?: number;
-  language?: string;
-  micPermission?: boolean;
-}
-
 /** Real IME window inset snapshot (px, relative to the window bottom). */
 export interface ImeInsetsSnapshot {
   available: boolean;
@@ -641,40 +631,10 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   debugTestLockPrompt?(): Promise<boolean>;
   returnToHome?(): Promise<void>;
   /**
-   * Full-duplex realtime voice via the Gemini Live API (VoiceBridge.kt).
-   * Spawns a live-piped Node process (scripts/shelly-gemini-live-client.js)
-   * that speaks the Live API's WebSocket protocol directly, streams mic
-   * PCM in via AudioRecord and plays response PCM back via AudioTrack.
-   * Progress/transcript/error events arrive via the on* listeners below —
-   * this call resolves once the session is spawned, not once it's ready
-   * (wait for the "onVoiceReady" event for that).
-   */
-  startVoiceSession(apiKey: string): Promise<void>;
-  /** Ends the session (closes the process's stdin so the script closes the
-   *  WebSocket cleanly) and releases the mic/speaker. Safe to call when no
-   *  session is active. */
-  stopVoiceSession(): Promise<void>;
-  isVoiceSessionActive(): Promise<boolean>;
-  /**
-   * Keyless on-device speech-to-text (SpeechRecognizerBridge.kt,
-   * SpeechRecognizer.createOnDeviceSpeechRecognizer — Android 12+, runtime
-   * SDK guarded). Optional: older native builds don't have it.
-   * Events: onSttPartial {sessionId,text} / onSttFinal {sessionId,text} /
-   * onSttError {sessionId,code,message}.
-   */
-  getOnDeviceSttStatus?(language: string): Promise<OnDeviceSttNativeStatus>;
-  /** API 33+: asks the on-device service to download the language model. */
-  triggerOnDeviceSttModelDownload?(language: string): Promise<boolean>;
-  startOnDeviceStt?(sessionId: string, language: string): Promise<void>;
-  /** Ends listening; the accumulated text arrives as onSttFinal. */
-  stopOnDeviceStt?(sessionId: string): Promise<void>;
-  /** Tears the session down without emitting a final result. */
-  cancelOnDeviceStt?(sessionId: string | null): Promise<void>;
-  /**
    * MCP (Model Context Protocol) server (MCPBridge.kt /
    * scripts/shelly-mcp-server.js). Read-only tools only (see the script's
    * own header for why exec/write tools aren't exposed yet). Long-lived
-   * for the app process, not session-scoped like voice. `token` is the
+   * for the app process, not session-scoped. `token` is the
    * pre-shared bearer token the caller must send as `Authorization: Bearer
    * <token>` — generate and persist it via lib/secure-store.ts, never pass
    * a hardcoded value. `exec` / `readTerminal` / `diagnostics` / `typedOps` are

@@ -106,7 +106,7 @@ export interface RoleRoutingInfo {
   minLevel: RoleLevel;
   /** true only when the draft came from the user's own typing in the chat:
    *  only then may the confirm write the roles' level to the agent (never
-   *  for a terminal request / voice / widget / inbound / MONITOR team draft). */
+   *  for a terminal request / widget / inbound / MONITOR team draft). */
   levelEligible?: boolean;
   /** Home-relative workspace the routed agent will use, when one was chosen. */
   workspaceRoot?: string;

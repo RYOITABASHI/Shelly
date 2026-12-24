@@ -80,7 +80,6 @@
     "expo-router": "~6.0.19",
     "expo-screen-orientation": "^55.0.13",
     "expo-secure-store": "~15.0.8",
-    "expo-speech": "~14.0.8",
     "expo-splash-screen": "~31.0.12",
     "expo-status-bar": "~3.0.9",
     "expo-symbols": "~1.0.8",

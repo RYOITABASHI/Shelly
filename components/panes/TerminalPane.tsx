@@ -37,8 +37,6 @@ import { useFocusStore } from '@/store/focus-store';
 import { usePaneStore } from '@/store/pane-store';
 import * as FileSystem from 'expo-file-system/legacy';
 import { CommandKeyBar } from '@/components/terminal/CommandKeyBar';
-import { useAIPaneDispatch } from '@/hooks/use-ai-pane-dispatch';
-import { VoiceChat } from '@/components/VoiceChat';
 import { PreviewBanner } from '@/components/terminal/PreviewBanner';
 import { PreviewTabs } from '@/components/preview/PreviewTabs';
 import { usePreviewStore } from '@/store/preview-store';
@@ -480,9 +478,6 @@ export default function TerminalScreen() {
   // Mutex: prevent concurrent ensureNativeSessions / createNativeSession calls
   const sessionMutexRef = useRef(false);
   const createNativeSessionRef = useRef<((session: TabSession) => Promise<void>) | null>(null);
-
-  // Voice dialog mode state
-  const [voiceChatVisible, setVoiceChatVisible] = useState(false);
 
   // ProcessGuard: detect repeated SIGKILL (signal 9)
   const [showProcessGuard, setShowProcessGuard] = useState(false);
@@ -1380,43 +1375,6 @@ export default function TerminalScreen() {
     });
   }, [activeNativeSessionId, activeSessionRecordId]);
 
-  // bug #44: Voice input routing.
-  //
-  // Previously the STT transcript was written straight into the PTY, which
-  // meant Japanese utterances like "ハローワールドを一応出して" were handed
-  // to bash as a literal command and immediately produced "command not
-  // found". Voice input is overwhelmingly used to talk to the AI, not to
-  // type shell commands character-by-character, so we route every voice
-  // transcript through the AI pane dispatch instead of the terminal.
-  //
-  // The rare case of dictating a real shell command (e.g. "ls -la") is
-  // still recoverable: the AI pane will echo it back or the user can paste
-  // it via the key bar. This is the "always send to AI" path the spec calls
-  // out as the minimum viable implementation.
-  const slots = useMultiPaneStore((s) => s.slots);
-  const firstAiPaneId = useMemo(() => {
-    for (const slot of slots) {
-      if (slot && slot.tab === 'ai') return slot.id;
-    }
-    return '';
-  }, [slots]);
-  const { dispatch: aiDispatch } = useAIPaneDispatch(firstAiPaneId);
-
-  const handleVoiceInput = useCallback((text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed) return;
-    if (firstAiPaneId) {
-      void aiDispatch(trimmed);
-      return;
-    }
-    // No AI pane open — fall back to a visible warning rather than
-    // silently dumping the transcript into bash.
-    Alert.alert(
-      'No AI pane open',
-      'Voice input is routed to the AI pane. Open an AI pane to use it.',
-    );
-  }, [aiDispatch, firstAiPaneId]);
-
   // Send raw key code to terminal
   const sendKey = useCallback((keyCode: string) => {
     if (!activeNativeSessionId) return;
@@ -1733,7 +1691,7 @@ export default function TerminalScreen() {
 
       {/* Japanese Input Proxy removed — NativeTerminalView handles inline JP input directly */}
 
-      {/* Command Key Bar (Ctrl+C, Tab, up, down, Paste) + Attach/Voice */}
+      {/* Command Key Bar (Ctrl+C, Tab, up, down, Paste) + Attach */}
       {isConnected && (
         <View style={[styles.keyBarDock, { bottom: terminalKeyboardInset }]} pointerEvents="box-none">
           <CommandKeyBar
@@ -1753,8 +1711,6 @@ export default function TerminalScreen() {
                 });
               });
             }}
-            onVoice={handleVoiceInput}
-            onVoiceLong={() => setVoiceChatVisible(true)}
           />
         </View>
       )}
@@ -1785,12 +1741,6 @@ export default function TerminalScreen() {
           onPress={() => setShowBlockHistory(true)}
         />
       )}
-
-      {/* Voice Dialog Mode */}
-      <VoiceChat
-        visible={voiceChatVisible}
-        onClose={() => setVoiceChatVisible(false)}
-      />
 
       {/* ProcessGuard Modal — shown after 2+ SIGKILL detections */}
       <ProcessGuardModal

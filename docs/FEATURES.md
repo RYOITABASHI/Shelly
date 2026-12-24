@@ -17,8 +17,7 @@ Full feature-by-feature breakdown for [Shelly](../README.md). The [README's High
 <summary><strong>Scouter Widget — interactive control</strong></summary>
 
 - **ASK** — tap ASK to open a prompt dialog; Shelly writes the text into the bound foreground Codex terminal (clear line, paste, Enter) and returns you to the launcher
-- **`@agent` registration from ASK** — type or speak `@agent ...` into the ASK box instead of a plain prompt, and it hands off to the same AI Pane `parseAgentCommand`/confirm-card flow used when you type `@agent` directly, instead of landing in the Codex PTY. An opt-in **Widget No-Confirm Register** setting (off by default) skips the confirm card for widget-originated `@agent` commands only and registers immediately with a post-registration notification; typing `@agent` directly in the AI Pane always confirms regardless of this setting.
-- **Voice input for ASK** — the ASK dialog's mic button uses Android's built-in speech recognizer; the recognized text lands in the field for you to review and edit, never auto-submitted.
+- **`@agent` registration from ASK** — type `@agent ...` into the ASK box instead of a plain prompt, and it hands off to the same AI Pane `parseAgentCommand`/confirm-card flow used when you type `@agent` directly, instead of landing in the Codex PTY. An opt-in **Widget No-Confirm Register** setting (off by default) skips the confirm card for widget-originated `@agent` commands only and registers immediately with a post-registration notification; typing `@agent` directly in the AI Pane always confirms regardless of this setting.
 - **RUN scheduled agent** — starts an agent directly through the foreground service without opening the app; Shelly revalidates its disk metadata at tap time, honors STOP-ALL, and keeps unattended per-action approval fail-closed. By design, unattended runs default to OAuth/local tools only — an agent that would use a cloud API key (Gemini, Perplexity, …) unattended falls back to Codex instead unless the opt-in **Autonomous Cloud** setting (off by default) allows the cloud call.
 - **Cold-start ASK** — if no Codex or Agent Chat session is available, Shelly queues the widget prompt, opens a terminal, waits for the PTY to become alive, starts `codex`, waits for the Codex input surface, then delivers the queued prompt
 - **Resume when unbound** — if the bound terminal has exited, a queued ASK prompt opens Agent Chat to resume the session, then drains the queued prompt
@@ -111,7 +110,6 @@ Full feature-by-feature breakdown for [Shelly](../README.md). The [README's High
 - **@mention** — direct AI Pane providers are `@gemini`, `@cerebras`, `@perplexity`, `@openrouter`, and `@local`; the only utility route is `@agent` / `@edit` / `@code` (routes into the autonomous-agent confirm-card flow). There is no `@claude` — Claude Code is not a current provider. Codex remains available as the foreground terminal CLI via `codex`. (Groq is configurable as a provider but isn't wired to a `@groq` mention pattern yet.)
 - **Terminal context injection** — the AI always has access to the current terminal transcript without you pasting anything
 - **InlineDiff with per-hunk write-back** — see AI Edit above
-- **Voice input** — long-press the mic in the terminal action bar to open VoiceChat; speech → Groq transcription → AI → TTS response
 - **Local LLM support** — use the built-in GGUF catalog and llama.cpp / llama-server controls, then route via `@local` for fully on-device inference. Qwen3.5-0.8B Q4_K_M ships as the default (light enough for always-on/autonomous use), Qwen3.5-2B Q4_K_M is the recommended step-up for on-demand use, Qwen3 1.7B sits in between, and 4B/9B models are intended for short quality checks.
 
 </details>
@@ -178,7 +176,6 @@ Currently registered:
 - **Layouts** — Single Terminal / Terminal + AI / Terminal + Browser / 3-Way Triple
 - **Theme presets** — Blue / Red / Purple / Green / Case File
 - **Font presets** — Default / DotGothic16 (independent of the color preset), plus Silk / 8bit / Mono and legacy editor palettes
-- **Voice** — Open dialogue (VoiceChat modal)
 - **Snippets** — first 20 entries from your snippet store, each dispatches to the terminal
 - **Package Manager** — bundled tools status
 
@@ -225,9 +222,8 @@ Currently registered:
 </details>
 
 <details>
-<summary><strong>Realtime Voice, MCP Server</strong></summary>
+<summary><strong>MCP Server</strong></summary>
 
-- **Realtime voice (Gemini Live)** — `Settings → Realtime Voice`. A separate full-duplex mode from the existing turn-based VoiceChat: continuous mic capture streams PCM16/16kHz to the Gemini Live API over a hand-rolled WebSocket client (`scripts/shelly-gemini-live-client.js`, Node built-ins only — the on-device Node runtime has no `node_modules`), spoken replies stream back as PCM16/24kHz with server-side interruption handling, and the native `VoiceBridge.kt` spawns/pipes the process via the same `linker64` trick used elsewhere to bypass Knox's direct-exec block. Requires a Gemini API key. Audio I/O is billed per-token on the Gemini Live API even on a free-tier key — text-only usage elsewhere in the app is unaffected.
 - **MCP server** — `Settings → MCP Server`. Starts a local bearer-token-authenticated [Model Context Protocol](https://modelcontextprotocol.io/) server (port 8767, `MCPBridge.kt`) targeting the older `initialize` + `Mcp-Session-Id` handshake (protocol version `2025-06-18`) that Claude Code's/Claude Desktop's default local MCP client expects. Four read-only tools: `read_terminal_output`, `git_status` (path must be one of your registered repos), `list_agents`, `list_repos`. The bearer token is generated on first use (`expo-crypto`-backed CSPRNG) and stored via `lib/secure-store.ts`; copy it to the clipboard from `Settings → MCP Server → Copy Token`, then point an external MCP client at `http://<phone-ip>:8767/mcp` with that token.
 
 </details>

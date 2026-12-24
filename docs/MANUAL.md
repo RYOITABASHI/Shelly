@@ -16,7 +16,7 @@ The one that matters most is **All files access** (`MANAGE_EXTERNAL_STORAGE`). S
 
 If you deny it by mistake, it's recoverable but not automatic: go to **Settings → Apps → Shelly → Permissions → Files and media → Allow management of all files**, then fully close and reopen Shelly. The app only re-checks this permission when it opens, not while it's already running.
 
-Everything else — notifications, foreground service, microphone — Shelly asks for individually, closer to the moment you'd actually use the feature, and each one degrades gracefully if you say no. The full breakdown, including exactly what breaks and what doesn't, is in [README → Permissions](REFERENCE.md#permissions).
+Everything else — notifications, foreground service — Shelly asks for individually, closer to the moment you'd actually use the feature, and each one degrades gracefully if you say no. The full breakdown, including exactly what breaks and what doesn't, is in [README → Permissions](REFERENCE.md#permissions).
 
 I build and test Shelly on a Galaxy Z Fold6 — that's the only device it's been run through properly, N=1. Most of it will behave identically on your phone. The parts that are genuinely more device-dependent — unattended agent firing while the screen is off, mainly, because it depends on manufacturer-specific battery management — are called out where they come up, both here and in the README's [Status](REFERENCE.md#status) table.
 
@@ -66,15 +66,13 @@ The AI pane can already see your terminal. That's the one thing a general chat a
 
 **You can remove one message without clearing the thread.** Long-press any message bubble in the AI pane and confirm **Delete**. Only that individual message is removed from the conversation.
 
-**`@mention` picks who answers.** By default, Shelly routes your message to whichever configured provider fits the task. If you want a specific one, say so: `@gemini`, `@cerebras`, `@perplexity`, `@openrouter`, or `@local` for the on-device model. (Groq is configurable as a provider and powers voice transcription, but it isn't wired to its own `@groq` mention yet.)
+**`@mention` picks who answers.** By default, Shelly routes your message to whichever configured provider fits the task. If you want a specific one, say so: `@gemini`, `@cerebras`, `@perplexity`, `@openrouter`, or `@local` for the on-device model. (Groq is configurable as a provider but it isn't wired to its own `@groq` mention yet.)
 
 **It reads your terminal, not your intentions.** In a split layout with more than one terminal, it prefers the one immediately to its left, then whichever terminal is currently focused, then the first one — keep the terminal you're asking about visually adjacent to the AI pane if you're running more than one shell.
 
 **A fenced ` ```bash ` reply block can go straight into your terminal.** It shows an **Insert** button next to **Copy** — tap it and the code lands in the focused Terminal pane's input line (no auto-Enter, so you can look it over before running it). If no terminal pane is open, Shelly opens one and queues the insert for the moment its shell is ready.
 
 **AI Edit is the golden path for actually changing files.** Tap a file in the sidebar's File Tree — non-Markdown files open in the Preview pane's Code tab (Markdown files open in a separate Markdown pane that doesn't currently support AI Edit staging). Hit the **`[✨ AI]`** button in the Code tab's toolbar, which stages that file into the AI pane's context, then describe the change in plain language: "add error handling to the fetch call," whatever you need. The model replies with a unified diff, and Shelly renders it as an **InlineDiff**: green additions, red removals, an **Accept** / **Reject** button on every hunk. Accept a hunk and it's written to disk immediately. The Preview pane doesn't always repaint itself automatically after that write — if what you see doesn't look updated, switch the Diff/Full toggle or reopen the file. If a later hunk's line numbers have drifted because an earlier hunk already changed the file, Shelly searches forward from where it's currently reading for the hunk's original context to re-anchor it; it only searches forward, so a hunk that needs to land earlier in the file than the last edit won't be found, and you'll see a "regenerate" prompt for it instead.
-
-**Voice works the same way.** Long-press the mic icon in the terminal's action bar to open VoiceChat — speech goes through Groq's transcription, the text goes through the same input router your keyboard uses. (Voice input itself is confirmed working.)
 
 **Local means local.** `@local` routes to whatever GGUF model you have running through the bundled llama.cpp / llama-server integration — no network call, full privacy, at the cost of being slower and less capable than the cloud providers. Qwen3.5-2B is the default that balances speed and quality on-device; there are lighter and heavier options in Settings.
 
@@ -135,7 +133,7 @@ A few more things worth knowing:
 
 **Successful runs can be remembered and reused.** Put "remember the result" in an agent's instruction and each successful run leaves a note the agent recalls on later runs. Shelly can also distill a successful run into a reusable skill — the steps, provider, and budget that worked — and quietly reuses that plan when you ask for something similar later. Attended runs ask before saving ("Save as skill?"); an unattended run of a remembering agent saves the skill automatically and posts a notification with a one-tap **Delete skill** action instead of interrupting you. There's also a shared layer. An explicit command such as `@agent remember across all agents that I prefer short answers` needs both the remember phrasing and an all-agents phrase. In the default Shelly conversation, ordinary “remember …” wording is enough because the request is already addressed to the companion. Both paths ask for confirmation before writing the shared note that Shelly and every agent recall.
 
-**You don't need the app open to register one, either** — the same `@agent` syntax works from the ASK box on Shelly's home-screen Scouter widget, typed or spoken through its mic button (the recognized text lands in the field for you to review, it never auto-submits). A widget-typed `@agent` command goes through the exact confirmation Shelly would show if you'd typed it in the AI Pane. If you'd rather widget-registered agents skip that confirmation and register immediately — with a notification afterward instead of a prompt beforehand — turn on **Settings → Widget No-Confirm Register** (off by default). It only changes how agents registered *from the widget* are confirmed; typing `@agent` in the AI Pane itself always asks first.
+**You don't need the app open to register one, either** — the same `@agent` syntax works from the ASK box on Shelly's home-screen Scouter widget. A widget-typed `@agent` command goes through the exact confirmation Shelly would show if you'd typed it in the AI Pane. If you'd rather widget-registered agents skip that confirmation and register immediately — with a notification afterward instead of a prompt beforehand — turn on **Settings → Widget No-Confirm Register** (off by default). It only changes how agents registered *from the widget* are confirmed; typing `@agent` in the AI Pane itself always asks first.
 
 **The honest caveat that matters most:** unattended background execution on Android depends on manufacturer-specific battery management, and it varies. Samsung, Xiaomi, Oppo, and OnePlus all freeze background work more or less aggressively depending on settings you don't control from inside any single app — and if Android denies Shelly the precise-alarm permission, it silently falls back to a less exact alarm rather than failing loudly. Grant the battery-optimization exemption when Android offers it, and check the agent's run history the first few times until you trust it on your specific phone.
 
@@ -179,13 +177,11 @@ Something will eventually not work the way you expect. Here's the order to check
 
 ---
 
-## 9. Retro theme, realtime voice, and reaching Shelly from your PC
+## 9. Retro theme and reaching Shelly from your PC
 
-A few newer features are worth a short walkthrough of their own. All four are opt-in and off by default.
+A few newer features are worth a short walkthrough of their own. Both are opt-in and off by default.
 
 **Case File theme.** `Settings → Theme` now offers a fifth color preset, **Case File** — a cream-paper, black-hairline look modeled on old database-terminal UIs, distinct from the four neon presets. It pairs with an independent font picker (`Settings → Font`): **Default** or **DotGothic16**, a bitmap-style font, selectable no matter which color theme is active. Switching into Case File briefly flashes a pseudo-boot overlay and suspends any wallpaper you have set for as long as it's active.
-
-**Realtime voice.** `Settings → Realtime Voice` turns on a full-duplex voice mode, separate from the existing tap-to-record VoiceChat: once active, you can talk and get spoken replies back continuously, with the app handling interruptions the way a phone call would, instead of a strict record → transcribe → send → wait loop. It needs a Gemini API key configured (`Settings → API Keys`). One thing worth knowing before you turn it on: unlike Shelly's other Gemini usage, audio through this specific API is billed per token even on a free-tier key — text elsewhere in the app is unaffected.
 
 **Reaching Shelly from your PC (MCP).** A toggle under `Settings → Developer` starts a small local server on the phone that a tool on the same network can talk to:
 

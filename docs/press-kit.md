@@ -23,7 +23,7 @@ Implemented but not yet verified on device (the README says so):
 - The additions to remote control: `shelly codex trust`, host name, `--background`.
 - Registering agents by asking ChatGPT (`shelly agent add`).
 - The ClosePaw hand-off as a scheduled-agent action (as opposed to a task from ChatGPT).
-- The MCP server, agent safety rules (POLICY-001), on-device speech-to-text.
+- The MCP server, agent safety rules (POLICY-001).
 
 Known limits:
 

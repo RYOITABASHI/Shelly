@@ -13,7 +13,6 @@ const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
 const EMULATOR = 'modules/terminal-emulator/android/src/main/java/com/termux/terminal/TerminalEmulator.java';
 const VIEW = 'modules/terminal-view/android/src/main/java/com/termux/view/TerminalView.java';
 const MODULE = 'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/TerminalEmulatorModule.kt';
-const VOICE = 'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/VoiceBridge.kt';
 const EXEC_C = 'modules/terminal-emulator/android/src/main/jni/shelly-exec.c';
 
 /** Each log statement, joined across lines, up to its closing `);`. */
@@ -66,10 +65,6 @@ describe('no input in native logs', () => {
     expect(line).toHaveLength(1);
     expect(line[0]).toContain('stderrLen=');
     expect(line[0]).not.toMatch(/stderr=|cmd=|command\.take/);
-  });
-
-  it('a bad voice control line is not printed', () => {
-    expect(read(VOICE)).not.toContain('unparseable control line: $line');
   });
 
   it('the exec JNI does not print the command', () => {

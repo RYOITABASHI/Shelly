@@ -9,7 +9,7 @@
  * user's own typed reply in that conversation (hooks/use-ai-pane-dispatch.ts)
  * resolves it when it is exactly a save / apply phrase; any other message
  * leaves it alone (no re-ask, no nagging) and it simply expires after
- * SKILL_OFFER_TTL_MS. Voice transcripts, terminal requests, inbound
+ * SKILL_OFFER_TTL_MS. Terminal requests, inbound
  * messages and MONITOR never resolve it (same rule as role changes).
  *
  * In-memory only on purpose: an offer does not survive an app restart.

@@ -12,7 +12,7 @@
 - MEMORY.md や README.md に反映すべきものは **`→ sync:`** で明記
 - 新しい項目を追加するときは `## History
 
-- 2026-12-24: C 分類の削除を開始した（オーナーの合図による）。済み: `@team`（#323）、MCP クライアント設定画面（#324）、Telegram 受信（#325）、Antigravity CLI（`agy` / `agy-install` / 窓口エージェントの選択肢、BASHRC_VERSION 297。起動時に `~/.shelly-runtime/agy` を消し、ログイン情報には触らない。実機未確認）、Ask ペインと Codespaces 補助 `shelly-cs`（#327。起動時に `~/.shelly-cs` のスクリプト・既定値・GitHub トークンを消す。保存済みの Ask ペインは AI ペインに置き換える。未着手だった SSH トンネルと Issue 作成の項目も終わりにする）、メッセージ返信（DM ペアリング、`dm-reply` アクション。保存済みのエージェントは残し、実行時は送信せずスキップして編集を促す。通知トリガーはそのまま。起動時にペアリング情報と返信用の設定を消す。実機未確認）。残りは、利用者のデータがある機能（SSH 接続先・スキル・スニペット類・dotfiles）は書き出しと告知を 1 版はさみ、作者個人の利用に使う機能は拡張へ移してから削る。
+- 2026-12-24: C 分類の削除を開始した（オーナーの合図による）。済み: `@team`（#323）、MCP クライアント設定画面（#324）、Telegram 受信（#325）、Antigravity CLI（`agy` / `agy-install` / 窓口エージェントの選択肢、BASHRC_VERSION 297。起動時に `~/.shelly-runtime/agy` を消し、ログイン情報には触らない。実機未確認）、Ask ペインと Codespaces 補助 `shelly-cs`（#327。起動時に `~/.shelly-cs` のスクリプト・既定値・GitHub トークンを消す。保存済みの Ask ペインは AI ペインに置き換える。未着手だった SSH トンネルと Issue 作成の項目も終わりにする）、メッセージ返信（DM ペアリング、`dm-reply` アクション。保存済みのエージェントは残し、実行時は送信せずスキップして編集を促す。通知トリガーはそのまま。起動時にペアリング情報と返信用の設定を消す。実機未確認）、音声（音声会話・音声入力・Gemini Live。キーボードの音声入力を使ってもらう。マイク権限も外し、起動時に `~/.shelly-gemini-live-client.js` と古い設定を消す。`shelly device tts` は残す。実機未確認）。残りは、利用者のデータがある機能（SSH 接続先・スキル・スニペット類・dotfiles）は書き出しと告知を 1 版はさみ、作者個人の利用に使う機能は拡張へ移してから削る。
 - 2026-12-24: **P1** `Bump Codex Runtime` が連続して失敗している。Termux の新しい codex が `libssl.so.4` / `libcrypto.so.4` を要求し、同梱の `libssl3.so` / `libcrypto3.so` と合わないため。OpenSSL 4 系の同梱か、対応する版での据え置きを決めるまで、端末に届く Codex は今の版のまま。
 - 2026-12-24: オーナーが再集中の 9 論点を決定した（すべて推奨どおり）。**C 分類の削除は 2026-12-24 に着手した（1 件 1 PR）。** (Q1) Codex / Claude Code は残し、説明では「端末で動かせるエージェントの例」にする。(Q2、P1) `shelly codex pair` は核から外して任意の拡張へ。公式の `codex remote-control` を直接起動しており、Codex のコマンドは Shelly のゲートを通らない。説明に明記する。(Q3、P2) ClosePaw 連携は任意の拡張へ分離。(Q4、P1) 承認の省略は「相手×操作×対象」の常時許可とエージェント単位の「標準」に統合。全省略（`approveAllWithoutAsking`）は、常時許可で同じ作業が通ることを確かめてから廃止。(Q5、P2) ランチャー連携は、名前と対象を汎用化できれば任意の拡張、できなければ個人用へ。(Q6、P2) 通知からの実行は既定 OFF のまま残す。MONITOR は状態と停止理由の一覧だけを Agent Runs へ統合。(Q7、P2) 台帳の改ざん検知の方式を監査ログへ移し、musl 版 Claude・常駐の台帳・`stage_install` は個人用の拡張へ。(Q8、P2) `shelly device` は残し、読み取りを承認つきの型付き MCP 操作へ寄せる。(Q9、P2) 出典の照合と履歴表示は残す。記憶は既定 OFF の拡張へ。継続モードは監査ログに記録が付くまで既定 OFF。AI 主導の登録はローカル LLM で成立する範囲だけ残す
 - 2026-12-24: README を新しい位置づけに合わせて書き直し、詳細を `docs/REFERENCE.md`、ストーリーを `docs/STORY.md` へ移した（日英）。特定の利用環境向けの操作は公開ドキュメントから外した。**残り（P2）**: 機内モードの予約実行のデモを撮り、先頭のデモと差し替える
@@ -410,6 +410,8 @@ Why not now: 実機確認は次のビルドで行う（この VM からは端末
 **実機検証（2026-11-17、build 2973）**: 端末の再起動後、Shelly を開いていない状態で MCP クライアントから `device_status` が返った（自動起動の脚を確認）。**残る確認**: アプリ更新後に Shelly を開かずにサーバーが上がること（`MY_PACKAGE_REPLACED` の脚）と、「実機で確認する」に挙げた個別項目（設定 OFF で再起動しても上がらないこと、`node` プロセスを kill して数秒で戻ること、トークン再生成の直後に強制終了して再起動しても古いトークンが 401 になること等）は未実施。
 
 ### 音声 ingress（「ハヤト、○○して」）— 未着手、MCP ingress の残り（Inc 5 以降）を妨げない順で (P2)
+
+**2026-12-24 追記**: 音声機能とマイク権限を廃止したため対象外。
 
 2026-11-14、外部エージェント連携の議論（[#153](https://github.com/RYOITABASHI/Shelly/issues/153)）で合意。声をかけるだけで外部エージェントが動き出す入口を Shelly に置く。taint の規則は上の「MCP の入口（ingress）」項目に従う。
 - **届け方は inbox 方式**: Shelly が文字起こしした依頼を音声 inbox に積み、外部エージェントが MCP の読み取りツール（例 `read_voice_inbox`）で取りに来る（外部エージェント側に受信の口が無いため）。Shelly 側エージェントがその場で処理する形は本線にしない。
@@ -859,7 +861,7 @@ T1（2026-11-07 実機）で Termux 公式 Codex 0.167.0 の version、login、A
 - **レビュー指摘への修正（2026-10-29、同ブランチ2コミット目）**: (M1) ゲートはシェルのクオート除去後の語で判定（`clip\board`・`"clip"board`・`g''et`・`$'get'`・`bash -lc` 内も検出、サブコマンド位置の未解決展開 `device $c get` も secret-read）、`.shelly-device-req-`/`-result-`/`.shelly-device.js` を秘密パスに追加。ネイティブ側も clipboard.get のたびに「スクリプトがクリップボードを読み取りました」トースト＋通知（レート制限対象外）。(M2/M3) 上記 share のスナップショット＋許可リスト化。(L) 背面共有通知は依頼ごと（16 スロット）でファイル名入り、safeScan は Throwable を捕捉、タイムアウト時は「操作は実行されている可能性あり」と表示、clipboard.get の結果ファイルは15秒で削除・8秒を過ぎた読み取りは本文を返さない、トーストに「スクリプト:」接頭辞、`clipboard set` は文字列か `-` が必須（暗黙の stdin 読み取り廃止、ヘルパー経由で fd 3 が無ければ `-` を拒否）、ヘルプ・README で `--file`/`--text` の明示を推奨。**残存リスク**: 分類は字句的なクオート除去で、変数の値・2段を超える入れ子・スクリプトファイル内は解決しない（それらは opaque-script-exec / indirect-exec / leaves-root 側で別途ゲート）。
 - **安全性**: レート制限はネイティブでプロセス全体（notify 30/分、toast・vibrate・tts 10/分、share 5/分、全体 120/分）。`clipboard get` は呼び出し元にクリップボード（パスワード・ワンタイムコード）を渡すため、`lib/agent-boundary-policy.ts` で `secret-read` 扱い（L1/L2 は人間の承認、L3 は拒否、driver の事前承認でも付与不可）。Android 10+ はフォーカス中のアプリにしか読ませない（背面では exit 3）。内容はログに出さない。
 - **実機確認項目**: (1) `shelly device battery` / `info` の JSON（Fold 展開・折りたたみで screen が変わる）(2) `clipboard set hi` → 他アプリで貼り付け、`echo x | shelly device clipboard set -` (3) Shelly 前面で `clipboard get`、Codex リモート（背面）からは exit 3 (4) `notify --title T --id 1 本文` が「Scripts」チャンネルに出る・同 id で置換・`--remove 1`・通知 OFF 時 exit 3 (5) `toast`・`vibrate 500` (6) `tts こんにちは`、`tts --lang en-US hello` (7) `share ~/x.txt` 前面で共有シート、背面で「タップして共有」通知 (8) `for i in $(seq 12); do shelly device toast $i; done` で 11 回目から exit 4。
-- **見送り（P2、将来候補 — いずれも実行時権限の明示的な UX が必要）**: 位置情報（ACCESS_FINE/COARSE_LOCATION、バックグラウンド位置は別権限）、カメラ撮影（CAMERA、前面 Activity 必須）、マイク録音（RECORD_AUDIO は宣言済みだが、スクリプトからの録音には録音中表示と都度同意が必要）、SMS 送受信（Play ポリシー上ほぼ不可・高リスク）、連絡先（READ_CONTACTS）、通話履歴（READ_CALL_LOG）。どれも「誰が（どのスクリプト／エージェントが）要求したか」を表示する同意 UI と、`agent-boundary-policy` での secret-read 同等以上の扱いを先に設計すること。
+- **見送り（P2、将来候補 — いずれも実行時権限の明示的な UX が必要）**: 位置情報（ACCESS_FINE/COARSE_LOCATION、バックグラウンド位置は別権限）、カメラ撮影（CAMERA、前面 Activity 必須）、マイク録音（RECORD_AUDIO は 2026-12-24 に宣言ごと外した。スクリプトからの録音には録音中表示と都度同意が必要）、SMS 送受信（Play ポリシー上ほぼ不可・高リスク）、連絡先（READ_CONTACTS）、通話履歴（READ_CALL_LOG）。どれも「誰が（どのスクリプト／エージェントが）要求したか」を表示する同意 UI と、`agent-boundary-policy` での secret-read 同等以上の扱いを先に設計すること。
 - **その他の見送り（P3）**: `tts --wait`（読み上げ完了まで待つ）、notify のボタン／進捗バー、`clipboard get` の画像対応、Kotlin 単体テスト（`DeviceApiRateLimiterTest.kt`）の CI 組み込み（他の Kotlin テストと同じく未配線）。
 
 ### `shelly agent add` — ChatGPT（Codex リモート）からのエージェント登録・通知/ChatGPT 承認・ClosePaw 自動ルーティング — 実装済み・実機未検証 (P1)
@@ -2328,6 +2330,8 @@ T1（2026-11-07 実機）で Termux 公式 Codex 0.167.0 の version、login、A
 ---
 
 ### ウィジェットASKからのエージェント新規登録＋音声入力（v7.5.0、Fable5、2026-07-29）— 実装・ユニットテスト・コードレビュー済み、実機未検証 (P1)
+
+**2026-12-24 追記**: 音声入力は廃止したため、手順4（音声）の残りは対象外。
 
 **内容**: Scouterウィジェットの ASK ダイアログに `@agent ...` 形の文字列を打つと、従来は生のCodexプロンプトとして流れてエージェント登録は一切行われなかった（`ScouterWidgetPromptActivity.kt`の`sendPrompt()`が直接PTYへ書き込むだけだった）。`isAgentMentionCommand()`（`lib/input-router.ts`の`@agent`検出正規表現とバイト同一、`__tests__/widget-agent-command-parity.test.ts`でドリフト防止）で判定し、一致すればネイティブ pending 記録 → `shelly:///ai?widgetAgentCommand=1` deep link → `app/_layout.tsx` が consume → `ai-pane-store.pendingExternalPrompt` → AIPane が既存の`dispatch()`経路へ投入、という形でAIペインに直接打ったときと同じ確認フローに合流させた。非`@agent`入力は完全に無変更（生PTY書き込みのまま）。
 
@@ -3921,7 +3925,7 @@ fail-loud する。詳細:
 **設計・実機検証手順**: `docs/superpowers/specs/2026-06-27-widget-agent-launch-handoff.md`（A/B 設計・ガード・実機検証手順を内蔵）。**B の肝**: widget ボタン → `PendingIntent.getForegroundService` で `TerminalSessionService.ACTION_RUN_AGENT`（v7.0.0 のアラーム発火と同一 contract）を叩く＝アプリを開かずカード無しで既存エージェントを発火。
 
 **何を足すか** (既存 `ScouterWidgetProvider.kt` の拡張であって新規 widget ではない — インフラは 2026-06-10 に実機 PASS 済み):
-- **Task A — 入力ショートカット (P2、未実装)** — ウィジェットから「〇〇やって」を最短距離で開始。`ScouterWidgetPromptActivity` に deep-link action (例 `shelly://agent/new?voice=1`) を1本追加し、tap → チャットを音声待機状態で開く。配線 (`promptPendingIntent` / `ScouterWidgetPromptActivity` / `$HOME/.shelly-deep-link-queue` poll) は全て既存・実証済み。
+- **Task A — 入力ショートカット (P2、未実装)** — ウィジェットから「〇〇やって」を最短距離で開始。`ScouterWidgetPromptActivity` に deep-link action (例 `shelly://agent/new?voice=1`) を1本追加し、tap → チャットを音声待機状態で開く。配線 (`promptPendingIntent` / `ScouterWidgetPromptActivity` / `$HOME/.shelly-deep-link-queue` poll) は全て既存・実証済み。 **2026-12-24 追記**: 音声待機（`voice=1`）の部分は、音声機能の廃止により対象外。
 - **Task B — 登録済み agent RUN + status (✅ `794cbeb7f`)** — 次 scheduled agent の RUN ボタン、次回 fire 時刻、直近の running/success/error を表示。manual marker により schedule を re-arm せず、実行自体は unattended として approval を fail-closed にする。
 
 **やらないこと / ガード**:
@@ -5972,6 +5976,8 @@ Why not now: いずれも既存の問題であり、MCP の予約コネクター
 - **v0.3.0+**: Tier B (age / dedoc / Mosh) — 成熟ユーザー向け
 - **除外**: 上記 9 件は候補復活時に再評価
 
+**2026-12-24 追記**: whisper.cpp の音声入力は、音声機能の廃止により対象外。
+
 **優先度**: P3 (ロードマップ)。実装タスクは各 Tier のリリース milestone に合わせて個別 issue 化。
 
 ---
@@ -6285,6 +6291,7 @@ claude() {
 - MEMORY.md の「やりたいことリスト」参照
 
 ### Codex Agent Chat の Watch / Shelly-owned STT 拡張
+- **2026-12-24 追記**: Shelly-owned STT は、音声機能の廃止により対象外。
 - **優先度**: P3
 - **現状**: `docs/superpowers/specs/2026-06-02-codex-agent-chat-ui-design.md` で V1 は Shelly 本体の `TextInput` ベース Agent Chat に限定。Type-less など外部入力ツールが文字を入れる前提で、Shelly 側の mic button / speech recognition / Galaxy Watch reply は入れない。
 - **Why not now**: Codex JSONL ↔ PTY session binding と安全な reply routing が先。Watch や Shelly-owned STT を同時に入れると、バグの切り分け対象が UI / native event bridge / audio focus / wearable transport に分散する。

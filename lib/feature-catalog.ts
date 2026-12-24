@@ -2,7 +2,7 @@ export type Feature = {
   id: string;
   name: string;
   description: string;
-  category: 'terminal' | 'ai' | 'browser' | 'layout' | 'voice' | 'config' | 'workflow' | 'agent';
+  category: 'terminal' | 'ai' | 'browser' | 'layout' | 'config' | 'workflow' | 'agent';
   triggerContext?: string; // when to suggest this feature
 };
 
@@ -33,10 +33,6 @@ export const FEATURE_CATALOG: Feature[] = [
   { id: 'sidebar', name: 'Sidebar', description: 'File tree, repos, tasks, device folders, ports', category: 'layout' },
   { id: 'agent-bar', name: 'Agent Bar', description: 'Top bar for AI agent switching with color coding', category: 'layout' },
   { id: 'context-bar', name: 'Context Bar', description: 'Bottom bar showing cwd, git branch, connection', category: 'layout' },
-
-  // Voice
-  { id: 'voice-ai', name: 'Voice in AI Pane', description: 'Mic button for voice input to AI', category: 'voice' },
-  { id: 'voice-terminal', name: 'Voice in Terminal', description: 'Mic button for voice commands', category: 'voice' },
 
   // Workflow
   { id: 'workflows', name: 'Workflow Manager', description: 'Save and replay command sequences: shelly workflow', category: 'workflow' },

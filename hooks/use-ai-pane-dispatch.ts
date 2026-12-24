@@ -597,9 +597,8 @@ export function createThrottledUpdate(updateFn: UpdateFn) {
 export interface AIPaneDispatchOptions {
   /** True only for text the user typed and sent from the AI pane composer.
    *  Chat answers to pending approvals (agent action OK / NO, ClosePaw
-   *  承認 <hash>) are honoured only then: voice transcripts, terminal
-   *  requests and every other caller leave it unset, so ambient speech or
-   *  another process cannot approve. */
+   *  承認 <hash>) are honoured only then: terminal requests and
+   *  every other caller leave it unset, so another process cannot approve. */
   typedByUser?: boolean;
   /** 'terminal-request' (2026-10-14): a `shelly agent add` request from the
    *  terminal (lib/agent-add-queue.ts) — always confirm-gated. */
@@ -1265,7 +1264,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
 
       // ── Agent roles: reply to a pending role create / edit / delete /
       // level / reset confirmation (lib/agent-role-chat.ts). Only the user's
-      // own typing in the composer answers it — a voice transcript, a
+      // own typing in the composer answers it — a
       // `shelly agent add` terminal request, a MONITOR team draft or a widget
       // ASK leaves the question pending and routes normally. An "@…" message
       // is a fresh command: it drops the question instead of answering it.
@@ -2732,7 +2731,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
       // 2026-11-08, lib/closepaw-draft-preapproval.ts): 「note と Substack の
       // 下書き保存は承認なしで」 / "stop saving drafts without approval". The
       // whole message must be the fixed phrase, and only the owner's typing in
-      // the composer reaches it (typedByUser, no source): voice, a terminal
+      // the composer reaches it (typedByUser, no source): a terminal
       // request, a widget ASK or a MONITOR team falls through and routes as
       // usual. Decided here, before any model, so no LLM claims a setting.
       // "Run ClosePaw without Shelly's approval" (owner decision 2026-11-16,
@@ -3000,7 +2999,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
         ? dispatchOpts.source
         : dispatchOpts?.typedByUser === true
           ? 'chat'
-          : 'voice';
+          : 'untyped';
       const loadRoleLevels = async (roles: readonly AgentRole[]) => {
         const levels = new Map<string, RoleLevel>();
         for (const r of roles) levels.set(r.id, await getRoleLevel(r).catch(() => 'off' as RoleLevel));
@@ -4742,7 +4741,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
           // agent gets the strictest of its roles' levels, re-verified now
           // (a role edited or deleted since the summary counts as off).
           // draftToConfirmedAgentDraft sets roleLevelRoles only for a draft the
-          // user typed in this chat (never terminal / voice / widget / MONITOR).
+          // user typed in this chat (never terminal / widget / MONITOR).
           try {
             const verified = await resolveRoutedRoleLevel(confirmed.roleLevelRoles, await loadRoles(runAgentShellCommand), getRoleLevel);
             const effective: RoleLevel =

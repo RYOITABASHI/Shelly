@@ -1413,11 +1413,11 @@ describe('native command pipes', () => {
 describe('helper scripts', () => {
   it('are replaced whole, never rewritten in place', () => {
     expect(homeKt).not.toMatch(/\.outputStream\(\)\.use \{ output -> input\.copyTo\(output\) \}/);
-    // 16 helper scripts are replaced whole via copyToAtomically; the MCP
+    // 15 helper scripts are replaced whole via copyToAtomically; the MCP
     // server script is replaced whole and verified by PayloadHygiene.syncExact
     // instead (payload freshness A2), and the run-recovery script is one of
-    // the 16 (executor recovery S5).
-    expect(homeKt.match(/input\.copyToAtomically\(/g)).toHaveLength(16);
+    // the 15 (executor recovery S5).
+    expect(homeKt.match(/input\.copyToAtomically\(/g)).toHaveLength(15);
     expect(homeKt).toContain('PayloadHygiene.syncExact(');
     expect(homeKt).toContain('log = { msg -> LibExtractor.logHygiene("HomeInitializer", msg) }');
     expect(homeKt).toContain('input.copyToAtomically(runRecoveryScript)');

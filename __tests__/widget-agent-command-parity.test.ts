@@ -103,7 +103,7 @@ describe('agent-shaped input diverts BEFORE the Codex PTY write; everything else
   it('the agent branch never touches the PTY and never registers anything natively', () => {
     const agentFn = activity.slice(
       activity.indexOf('private fun sendAgentCommand'),
-      activity.indexOf('// ── Voice input via the OS speech recognizer'),
+      activity.indexOf('private fun createUnavailableContent'),
     );
     expect(agentFn).toContain('recordWidgetAgentCommandPending(command)');
     expect(agentFn).toContain('startActivity(intent)');
@@ -158,39 +158,11 @@ describe('the RN drain reuses the EXISTING @agent confirm flow (no second regist
   });
 });
 
-describe('voice input (RecognizerIntent) is review-first and degrade-gracefully', () => {
-  it('launches the OS recognizer, never Shelly\'s Whisper pipeline', () => {
-    expect(activity).toContain('RecognizerIntent.ACTION_RECOGNIZE_SPEECH');
-    expect(activity).toContain('RecognizerIntent.EXTRA_RESULTS');
-    expect(activity).not.toContain('use-speech-input');
-  });
-
-  it('recognized text populates the EditText for review — it is never auto-submitted', () => {
-    const resultFn = activity.slice(
-      activity.indexOf('override fun onActivityResult'),
-      activity.indexOf('private fun createUnavailableContent'),
-    );
-    expect(resultFn).toContain('input.setText(merged)');
-    expect(resultFn).not.toContain('sendPrompt(');
-    expect(resultFn).not.toContain('sendAgentCommand(');
-  });
-
-  it('the mic button is availability-gated instead of crashing when no recognizer exists', () => {
-    expect(activity).toContain('if (isSpeechRecognitionAvailable())');
-    expect(activity).toContain('resolveActivity(packageManager) != null');
-    expect(activity).toContain('scouter_widget_prompt_voice_unavailable');
-  });
-
-  it('manifest declares recognizer package visibility and dropped noHistory (result delivery)', () => {
-    expect(manifest).toContain('android.speech.action.RECOGNIZE_SPEECH');
-    const promptActivityDecl = manifest.slice(
-      manifest.indexOf('android:name=".scouter.ScouterWidgetPromptActivity"'),
-      manifest.indexOf('ShellyScouterPromptTheme'),
-    );
-    // noHistory activities never receive onActivityResult — voice results
-    // would be silently lost. See the manifest comment for the hygiene
-    // attributes that still cover teardown.
-    expect(promptActivityDecl).not.toContain('android:noHistory');
+describe('the ASK dialog has no speech recognizer of its own', () => {
+  it('neither the activity nor the manifest refers to it', () => {
+    expect(activity).not.toMatch(/RecognizerIntent|onActivityResult/);
+    expect(manifest).not.toMatch(/android\.speech\./);
+    for (const strings of [stringsEn, stringsJa]) expect(strings).not.toContain('scouter_widget_prompt_voice');
   });
 });
 
@@ -200,8 +172,6 @@ describe('ja strings cover the ASK/prompt flow (previously fell back to English)
     'scouter_ask_agent_chat',
     'scouter_widget_prompt_resume',
     // New keys must land in BOTH locales in lockstep.
-    'scouter_widget_prompt_voice',
-    'scouter_widget_prompt_voice_unavailable',
     'scouter_widget_prompt_agent_command_failed',
   ];
 

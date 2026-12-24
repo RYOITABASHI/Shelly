@@ -4,9 +4,10 @@
  * - Sets android:allowBackup="false" to prevent adb backup data leakage
  * - Excludes MCP state from Android data extraction
  * - Adds network_security_config.xml to restrict cleartext traffic to localhost only
+ * - Drops expo-audio's microphone foreground service (Shelly never records)
  * - Removes global usesCleartextTraffic in favor of the network security config
  */
-const { withAndroidManifest } = require("expo/config-plugins");
+const { AndroidConfig, withAndroidManifest } = require("expo/config-plugins");
 const { withDangerousMod } = require("expo/config-plugins");
 const fs = require("fs");
 const path = require("path");
@@ -21,6 +22,23 @@ const NETWORK_SECURITY_CONFIG = `<?xml version="1.0" encoding="utf-8"?>
   </domain-config>
 </network-security-config>
 `;
+
+const AUDIO_RECORDING_SERVICE =
+  "expo.modules.audio.service.AudioRecordingService";
+
+/** Adds a manifest-merger removal for the library's service (idempotent). */
+function removeAudioRecordingService(manifest) {
+  const app = manifest.manifest.application?.[0];
+  if (!app) return manifest;
+  AndroidConfig.Manifest.ensureToolsAvailable(manifest);
+  app.service = (app.service ?? []).filter(
+    (s) => s.$?.["android:name"] !== AUDIO_RECORDING_SERVICE
+  );
+  app.service.push({
+    $: { "android:name": AUDIO_RECORDING_SERVICE, "tools:node": "remove" },
+  });
+  return manifest;
+}
 
 function withAndroidSecurity(config) {
   // Step 1: Write network_security_config.xml
@@ -51,6 +69,7 @@ function withAndroidSecurity(config) {
       // Remove global usesCleartextTraffic — now handled by network_security_config
       delete app.$["android:usesCleartextTraffic"];
     }
+    removeAudioRecordingService(config.modResults);
     return config;
   });
 
@@ -58,3 +77,4 @@ function withAndroidSecurity(config) {
 }
 
 module.exports = withAndroidSecurity;
+module.exports.removeAudioRecordingService = removeAudioRecordingService;

@@ -158,9 +158,6 @@ jest.mock('@/hooks/use-ai-pane-dispatch', () => ({
   useAIPaneDispatch: () => ({}),
 }));
 
-jest.mock('@/components/VoiceChat', () => ({
-  VoiceChat: 'VoiceChat',
-}));
 
 jest.mock('@/components/terminal/PreviewBanner', () => ({
   PreviewBanner: 'PreviewBanner',

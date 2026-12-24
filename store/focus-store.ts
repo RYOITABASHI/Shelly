@@ -2,7 +2,7 @@
 //
 // Small event bus for forcing the active terminal view to regain focus.
 // On Android edge-to-edge with RN Modals (LayoutAddSheet, ConfigTUI,
-// CommandPalette, VoiceChat), dismissing the modal can leave the
+// CommandPalette), dismissing the modal can leave the
 // activity's window focus unset (`mCurrentFocus=null` in dumpsys
 // window). The soft keyboard stays visible but no view receives
 // commitText, so the user sees a keyboard that does nothing until

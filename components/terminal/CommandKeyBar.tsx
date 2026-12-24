@@ -15,7 +15,6 @@ import { useTheme } from '@/hooks/use-theme';
 import { withAlpha } from '@/lib/theme-utils';
 import { useSettingsStore } from '@/store/settings-store';
 import { KEY_BAR_HEIGHT, BORDER_WIDTH } from '@/lib/layout-constants';
-import { usePaneVoice } from '@/hooks/use-pane-voice';
 import { fonts as F } from '@/theme.config';
 import { themePresets, type ThemePresetId } from '@/lib/theme-presets';
 
@@ -31,10 +30,6 @@ type Props = {
   suggestedSet?: KeySetId;
   /** Attach file callback (replaces TerminalActionBar) */
   onAttach?: () => void;
-  /** Voice input callback — called with the transcript text when recording completes */
-  onVoice?: (text: string) => void;
-  /** Long-press on the mic opens the continuous voice dialogue mode */
-  onVoiceLong?: () => void;
   /** Overrides the default opaque-black bar background — pass the same
    * value TerminalPane derives (terminalPaneBg) so the key bar follows
    * the settings.terminalWallpaperTransparency opt-in instead of always
@@ -133,9 +128,9 @@ const KEYS_PER_SET = 7;
  *
  * On the Z Fold6 cover display (968px @ 464dpi ≈ 333dp) the pane is
  * 333 − 38 (sidebar rail) − 2 (pane border) = 293dp wide, leaving the scroller
- * 293 − 2 × 28 (attach/mic) − 19 (dots column) = 218dp. The old fixed
- * minWidth:36 forced every page to 274dp inside that 218dp viewport, so the
- * last ~56dp (the "Alt"/"↵" keys) were clipped at the right edge. Below this
+ * 293 − 28 (attach) − 19 (dots column) = 246dp. The old fixed
+ * minWidth:36 forced every page to 274dp inside that viewport, so the
+ * last keys (the "Alt"/"↵") were clipped at the right edge. Below this
  * threshold the row switches to a tight layout whose keys may shrink.
  */
 export const KEY_PAGE_NATURAL_MIN_WIDTH =
@@ -144,7 +139,7 @@ export const KEY_PAGE_NATURAL_MIN_WIDTH =
 const SET_ORDER_FULL: KeySetId[] = ['default', 'vim', 'git', 'repl', 'navigate'];
 const SET_ORDER_NO_VIM: KeySetId[] = ['default', 'git', 'repl', 'navigate'];
 
-export function CommandKeyBar({ sendKey, sendText, sendPaste, pasteFromClipboard, isCompact, suggestedSet, onAttach, onVoice, onVoiceLong, backgroundColor }: Props) {
+export function CommandKeyBar({ sendKey, sendText, sendPaste, pasteFromClipboard, isCompact, suggestedSet, onAttach, backgroundColor }: Props) {
   const { colors: c } = useTheme();
   const settings = useSettingsStore((s) => s.settings);
   const visualPreset =
@@ -224,24 +219,6 @@ export function CommandKeyBar({ sendKey, sendText, sendPaste, pasteFromClipboard
   const [altActive, setAltActive] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
-  // Voice recording via usePaneVoice — only active when onVoice prop is provided
-  const handleTranscript = useCallback((text: string) => {
-    onVoice?.(text);
-  }, [onVoice]);
-  const { startRecording, stopRecording, isRecording, isTranscribing } = usePaneVoice(handleTranscript);
-
-  const handleVoicePress = useCallback(async () => {
-    if (!onVoice) return;
-    if (settings.hapticFeedback) {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    }
-    if (isRecording) {
-      await stopRecording();
-    } else {
-      await startRecording();
-    }
-  }, [onVoice, isRecording, startRecording, stopRecording, settings.hapticFeedback]);
-
   const handleKeyPress = useCallback((key: KeyConfig) => {
     if (settings.hapticFeedback) {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -284,7 +261,7 @@ export function CommandKeyBar({ sendKey, sendText, sendPaste, pasteFromClipboard
   // exactly as wide as the horizontal ScrollView's viewport: pagingEnabled
   // snaps by viewport width, and the keys inside a page use flex:1. This was
   // previously measured on the whole bar container (which also holds the
-  // attach/mic buttons and the dots column), so every page was ~70dp wider
+  // attach button and the dots column), so every page was ~70dp wider
   // than the viewport and the last key of each set was cut off at the right
   // edge (2026-10-06 Fold6 on-device feedback).
   const [barWidth, setBarWidth] = useState(Dimensions.get('window').width);
@@ -376,26 +353,12 @@ export function CommandKeyBar({ sendKey, sendText, sendPaste, pasteFromClipboard
 
   return (
     <View style={[styles.container, { backgroundColor: barBg, borderTopColor: border }]}>
-      {/* Single row: attach/voice + swipeable keys + dots */}
+      {/* Single row: attach + swipeable keys + dots */}
       <View style={styles.singleRow}>
-        {/* Attach + Voice mini buttons */}
+        {/* Attach mini button */}
         {onAttach && (
           <Pressable onPress={onAttach} hitSlop={6} style={styles.miniBtn}>
             <MaterialIcons name="attach-file" size={13} color={muted} />
-          </Pressable>
-        )}
-        {onVoice && (
-          <Pressable
-            onPress={handleVoicePress}
-            onLongPress={onVoiceLong}
-            delayLongPress={350}
-            hitSlop={6}
-            style={styles.miniBtn}
-          >
-            <MaterialIcons name="mic" size={13} color={isRecording || isTranscribing ? accent : muted} />
-            {(isRecording || isTranscribing) && (
-              <View style={[styles.recordingDot, { backgroundColor: accent }]} />
-            )}
           </Pressable>
         )}
 
@@ -466,14 +429,6 @@ const styles = StyleSheet.create({
     height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  recordingDot: {
-    position: 'absolute',
-    bottom: 6,
-    right: 5,
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
   },
   scroller: {
     flex: 1,

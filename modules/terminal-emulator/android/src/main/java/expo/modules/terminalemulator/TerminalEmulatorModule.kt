@@ -622,11 +622,6 @@ class TerminalEmulatorModule : Module() {
 
         Events(
             "onSessionOutput", "onSessionExit", "onTitleChanged", "onBell", "onResize", "onScouterEvent", "onRemoteTextInput",
-            // VoiceBridge — full-duplex Gemini Live voice session, see VoiceBridge.kt.
-            "onVoiceReady", "onVoiceTurnComplete", "onVoiceInterrupted",
-            "onVoiceInputTranscript", "onVoiceOutputTranscript", "onVoiceError", "onVoiceExit",
-            // SpeechRecognizerBridge — keyless on-device STT, see SpeechRecognizerBridge.kt.
-            "onSttPartial", "onSttFinal", "onSttError",
             // ImeInsetsWatcher — real IME window inset (px), see ImeInsetsWatcher.kt.
             "onImeInsets",
             // Attended-run keep-alive tick (startAgentKeepAlive).
@@ -698,16 +693,6 @@ class TerminalEmulatorModule : Module() {
             Log.i("TerminalEmulator", "OnCreate: rewired ${sessions.size} surviving session(s)")
         }
 
-        // VoiceBridge — full-duplex realtime voice via the Gemini Live API.
-        // See VoiceBridge.kt's own doc comment for why this needs a
-        // live-piped ProcessBuilder session instead of the batch
-        // ShellyJNI.execSubprocess path every other agent/command run uses.
-        AsyncFunction("startVoiceSession") { apiKey: String ->
-            val context = appContext.reactContext
-                ?: throw IllegalStateException("no react context")
-            VoiceBridge.start(context, apiKey) { name, body -> emitEvent(name, body) }
-        }
-
         // ImeInsetsWatcher: installs a zero-size probe view that forwards every
         // ime WindowInsets change as onImeInsets {available, visible,
         // imeBottomPx, navBottomPx, density}; resolves with the current snapshot.
@@ -763,46 +748,6 @@ class TerminalEmulatorModule : Module() {
                     promise.resolve(mapOf("available" to false))
                 }
             }
-        }
-
-        AsyncFunction("stopVoiceSession") {
-            VoiceBridge.stop()
-        }
-
-        AsyncFunction("isVoiceSessionActive") {
-            VoiceBridge.isRunning()
-        }
-
-        // SpeechRecognizerBridge — keyless, free, on-device speech-to-text
-        // (SpeechRecognizer.createOnDeviceSpeechRecognizer, API 31+ behind
-        // runtime SDK guards). Events: onSttPartial / onSttFinal / onSttError,
-        // each tagged with the JS-supplied sessionId.
-        AsyncFunction("getOnDeviceSttStatus") { language: String, promise: Promise ->
-            val context = appContext.reactContext
-            if (context == null) {
-                promise.resolve(mapOf("available" to false, "reason" to "no_context", "languageStatus" to "unknown"))
-                return@AsyncFunction
-            }
-            SpeechRecognizerBridge.getStatus(context, language) { promise.resolve(it) }
-        }
-
-        AsyncFunction("triggerOnDeviceSttModelDownload") { language: String ->
-            val context = appContext.reactContext ?: return@AsyncFunction false
-            SpeechRecognizerBridge.triggerModelDownload(context, language)
-        }
-
-        AsyncFunction("startOnDeviceStt") { sessionId: String, language: String ->
-            val context = appContext.reactContext
-                ?: throw IllegalStateException("no react context")
-            SpeechRecognizerBridge.start(context, sessionId, language) { name, body -> emitEvent(name, body) }
-        }
-
-        AsyncFunction("stopOnDeviceStt") { sessionId: String ->
-            SpeechRecognizerBridge.stop(sessionId)
-        }
-
-        AsyncFunction("cancelOnDeviceStt") { sessionId: String? ->
-            SpeechRecognizerBridge.cancel(sessionId)
         }
 
         // MCP (Model Context Protocol) server — see MCPBridge.kt and

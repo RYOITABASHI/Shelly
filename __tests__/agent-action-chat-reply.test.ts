@@ -205,8 +205,11 @@ describe('chat approval input source (Codex review 2026-10-31)', () => {
     expect(pane).toContain('handleSubmit(text, { typedByUser: true });');
   });
 
-  it('voice input does not mark itself as typed', () => {
-    expect(pane).toContain('usePaneVoice(handleSubmit)');
+  it('the composer is the only place that marks input as typed', () => {
+    // Both sends in the composer's own submit handler: with an image, and text only.
+    const composer = pane.slice(pane.indexOf('const handleComposerSubmit'), pane.indexOf('[stagedImage, handleSubmit, t]);'));
+    expect(composer.match(/typedByUser: true/g) ?? []).toHaveLength(2);
+    expect(pane.match(/typedByUser: true/g) ?? []).toHaveLength(2);
     expect(hook.match(/typedByUser: true/g) ?? []).toHaveLength(0);
   });
 
