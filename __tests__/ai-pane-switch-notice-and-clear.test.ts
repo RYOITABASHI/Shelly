@@ -30,8 +30,8 @@ beforeEach(() => {
 describe('thread-switch notice wording (2026-10-09 clipped-notice fix)', () => {
   it('Local -> Groq with carry-forward names Groq in a short, complete notice (en + ja)', () => {
     for (const [dict, expected] of [
-      [en, 'Switched to Groq — I brought our conversation along.'],
-      [ja, 'Groqに切り替えました。ここまでの話も持ってきました。'],
+      [en, 'Switched to Groq. Recent messages were copied here.'],
+      [ja, 'Groqに切り替えました。直近のメッセージもコピーしました。'],
     ] as const) {
       useAIPaneStore.setState({ conversations: {} });
       const paneId = 'pane-notice';
@@ -61,7 +61,7 @@ describe('thread-switch notice wording (2026-10-09 clipped-notice fix)', () => {
   it('agent threads keep the agent-name wording', () => {
     addAiPaneThreadSwitchNotice(COMPANION_CONVERSATION_KEY, 'agent:a1', translator(en), 'Research Bot');
     expect(useAIPaneStore.getState().getOrCreate('agent:a1').messages[0].content)
-      .toBe("You're now talking to Research Bot.");
+      .toBe('Switched to the chat for Research Bot.');
   });
 
   it('system notice row can wrap: no numberOfLines, no synthetic italic, centered via textAlign', () => {

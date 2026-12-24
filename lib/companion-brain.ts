@@ -1,20 +1,16 @@
 /**
  * lib/companion-brain.ts — Fable5 quality-floor Design C (2026-08-28).
  *
- * Resolves WHICH backend generates a companion-thread (agent === 'local')
- * reply. Pure function, no I/O — every input is already-loaded settings, so
- * this is fully unit-testable without mocking any store or network call.
+ * Resolves WHICH backend answers the shared Local chat (agent === 'local').
+ * It picks a provider only; it adds no prompt or personality. Pure function,
+ * no I/O: every input is already-loaded settings.
  *
- * This only ever governs response GENERATION for the companion thread.
+ * This only ever governs response GENERATION for that thread.
  * It must NOT change:
- *  - the companion THREAD identity (`agent === 'local'` stays the marker
+ *  - the THREAD identity (`agent === 'local'` stays the marker
  *    every intercept in hooks/use-ai-pane-dispatch.ts keys off — see that
  *    file's companionMemoryIntent / implicitAgentIntent / history-truncation
  *    logic, all keyed on the thread, never on which backend answers it);
- *  - journal digestion (lib/companion-journal.ts's
- *    digestConversationForJournal), which stays on-device unconditionally —
- *    digestion happens too often for cascading it onto a paid API to have
- *    predictable cost/rate implications;
  *  - classification/routing that is local-only by design elsewhere in the
  *    app (e.g. lib/agent-router-scoring.ts).
  *

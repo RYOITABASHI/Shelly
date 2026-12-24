@@ -44,9 +44,8 @@ export function resolveAiPaneStoreKey(paneId: string): string {
 // ─── G1-P2: thread-switch continuity (carry-forward) ──────────────────────────
 
 /** Max trailing eligible messages carried into the destination thread on a
- *  companion↔explicit-provider switch. Kept small on purpose: this should
- *  read as "the same Shelly, picking up where we left off," not a full
- *  transcript dump into a fresh thread. */
+ *  switch between the shared chat and an explicit provider. Kept small on
+ *  purpose: enough context to continue, not a full transcript dump. */
 const CARRY_FORWARD_MAX_MESSAGES = 4;
 
 /** A message may be carried into another thread only if it's plain
@@ -107,9 +106,8 @@ function carryForwardOriginId(m: ChatMessage): string {
 /**
  * G1-P2 (2026-08-25): when a pane switches between the companion thread and
  * an explicit-provider thread (either direction), copy the tail of the
- * SOURCE conversation into the DESTINATION conversation so the switch feels
- * like continuity ("the same Shelly, now thinking with a different model")
- * instead of a blank slate.
+ * SOURCE conversation into the DESTINATION conversation so the new
+ * thread starts with the recent context instead of a blank slate.
  *
  * Idempotent by design — safe to call more than once for the same switch
  * (it's called both synchronously from the `@mention` dispatch path, which

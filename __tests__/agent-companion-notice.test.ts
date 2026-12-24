@@ -3,7 +3,6 @@ import {
   agentRunLogIdentity,
   postAgentCompanionNotice,
   postAgentRunStartedNotice,
-  postCompanionJournalDormancyNotice,
   postLatestAgentRunToCompanion,
   postSeededAgentsOffNotice,
   runResultFallbackKey,
@@ -30,7 +29,7 @@ beforeEach(() => {
 
 describe('attended Sidebar run completion', () => {
   it('posts a distinct starting notice before the Sidebar runAgentNow call', () => {
-    postAgentRunStartedNotice('agent-a', 'Morning Brief');
+    postAgentRunStartedNotice('agent-a', 'Morning Brief', 'Running');
 
     const messages = useAIPaneStore.getState().conversations[COMPANION_CONVERSATION_KEY].messages;
     expect(messages).toHaveLength(1);
@@ -51,7 +50,7 @@ describe('attended Sidebar run completion', () => {
       source.indexOf('const handleRunScheduledAgent'),
       source.indexOf('// Task B STOP button'),
     );
-    expect(handler).toMatch(/postAgentRunStartedNotice\(agentId, agentName\);\s*await runAgentNow\(agentId, runCommandForAgentSync\);/);
+    expect(handler).toMatch(/postAgentRunStartedNotice\(agentId, agentName, t\('agentplan\.run_now_running'\)\);\s*await runAgentNow\(agentId, runCommandForAgentSync\);/);
   });
 
   it('is wired immediately after the Sidebar runAgentNow success point', () => {
@@ -81,6 +80,15 @@ describe('attended Sidebar run completion', () => {
       content: status === 'success' ? 'Morning Brief: ✅ Done.' : `Morning Brief: ${icon} result preview`,
       agentRunLogId: agentRunLogIdentity(log),
     }));
+  });
+});
+
+describe('failure reason', () => {
+  it('shows the logged error when a failed run left no preview', () => {
+    const log = { ...runLog('agent-a', 102, 'error'), errorMessage: 'HTTP 429' };
+    expect(postAgentCompanionNotice(log, 'Morning Brief', 'Failed.')).toBe(true);
+    expect(useAIPaneStore.getState().conversations[COMPANION_CONVERSATION_KEY].messages[0].content)
+      .toBe('Morning Brief: ❌ HTTP 429');
   });
 });
 
@@ -125,13 +133,6 @@ describe('unattended run-log sync deduplication', () => {
   });
 });
 
-// Fable5 product-review Gap A (2026-08-25): companion journal dormancy
-// notice. The one-time-across-app-restarts guarantee is
-// AppSettings.companionJournalDormancyNoticeShown, checked by the caller
-// (components/panes/AIPane.tsx) BEFORE calling this function; what this
-// function itself guarantees is that a second post within the same session
-// (e.g. a settings-flag write racing/failing between two switches) can
-// never produce two lines in the companion thread.
 describe('seeded agents notice', () => {
   it('posts one plain line and never a second', () => {
     expect(postSeededAgentsOffNotice('first call')).toBe(true);
@@ -140,28 +141,6 @@ describe('seeded agents notice', () => {
     const messages = useAIPaneStore.getState().conversations[COMPANION_CONVERSATION_KEY].messages;
     expect(messages).toHaveLength(1);
     expect(messages[0]).toEqual(expect.objectContaining({ role: 'assistant', content: 'first call' }));
-  });
-});
-
-describe('companion journal dormancy notice', () => {
-  it('posts a single plain-chat-text line into the shared companion thread', () => {
-    expect(postCompanionJournalDormancyNotice('no local LLM is configured yet')).toBe(true);
-
-    const messages = useAIPaneStore.getState().conversations[COMPANION_CONVERSATION_KEY].messages;
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toEqual(expect.objectContaining({
-      role: 'assistant',
-      content: 'no local LLM is configured yet',
-    }));
-  });
-
-  it('does not double-post within the same session', () => {
-    postCompanionJournalDormancyNotice('first call');
-    expect(postCompanionJournalDormancyNotice('second call')).toBe(false);
-
-    const messages = useAIPaneStore.getState().conversations[COMPANION_CONVERSATION_KEY].messages;
-    expect(messages).toHaveLength(1);
-    expect(messages[0].content).toBe('first call');
   });
 });
 
