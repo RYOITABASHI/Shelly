@@ -16,7 +16,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { runOnJS } from 'react-native-reanimated';
 import { BackgroundLayer } from '@/components/BackgroundLayer';
-import { VoiceChat } from '@/components/VoiceChat';
 import { useSettingsStore } from '@/store/settings-store';
 import { ConfigTUI } from '@/components/config/ConfigTUI';
 import { SaveBadge } from '@/components/SaveBadge';
@@ -247,16 +246,10 @@ export function ShellLayout() {
     restoreUnfoldedPreset,
   ]);
 
-  // Full-screen voice mode — triggered by `shelly voice` or long-press mic.
   // bug #112: trigger a terminal refocus after any overlay closes so the
   // activity's window focus returns to the terminal view instead of going
   // null (keyboard would stay visible but commitText would nowhere-land).
-  const showVoice = useSettingsStore((s) => s.showVoiceMode);
   const showScouterDetail = useSettingsStore((s) => s.showScouterDetail);
-  const closeVoice = useCallback(() => {
-    useSettingsStore.getState().setShowVoiceMode(false);
-    useFocusStore.getState().requestTerminalRefocus();
-  }, []);
   const closeScouterDetail = useCallback(() => {
     useSettingsStore.getState().setShowScouterDetail(false);
     useFocusStore.getState().requestTerminalRefocus();
@@ -384,9 +377,6 @@ export function ShellLayout() {
 
         {/* Settings TUI overlay */}
         <ConfigTUI visible={showConfig} onClose={closeConfig} />
-
-        {/* Full-screen voice overlay */}
-        <VoiceChat visible={showVoice} onClose={closeVoice} />
 
         {/* Scouter detail overlay */}
         <ScouterDetailModal visible={showScouterDetail} onClose={closeScouterDetail} />

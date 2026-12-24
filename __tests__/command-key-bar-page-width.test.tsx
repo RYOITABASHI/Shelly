@@ -3,7 +3,7 @@
  *
  * Each key-set page must be exactly as wide as the horizontal ScrollView's
  * viewport (pagingEnabled snaps by viewport width). It used to be sized from
- * the whole bar container, which also holds the attach/mic buttons and the
+ * the whole bar container, which also holds the attach button and the
  * dots column, so the last key of every set ("Enter") was cut off on the
  * right edge.
  */
@@ -25,15 +25,6 @@ jest.mock('@/store/settings-store', () => {
     }),
   };
 });
-
-jest.mock('@/hooks/use-pane-voice', () => ({
-  usePaneVoice: () => ({
-    startRecording: jest.fn(),
-    stopRecording: jest.fn(),
-    isRecording: false,
-    isTranscribing: false,
-  }),
-}));
 
 jest.mock('@/lib/theme-presets', () => ({ themePresets: {} }));
 
@@ -62,7 +53,6 @@ describe('CommandKeyBar page width', () => {
         sendKey={jest.fn()}
         sendText={jest.fn()}
         onAttach={jest.fn()}
-        onVoice={jest.fn()}
       />,
     );
 
@@ -70,7 +60,7 @@ describe('CommandKeyBar page width', () => {
     // The viewport wrapper is the ScrollView's parent; it owns onLayout.
     const viewport = scroll.parent!;
     fireEvent(viewport, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 512, height: 52 } } });
-    // The whole bar is wider (attach + mic + dots column). Its layout must
+    // The whole bar is wider (attach + dots column). Its layout must
     // NOT drive the page width — that was the original clipping bug.
     fireEvent(screen.root, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 600, height: 52 } } });
 

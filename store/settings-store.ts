@@ -213,8 +213,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentTopicFolder: '',
   agentCustomPath: '',
   terminalTheme: 'case-file',
-  realtimeVoiceEnabled: false,
-  sttProvider: 'auto' as const,
   mcpServerEnabled: false,
   mcpExecEnabled: false,
   mcpSkipApproval: false,
@@ -320,6 +318,9 @@ type LegacySettings = Omit<AppSettings, 'defaultAgent' | 'teamMembers'> & {
   telegramInboundEnabled?: unknown;
   telegramBotToken?: unknown;
   telegramAuthorizedChatId?: unknown;
+  /** Settings of the removed voice features. */
+  realtimeVoiceEnabled?: unknown;
+  sttProvider?: unknown;
   claudeAuthToken?: unknown;
   geminiAuthToken?: unknown;
 };
@@ -334,12 +335,17 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
     telegramInboundEnabled: oldTelegramInboundEnabled,
     telegramBotToken: oldTelegramBotToken,
     telegramAuthorizedChatId: oldTelegramChatId,
+    realtimeVoiceEnabled: oldRealtimeVoiceEnabled,
+    sttProvider: oldSttProvider,
     ...cleanedSettings
   } = legacy;
   if (oldClaudeAuthToken !== undefined || oldGeminiAuthToken !== undefined || oldTeamFacilitatorPriority !== undefined) {
     changed = true;
   }
   if (oldTelegramInboundEnabled !== undefined || oldTelegramBotToken !== undefined || oldTelegramChatId !== undefined) {
+    changed = true;
+  }
+  if (oldRealtimeVoiceEnabled !== undefined || oldSttProvider !== undefined) {
     changed = true;
   }
   const defaultAgent =
@@ -381,7 +387,6 @@ interface SettingsState {
   /** The Local LLM URL came from persisted Settings or an explicit edit. */
   isLocalLlmSettingsReady: boolean;
   showConfigTUI: boolean;
-  showVoiceMode: boolean;
   showScouterDetail: boolean;
   /** Registered social auto-post connectors — METADATA ONLY, no secret values
    *  (secrets live in SecureStore, one entry per field, and are synced to
@@ -393,7 +398,6 @@ interface SettingsState {
   updateSettings: (partial: Partial<AppSettings>) => void;
   resetSettings: () => void;
   setShowConfigTUI: (show: boolean) => void;
-  setShowVoiceMode: (show: boolean) => void;
   setShowScouterDetail: (show: boolean) => void;
   /** Registers a connector: writes each secret field to SecureStore, syncs the
    *  secrets + non-secret HOST/META entries to .env (same mechanism as the API
@@ -419,7 +423,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   isBaseSettingsLoaded: false,
   isLocalLlmSettingsReady: false,
   showConfigTUI: false,
-  showVoiceMode: false,
   showScouterDetail: false,
   socialConnectors: [],
 
@@ -716,7 +719,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   setShowConfigTUI: (show: boolean) => set({ showConfigTUI: show }),
-  setShowVoiceMode: (show: boolean) => set({ showVoiceMode: show }),
   setShowScouterDetail: (show: boolean) => set({ showScouterDetail: show }),
 
   addSocialConnector: async (meta, secrets) => {

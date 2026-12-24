@@ -51,8 +51,9 @@ import { detectMessageLocale } from './agent-slot-fill';
 import { tFor, type Locale } from './i18n';
 
 /** Where the draft came from. Only 'chat' (the user's own typing) may carry a
- *  role level into the agent at confirm. */
-export type RoleRouteSource = 'chat' | 'voice' | 'widget-ask' | 'terminal-request' | 'monitor-team';
+ *  role level into the agent at confirm. 'untyped' = no source given and not
+ *  marked typedByUser: never trusted. */
+export type RoleRouteSource = 'chat' | 'untyped' | 'widget-ask' | 'terminal-request' | 'monitor-team';
 
 export interface RoleRouteContext {
   /** Verified level per role id (getRoleLevel). Missing = 'off'. */

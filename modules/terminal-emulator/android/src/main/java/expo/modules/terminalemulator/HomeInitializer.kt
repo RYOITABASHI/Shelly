@@ -1741,19 +1741,8 @@ patchCodex(libDir);
             android.util.Log.e("HomeInitializer", "shelly-capability-broker.js extract failed: ${e.message}")
         }
 
-        // Full-duplex voice: bridges mic/speaker PCM to the Gemini Live API over
-        // a hand-rolled WebSocket (no npm deps — see the script's own header for
-        // why). Spawned by AudioBridgeModule when the user starts realtime voice
-        // mode; only needs to be readable, matching the other node-invoked
-        // helpers above.
-        val geminiLiveClientScript = File(home, ".shelly-gemini-live-client.js")
-        try {
-            context.assets.open("shelly-gemini-live-client.js").use { input ->
-                input.copyToAtomically(geminiLiveClientScript)
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("HomeInitializer", "shelly-gemini-live-client.js extract failed: ${e.message}")
-        }
+        // Realtime voice was removed (2026-12); drop its helper script.
+        File(home, ".shelly-gemini-live-client.js").delete()
 
         // The A2A server was removed (2026-12); drop what older builds left.
         File(home, ".shelly-a2a-server.js").delete()

@@ -13,7 +13,7 @@
  *
  * Who can turn it on: only {@link handleDraftPreapprovalChat}, and only for
  * text typed in the AI pane composer (`typedByUser`, no `source`): never a
- * voice transcript, a `shelly agent add` terminal request, an inbound message,
+ * `shelly agent add` terminal request, an inbound message,
  * a widget ASK, a MONITOR team draft, agent output or a file. The state is
  * native (ClosePawDraftPreapproval.kt: Keystore-MAC'd prefs, re-keyed on every
  * write) because ClosePawDrafts reads it without RN. Nothing here can publish:

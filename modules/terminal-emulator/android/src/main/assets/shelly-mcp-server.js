@@ -84,8 +84,8 @@
  * other API key; this script reads it from an env var at spawn time, never
  * from argv.
  *
- * No npm dependencies — Node built-ins only, same reasoning as
- * scripts/shelly-gemini-live-client.js. (The
+ * No npm dependencies — Node built-ins only, the on-device
+ * node has no node_modules. (The
  * official TS SDK supports 2026-07-28 but pulls express/hono/ajv/zod — not
  * shippable as the single APK asset the bundled node runs.)
  *

@@ -59,14 +59,11 @@ import { CodeBlockWithAction, splitFencedCode } from '@/components/panes/CodeBlo
 import { TypewriterText } from '@/components/panes/TypewriterText';
 import { ChatMarkdownText } from '@/components/panes/ChatMarkdownText';
 import { useAIPaneDispatch, type AIPaneDispatchOptions } from '@/hooks/use-ai-pane-dispatch';
-import VoiceWaveform from '@/components/panes/VoiceWaveform';
-import { usePaneVoice } from '@/hooks/use-pane-voice';
 import { useSettingsStore } from '@/store/settings-store';
-import { VoiceChat } from '@/components/VoiceChat';
 import { colors as C, fonts as F } from '@/theme.config';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
 import { withAlpha } from '@/lib/theme-utils';
-import { usePaneContentBackground, usePanelBackground } from '@/hooks/use-panel-background';
+import { usePaneContentBackground } from '@/hooks/use-panel-background';
 import { logError } from '@/lib/debug-logger';
 import { createRafCoalescer } from '@/lib/ai-pane-scroll-follow';
 import {
@@ -596,21 +593,8 @@ export default function AIPane() {
     });
   }, [pendingTeamDraft, handleSubmit, paneId, t]);
 
-  const { startRecording, stopRecording, isRecording, isTranscribing, partialText: voicePartialText } =
-    usePaneVoice(handleSubmit);
-
-  const handleMicPress = useCallback(() => {
-    if (isRecording) stopRecording();
-    else startRecording();
-  }, [isRecording, startRecording, stopRecording]);
-
   // Keyboard height tracking lifted to MultiPaneContainer so split
   // layouts don't stack paddingBottom per-pane.
-
-  const [voiceChatVisible, setVoiceChatVisible] = useState(false);
-  const handleMicLongPress = useCallback(() => {
-    setVoiceChatVisible(true);
-  }, []);
 
   // Vision v1.1 (Fable5, 2026-08-29 follow-up): the original wiring reused
   // this button for streaming-cancel too, which Fable5 flagged as a
@@ -678,7 +662,7 @@ export default function AIPane() {
       return;
     }
     // Typed + sent by the user: the only input allowed to answer an approval
-    // in chat (voice goes through usePaneVoice without it).
+    // in chat.
     handleSubmit(text, { typedByUser: true });
   }, [stagedImage, handleSubmit, t]);
 
@@ -1010,7 +994,6 @@ export default function AIPane() {
   );
 
   const keyExtractor = useCallback((item: ChatMessage) => item.id, []);
-  const voiceBarBg = usePanelBackground(C.bgSurface);
 
   return (
     // Keyboard avoidance moved to MultiPaneContainer — in a split
@@ -1064,43 +1047,15 @@ export default function AIPane() {
         />
       )}
 
-      {/* Voice mode indicator */}
-      {(isRecording || isTranscribing) && (
-        <View style={[paneStyles.voiceBar, { backgroundColor: voiceBarBg }]}>
-          <VoiceWaveform active={isRecording} />
-          <Text style={paneStyles.voiceLabel} numberOfLines={1} ellipsizeMode="head">
-            {isTranscribing ? 'Transcribing...' : (voicePartialText || 'Listening...')}
-          </Text>
-          {isRecording && (
-            <TouchableOpacity onPress={stopRecording} style={paneStyles.voiceStopButton}>
-              <MaterialIcons name="stop" size={16} color={C.accent} />
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
-      {/* Input bar (mic integrated so the attach/mic/send icons live inside
-          the same rounded pill rather than as separate large circles). */}
       <PaneInputBar
         placeholder={dispatchStreaming ? 'Responding...' : 'Ask anything...'}
         onSubmit={handleComposerSubmit}
         onAttach={handleAttach}
-        showMic
-        isRecording={isRecording}
-        onMicPress={handleMicPress}
-        onMicLongPress={handleMicLongPress}
         paneId={paneId}
         quoteTab="ai"
         multiline
         attachmentPreview={stagedImage ? { uri: stagedImage.uri, onRemove: handleRemoveStagedImage } : null}
         secureEntry={hasPendingApiKeyPrompt}
-      />
-
-      <VoiceChat
-        visible={voiceChatVisible}
-        onClose={() => setVoiceChatVisible(false)}
-        dispatch={dispatch}
-        paneId={paneId}
       />
     </View>
   );
@@ -1174,27 +1129,5 @@ const paneStyles = createThemedStyles(() => ({
   },
   listFooter: {
     height: 8,
-  },
-  voiceBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderTopWidth: 1,
-    borderTopColor: C.border,
-    gap: 8,
-  },
-  voiceLabel: {
-    flex: 1,
-    fontSize: 7,
-    fontFamily: F.family,
-    letterSpacing: 0.5,
-    color: C.accent,
-  },
-  voiceStopButton: {
-    width: 28,
-    height: 28,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
 }));

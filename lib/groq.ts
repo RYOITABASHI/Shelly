@@ -2,7 +2,6 @@
  * Groq API クライアント
  *
  * - チャット: GPT-OSS 120B (OpenAI互換 API)
- * - 音声文字起こし: Whisper Large v3 Turbo
  * - API仕様: https://console.groq.com/docs
  */
 
@@ -12,9 +11,6 @@ export const GROQ_API_BASE = 'https://api.groq.com/openai/v1';
  *  deprecate、free/developer tierで404を返すようになった(実機で確認、
  *  2026-08-17)。Groq公式の移行先である 'openai/gpt-oss-120b' に変更。 */
 export const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
-
-/** Whisperモデル（音声文字起こし） */
-export const GROQ_WHISPER_MODEL = 'whisper-large-v3-turbo';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -241,61 +237,6 @@ async function readGroqSSE(
   }
 
   return { fullContent };
-}
-
-// ─── Whisper (Audio Transcription) ───────────────────────────────────────────
-
-/**
- * Groq Whisper API で音声を文字起こしする。
- *
- * @param apiKey    Groq API キー
- * @param audioUri  録音ファイルのURI (file://)
- * @param language  言語コード (default: 'ja')
- */
-export async function groqTranscribe(
-  apiKey: string,
-  audioUri: string,
-  language: string = 'ja',
-): Promise<GroqResult> {
-  if (!apiKey || apiKey.trim() === '') {
-    return {
-      success: false,
-      error: 'Groq APIキーが設定されていません。設定画面で入力してください。',
-    };
-  }
-
-  try {
-    // React Native: use { uri, type, name } object instead of Blob
-    // (Blob constructor with ArrayBuffer is not supported in RN)
-    const formData = new FormData();
-    formData.append('file', {
-      uri: audioUri,
-      type: 'audio/m4a',
-      name: 'audio.m4a',
-    } as any);
-    formData.append('model', GROQ_WHISPER_MODEL);
-    formData.append('language', language);
-    formData.append('response_format', 'text');
-
-    const url = `${GROQ_API_BASE}/audio/transcriptions`;
-
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${apiKey}`,
-      },
-      body: formData,
-    });
-
-    if (!res.ok) {
-      return handleGroqHttpError(res);
-    }
-
-    const text = await res.text();
-    return { success: true, content: text.trim() };
-  } catch (err) {
-    return { success: false, error: formatGroqError(err), networkError: isNetworkError(err) };
-  }
 }
 
 // ─── Validation ──────────────────────────────────────────────────────────────

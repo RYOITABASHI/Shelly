@@ -115,6 +115,12 @@ const config: ExpoConfig & { android?: any } = {
       // Without the grant the guardian falls back to an assist notification.
       "WRITE_SECURE_SETTINGS",
     ],
+    // expo-audio (sound effects only) declares these in its own manifest.
+    // Shelly never records audio.
+    blockedPermissions: [
+      "android.permission.RECORD_AUDIO",
+      "android.permission.MODIFY_AUDIO_SETTINGS",
+    ],
     intentFilters: [
       {
         action: "VIEW",
@@ -160,12 +166,6 @@ const config: ExpoConfig & { android?: any } = {
     "./plugins/with-foldable-density-refresh",
     "./plugins/with-agent-launch-queries",
     "./plugins/with-remote-text-input",
-    [
-      "expo-audio",
-      {
-        microphonePermission: "Allow $(PRODUCT_NAME) to access your microphone.",
-      },
-    ],
     [
       "expo-video",
       {

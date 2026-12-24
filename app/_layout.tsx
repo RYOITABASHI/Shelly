@@ -922,19 +922,6 @@ export default function RootLayout() {
       });
     });
 
-    // Wire voice-chain bridge so VoiceChat can execute terminal commands.
-    // The bridge was exported but never hooked up, leaving the voice dialogue
-    // loop unable to reach the terminal.
-    import('@/hooks/use-voice-chat').then(({ setVoiceChainBridge }) => {
-      import('@/hooks/use-native-exec').then(({ execCommand }) => {
-        setVoiceChainBridge(async (cmd) => {
-          const r = await execCommand(cmd, 30_000);
-          return { stdout: r.stdout, stderr: r.stderr };
-        });
-        logInfo('RootLayout', 'Loaded: voice-chain bridge');
-      });
-    });
-
     // Initialize reduce-motion detection for sound/animation system
     useSoundStore.getState().initReduceMotion();
 
@@ -2023,7 +2010,7 @@ export default function RootLayout() {
     // 2026-08-25 on-device QA finding (docs/superpowers/DEFERRED.md): `shelly
     // install <pack>` (lib/optional-packs.ts's on-demand tool packs) has the
     // exact gap `config`'s own comment above already named as unsolved for
-    // `workflow`/`voice` -- it needs a real RESULT printed back to the
+    // `workflow` -- it needs a real RESULT printed back to the
     // terminal, not just a one-shot UI toggle. Same file-queue bridge as
     // `config`, but round-trip: the native $HOME/bin/shelly shim
     // (HomeInitializer.kt) appends `install:<reqId>:<packId>`, blocks

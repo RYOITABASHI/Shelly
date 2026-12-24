@@ -28,3 +28,16 @@ it('drops the Telegram poller and @team settings, keeps the rest, and deletes th
   expect(saved.teamMembers.gemini).toBe(false);
   expect(wiped).toHaveBeenCalledWith('shelly_telegramBotToken');
 });
+
+it('drops the voice settings and keeps the rest', async () => {
+  await AsyncStorage.setItem(KEY, JSON.stringify({ realtimeVoiceEnabled: true, sttProvider: 'groq', fontSize: 17 }));
+
+  await useSettingsStore.getState().loadSettings();
+
+  const saved = JSON.parse((await AsyncStorage.getItem(KEY))!);
+  for (const key of ['realtimeVoiceEnabled', 'sttProvider']) {
+    expect(saved).not.toHaveProperty(key);
+    expect(useSettingsStore.getState().settings).not.toHaveProperty(key);
+  }
+  expect(saved.fontSize).toBe(17);
+});

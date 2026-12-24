@@ -157,10 +157,6 @@ export function CommandPalette() {
       { id: 'theme-scouter-green', label: 'Theme: Green', hint: 'green HUD chrome', icon: 'palette', category: 'action',
         onExecute: () => { applyPalette('scouter-green'); close(); } },
 
-      // Voice dialogue
-      { id: 'voice-open', label: 'Voice: Open Dialogue', hint: 'mic long-press shortcut', icon: 'mic', category: 'action',
-        onExecute: () => { useSettingsStore.getState().setShowVoiceMode(true); close(); } },
-
       // Layout presets — rebuilds the pane tree from scratch. Any
       // existing PTY sessions attached to the destroyed leaves will be
       // torn down (unlike font swap which preserves identity).

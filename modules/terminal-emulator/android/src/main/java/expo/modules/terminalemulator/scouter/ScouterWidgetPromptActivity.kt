@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
-import android.speech.RecognizerIntent
 import android.text.InputType
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -136,7 +135,7 @@ class ScouterWidgetPromptActivity : Activity() {
         }
 
         // Dynamic title (2026-07-30, product-owner on-device report): once the
-        // typed/dictated text matches the `@agent …` mention pattern it will
+        // typed text matches the `@agent …` mention pattern it will
         // NOT be sent to Codex (see the isAgentMentionCommand branch in the
         // send handler below), so the static "Ask Codex" title becomes
         // actively misleading. Track the same detection the SEND tap uses so
@@ -190,27 +189,6 @@ class ScouterWidgetPromptActivity : Activity() {
             addView(send)
         }
 
-        // Voice input (2026-07-29): OS-level RecognizerIntent only — the
-        // recognized text is placed into the EditText for review/edit, never
-        // auto-submitted (ASR misrecognition would otherwise feed a Codex
-        // prompt or an agent registration unreviewed). The row keeps the
-        // EditText itself untouched (same instance, same input flags) so IME
-        // behavior — including the keyboard's own voice key — is unaffected.
-        val inputRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(input, LinearLayout.LayoutParams(
-                0,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                1f
-            ))
-            if (isSpeechRecognitionAvailable()) {
-                addView(actionText(R.string.scouter_widget_prompt_voice) {
-                    launchVoiceRecognition()
-                })
-            }
-        }
-
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = panelBackground(dp(8), dp(1))
@@ -219,7 +197,7 @@ class ScouterWidgetPromptActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ))
-            addView(inputRow, LinearLayout.LayoutParams(
+            addView(input, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply {
@@ -287,54 +265,6 @@ class ScouterWidgetPromptActivity : Activity() {
             store.consumeWidgetAgentCommandPending()
             Toast.makeText(this, R.string.scouter_widget_prompt_agent_command_failed, Toast.LENGTH_SHORT).show()
         }.getOrDefault(false)
-    }
-
-    // ── Voice input via the OS speech recognizer (2026-07-29) ────────────────
-
-    private fun isSpeechRecognitionAvailable(): Boolean = runCatching {
-        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).resolveActivity(packageManager) != null
-    }.getOrDefault(false)
-
-    private fun launchVoiceRecognition() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
-            putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.scouter_widget_prompt_hint))
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        }
-        runCatching {
-            @Suppress("DEPRECATION")
-            startActivityForResult(intent, REQUEST_VOICE_INPUT)
-        }.onFailure { error ->
-            // resolveActivity said yes but the launch still failed (package
-            // state changed, recognizer disabled, …) — degrade to a message,
-            // never crash the dialog.
-            Log.w(TAG, "Speech recognizer launch failed", error)
-            Toast.makeText(this, R.string.scouter_widget_prompt_voice_unavailable, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_VOICE_INPUT) return
-        if (resultCode != Activity.RESULT_OK) return
-        val recognized = data
-            ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-            ?.firstOrNull()
-            ?.trim()
-            .orEmpty()
-        if (recognized.isBlank()) return
-        // The intent-handling entry paths (approval/choice/pet) never build the
-        // prompt UI, so `input` may be uninitialized if a result is somehow
-        // delivered to one of those instances — bail instead of crashing.
-        if (!::input.isInitialized) return
-        val existing = input.text?.toString().orEmpty()
-        val merged = if (existing.isBlank()) recognized else "$existing $recognized"
-        // Populate for review/edit only — submission stays a deliberate SEND tap.
-        input.setText(merged)
-        input.setSelection(merged.length)
-        input.requestFocus()
     }
 
     private fun createUnavailableContent(dialog: Dialog, messageId: Int, showResume: Boolean): LinearLayout {
@@ -983,7 +913,6 @@ class ScouterWidgetPromptActivity : Activity() {
         // branch), which consumes the pending command recorded in
         // ScouterStateStore and seeds the AI Pane's dispatch with it.
         private const val AGENT_COMMAND_COMPOSE_URI = "shelly:///ai?widgetAgentCommand=1"
-        private const val REQUEST_VOICE_INPUT = 4301
         private fun agentChatResumeUri(drainApprovalDecision: String?): String {
             val base = "shelly:///agent-chat?compose=1&source=widget&returnHome=1"
             return if (drainApprovalDecision == null) {

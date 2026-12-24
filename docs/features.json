@@ -25,8 +25,7 @@
         {"id": "error-summary", "name": "エラーサマリー", "description": "エラー出力を自動要約して修正提案", "usage": "エラーが発生すると自動表示"},
         {"id": "approval-prompt", "name": "承認プロンプト検出", "description": "コマンド実行の承認要求を検出して確認UI表示", "usage": "CLI（Claude等）が承認を求めると自動表示"},
         {"id": "tool-suggestions", "name": "ツール提案", "description": "入力内容に応じて最適なAIツールを提案", "usage": "自然言語を入力 → 提案カードが表示"},
-        {"id": "auto-check-proposal", "name": "Auto-Checkプロポーザル", "description": "GitHub Actions CI/CDワークフロー自動生成", "usage": "チャットで提案が表示されたらタップ"},
-        {"id": "voice-chat", "name": "音声チャット", "description": "ハンズフリー音声入力・音声出力でAIと対話", "usage": "コマンドキーバーのマイクアイコン（Groq APIキー必要）"}
+        {"id": "auto-check-proposal", "name": "Auto-Checkプロポーザル", "description": "GitHub Actions CI/CDワークフロー自動生成", "usage": "チャットで提案が表示されたらタップ"}
       ]
     },
     {
@@ -72,7 +71,7 @@
         {"id": "perplexity-search", "name": "Perplexity検索", "description": "引用付きリアルタイムWeb検索", "usage": "@perplexity で検索（APIキー必要）"},
         {"id": "browser-integration", "name": "ブラウザ連携", "description": "外部ブラウザでURL表示", "usage": "@open URL"},
         {"id": "cerebras-api", "name": "Cerebras API", "description": "高速推論LLM", "usage": "@cerebras で質問（APIキー必要）"},
-        {"id": "groq-api", "name": "Groq API", "description": "高速音声認識（Whisper）", "usage": "音声チャットで自動使用（APIキー必要）"}
+        {"id": "groq-api", "name": "Groq API", "description": "高速推論LLM", "usage": "設定 → API Keys で設定（APIキー必要）"}
       ]
     },
     {

@@ -3,9 +3,7 @@
  *
  * Shared bottom input bar for all pane types. Buttons live inside a
  * rounded pill next to the input so the whole row reads as one control
- * rather than three separate circles. Pass `showMic` + `onMicPress` to
- * render a mic button next to send (AI pane). Leave off for browser /
- * markdown panes.
+ * rather than separate circles.
  */
 
 import React, { useRef, useState, useCallback, useEffect } from 'react';
@@ -32,10 +30,6 @@ type Props = {
   placeholder?: string;
   onSubmit: (text: string) => void;
   onAttach?: () => void;
-  showMic?: boolean;
-  isRecording?: boolean;
-  onMicPress?: () => void;
-  onMicLongPress?: () => void;
   /** REMOTE-INPUT-001: this pane's leaf id (from PaneIdContext). When set,
    *  the input bar listens for the native `onRemoteTextInput` event and
    *  inserts the received text at the cursor — but only while this pane is
@@ -81,10 +75,6 @@ export default function PaneInputBar({
   placeholder,
   onSubmit,
   onAttach,
-  showMic,
-  isRecording,
-  onMicPress,
-  onMicLongPress,
   paneId,
   attachmentPreview,
   secureEntry,
@@ -286,23 +276,6 @@ export default function PaneInputBar({
             <MaterialIcons name="attach-file" size={14} color={C.text2} />
           </TouchableOpacity>
         ) : null}
-        {showMic ? (
-          <TouchableOpacity
-            onPress={onMicPress}
-            onLongPress={onMicLongPress}
-            delayLongPress={500}
-            style={[styles.iconBtn, isRecording && styles.iconBtnRecording]}
-            hitSlop={6}
-            accessibilityLabel={isRecording ? 'Stop recording' : 'Start voice input'}
-            accessibilityRole="button"
-          >
-            <MaterialIcons
-              name={isRecording ? 'mic' : 'mic-none'}
-              size={14}
-              color={isRecording ? C.btnPrimaryText : C.text2}
-            />
-          </TouchableOpacity>
-        ) : null}
         <TouchableOpacity
           onPress={handleSubmit}
           disabled={!canSend}
@@ -374,9 +347,6 @@ const styles = createThemedStyles(() => ({
     justifyContent: 'center',
     alignItems: 'center',
     marginLeft: 2,
-  },
-  iconBtnRecording: {
-    backgroundColor: C.accent,
   },
   sendBtn: {
     width: 26,

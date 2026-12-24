@@ -92,8 +92,7 @@ Shelly/
 │   │   ├── BrowserPane.tsx         # WebView+ブックマーク+バックグラウンドメディア
 │   │   ├── MarkdownPane.tsx        # Markdownプレビュー+editボタン
 │   │   ├── PaneInputBar.tsx        # 共通入力バー（AI/Browser/Markdownペイン下部）
-│   │   ├── InlineDiff.tsx          # diff Accept/Reject UI
-│   │   └── VoiceWaveform.tsx       # インライン音声波形
+│   │   └── InlineDiff.tsx          # diff Accept/Reject UI
 │   ├── terminal/
 │   │   ├── TerminalBlock.tsx       # コマンドブロック（インラインコンテンツ対応）
 │   │   ├── RichInputOverlay.tsx    # シンタックスハイライトオーバーレイ
@@ -105,8 +104,7 @@ Shelly/
 │   ├── config/
 │   │   └── ConfigTUI.tsx           # 設定ボトムシート（全設定移植済み）
 │   ├── CrtOverlay.tsx              # CRTエフェクト（scanlines+phosphor+flicker）
-│   ├── CommandPalette.tsx          # コマンドパレット（recent+suggested+search）
-│   └── VoiceChat.tsx               # フルスクリーン音声モード
+│   └── CommandPalette.tsx          # コマンドパレット（recent+suggested+search）
 │   # 旧 AuthWizard / WelcomeWizard は廃止。API キーは Settings → API Keys の
 │   # inline editor、CLI 認証は bashrc の post-install pipeline が担当。
 ├── modules/
@@ -151,9 +149,7 @@ Shelly/
 │   ├── use-native-exec.ts        # execCommand() — JNI経由コマンド実行
 │   ├── use-multi-pane.ts         # ペインツリー管理（split/resize/remove）
 │   ├── use-ai-pane-dispatch.ts   # AIペインストリーミング（Groq/Gemini/Perplexity/Local）
-│   ├── use-pane-voice.ts         # ペイン内音声入力
-│   ├── use-command-palette.ts    # コマンドパレット状態
-│   └── use-speech-input.ts       # 録音+文字起こし
+│   └── use-command-palette.ts    # コマンドパレット状態
 │   # chelly/ (Chat UI) は v0.1.0 で削除、別リポ切り出し予定、git history に保存
 ├── .github/workflows/
 │   └── build-android.yml
@@ -187,7 +183,7 @@ Shelly/
 | バイナリAPK同梱（LibExtractor） | bash/node/git/python等をAPK内に.soとして同梱、初回起動時に展開 | LibExtractor.kt |
 | NativeTerminalView = PTY直結 | ユーザー入力はPTY fd直接。terminal-storeは補助（ブロック記録、cwd追跡） | terminal.tsx, terminal-store.ts |
 | execCommand = 別fork+exec | runCommandとは別系統。非インタラクティブコマンド用 | use-native-exec.ts |
-| `shelly` コマンドは `$HOME/bin/shelly` の shim 経由 | `shelly config/workflow/voice` 等は shim がキューファイルに書き、`app/_layout.tsx` が受けてアプリ内で処理する（旧 pseudo-shell は 2026-12 に削除） | HomeInitializer.kt, app/_layout.tsx |
+| `shelly` コマンドは `$HOME/bin/shelly` の shim 経由 | `shelly config/workflow` 等は shim がキューファイルに書き、`app/_layout.tsx` が受けてアプリ内で処理する（旧 pseudo-shell は 2026-12 に削除） | HomeInitializer.kt, app/_layout.tsx |
 | 設定タブ廃止 → ConfigTUI | 歯車ボタン or `shelly config`。全設定をボトムシートに集約 | ConfigTUI.tsx |
 | APIキーはSecureStore | settings-store.updateSettingsが自動ルーティング | secure-store.ts, settings-store.ts |
 | AI Paneルーティングは明示的 API provider のみ | Gemini API / Cerebras / Groq / Perplexity / OpenAI-compatible local を use-ai-pane-dispatch.ts で分岐。（2026-10-30 訂正: 以前ここにあった「Claude Code subscription/CLI は hidden background worker として使わない」はプロダクトオーナーの方針ではなかったため撤回。CLI をエージェントのワーカーとして裏で使うこと自体は禁止しない。Claude Code CLI の端末上での実行可否は DEFERRED.md bug #117 を参照） | use-ai-pane-dispatch.ts, agent-executor.ts |

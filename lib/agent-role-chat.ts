@@ -16,7 +16,7 @@
  *
  * Who may change roles: only text the user TYPED in the chat composer
  * (`typedByUser`, no `source`). A `shelly agent add` terminal request, a
- * MONITOR team draft, a widget ASK, inbound text or a voice transcript may
+ * MONITOR team draft, a widget ASK or inbound text may
  * list roles but never create / edit / delete them or set a level
  * (design §1: level writes only via the user's typed chat).
  */

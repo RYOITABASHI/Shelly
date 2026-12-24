@@ -5,9 +5,8 @@
  * "compact" layout. Non-wide layouts no longer dock the 38dp sidebar rail
  * (it is an overlay drawer), so the terminal pane is 333 - 2 (pane borders)
  * = 331dp and the CommandKeyBar's paging viewport is
- * 331 - 2*28 (attach/mic) - 19 (dots) = 256dp, still below the keys' natural
- * 274dp. (With the old rail it was 218dp; with the drawer-less expanded
- * sidebar even less.) These tests pin that nothing in the compact chrome
+ * 331 - 28 (attach) - 19 (dots) = 284dp, enough for the keys' natural 274dp.
+ * (With the old rail and mic button it was 218dp.) These tests pin that nothing in the compact chrome
  * demands more horizontal space than the screen provides.
  */
 import React from 'react';
@@ -16,7 +15,7 @@ import { render, fireEvent, screen } from '@testing-library/react-native';
 
 const COVER_WIDTH = 333;
 const COVER_PANE_WIDTH = COVER_WIDTH - 2; // no docked rail on compact
-const COVER_KEYBAR_VIEWPORT = COVER_PANE_WIDTH - 2 * 28 - 19; // 256
+const COVER_KEYBAR_VIEWPORT = COVER_PANE_WIDTH - 28 - 19; // 284
 const OLD_RAIL_KEYBAR_VIEWPORT = 218;
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -25,14 +24,6 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
   __esModule: true,
   default: { addListener: jest.fn(() => ({ remove: jest.fn() })) },
-}));
-jest.mock('@/hooks/use-pane-voice', () => ({
-  usePaneVoice: () => ({
-    startRecording: jest.fn(),
-    stopRecording: jest.fn(),
-    isRecording: false,
-    isTranscribing: false,
-  }),
 }));
 jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn(),
@@ -95,7 +86,6 @@ function renderKeyBarAt(viewport: number) {
       sendKey={jest.fn()}
       sendText={jest.fn()}
       onAttach={jest.fn()}
-      onVoice={jest.fn()}
       isCompact
     />,
   );
@@ -127,13 +117,13 @@ function minRowWidth(page: any, keyHosts: any[]): number {
 }
 
 describe('CommandKeyBar on the Fold6 cover screen', () => {
-  it('natural key set needs 274dp, wider than the 256dp cover viewport', () => {
-    expect(COVER_KEYBAR_VIEWPORT).toBe(256);
+  it('natural key set needs 274dp and fits the 284dp cover viewport', () => {
+    expect(COVER_KEYBAR_VIEWPORT).toBe(284);
     expect(KEY_PAGE_NATURAL_MIN_WIDTH).toBe(274);
-    expect(KEY_PAGE_NATURAL_MIN_WIDTH).toBeGreaterThan(COVER_KEYBAR_VIEWPORT);
+    expect(KEY_PAGE_NATURAL_MIN_WIDTH).toBeLessThanOrEqual(COVER_KEYBAR_VIEWPORT);
   });
 
-  it.each([COVER_KEYBAR_VIEWPORT, OLD_RAIL_KEYBAR_VIEWPORT, 200, 180])('fits every key inside a %idp viewport', (vp) => {
+  it.each([COVER_KEYBAR_VIEWPORT, 256, OLD_RAIL_KEYBAR_VIEWPORT, 200, 180])('fits every key inside a %idp viewport', (vp) => {
     const { page, keyHosts } = renderKeyBarAt(vp);
     expect(flat(page.props.style).width).toBe(vp);
     expect(keyHosts).toHaveLength(7);
@@ -147,7 +137,7 @@ describe('CommandKeyBar on the Fold6 cover screen', () => {
 });
 
 describe('PaneInputBar at cover width', () => {
-  it('lets the composer input shrink (minWidth 0) so attach/mic/send stay on screen', () => {
+  it('lets the composer input shrink (minWidth 0) so attach/send stay on screen', () => {
     render(
       <View style={{ width: COVER_PANE_WIDTH }}>
         <PaneInputBar onSubmit={() => {}} onAttach={() => {}} />
