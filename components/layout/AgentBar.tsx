@@ -37,7 +37,6 @@ const COMPACT_PANE_LABELS: Record<PaneTab, string> = {
   browser: 'WEB',
   markdown: 'MD',
   preview: 'PREV',
-  ask: 'ASK',
   'agent-runs': 'RUNS',
   'memory-workbench': 'MEM',
   monitor: 'MON',

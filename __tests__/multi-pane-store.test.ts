@@ -4,6 +4,8 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   removeItem: jest.fn(),
 }));
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { PANE_REGISTRY } from '@/components/multi-pane/pane-registry';
 import { resolveSinglePaneSlot, useMultiPaneStore } from '@/hooks/use-multi-pane';
 import {
   COMPANION_CONVERSATION_KEY,
@@ -143,5 +145,38 @@ describe('multi-pane AI conversation cleanup', () => {
 
     expect(useAIPaneStore.getState().conversations['pane-ai'].messages)
       .toEqual([expect.objectContaining({ id: 'private' })]);
+  });
+});
+
+describe('restoring a saved layout', () => {
+  it('turns a slot of a removed pane type into an AI pane and keeps the rest', async () => {
+    const saved = {
+      preset: 'p3l',
+      slots: [
+        { id: 'pane-a-1', tab: 'terminal', sessionId: 'term-a' },
+        { id: 'pane-b-2', tab: 'ask' },
+        { id: 'pane-c-3', tab: 'monitor', returnTab: 'ask' },
+        null,
+      ],
+      focusedSlot: 1,
+      ratios,
+      maximizedSlot: null,
+    };
+    (AsyncStorage.getItem as jest.Mock).mockResolvedValue(JSON.stringify({ state: saved, version: 2 }));
+
+    await useMultiPaneStore.persist.rehydrate();
+
+    const state = useMultiPaneStore.getState();
+    expect(state.preset).toBe('p3l');
+    expect(state.focusedSlot).toBe(1);
+    expect(state.slots).toEqual([
+      { id: 'pane-a-1', tab: 'terminal', sessionId: 'term-a' },
+      { id: 'pane-b-2', tab: 'ai' },
+      { id: 'pane-c-3', tab: 'monitor' },
+      null,
+    ]);
+    for (const slot of state.slots) {
+      if (slot) expect(PANE_REGISTRY[slot.tab]?.icon).toBeTruthy();
+    }
   });
 });

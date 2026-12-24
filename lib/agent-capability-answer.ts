@@ -2,17 +2,12 @@
  * lib/agent-capability-answer.ts — grounded capability-question answering
  * for the main AI Chat pane (2026-07-23).
  *
- * components/panes/AskPane.tsx already answers "can Shelly do X?" questions
- * grounded in the feature catalog (lib/ask-context.ts's buildAskSystemPrompt,
- * with the trailing [AVAILABLE]/[PLANNED]/[NOT_AVAILABLE] status-tag
- * convention) — but only via a hardcoded Groq call, and only from its own
- * separate pane. This module reuses the EXACT same prompt/status-tag
- * pattern (see AskPane.tsx's `ask()` for the reference implementation this
- * mirrors) but is callable from anywhere, so
+ * Answers "can Shelly do X?" questions grounded in the feature catalog
+ * (lib/ask-context.ts's buildAskSystemPrompt, with the trailing
+ * [AVAILABLE]/[PLANNED]/[NOT_AVAILABLE] status-tag convention).
  * hooks/use-ai-pane-dispatch.ts's @agent capability-question interception
- * (see lib/agent-llm-fallback.ts's isCapabilityQuestionForAgentFlow) can
- * answer a capability question typed into the main AI Chat pane with
- * whatever provider the user already has configured there — not just Groq.
+ * (see lib/agent-llm-fallback.ts's isCapabilityQuestionForAgentFlow) calls it
+ * with whatever provider the user already has configured.
  *
  * Provider order (Cerebras/Groq-class fast cloud APIs before the on-device model) is the
  * project's established "fast general-purpose text task" tier ordering; the

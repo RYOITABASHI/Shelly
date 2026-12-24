@@ -220,7 +220,6 @@ Shelly に同梱している AI CLI は **Codex** です。**Claude Code** は `
 | `shelly-codex-diagnose` | Codex のスモーク / カナリア / 編集 / パッチのより深い診断を実行。 |
 | `shelly-update-clis claude rollback` / `agy rollback` | Claude Code または Antigravity を 1 つ前の版に戻します。離れた版は保留になるので、更新ですぐ戻ってくることはありません。 |
 | `shelly-update-clis codex --check-only` | 現在の Codex ランタイムをプローブ。ランタイムのインストールは通常 Updates UI から行います。 |
-| `shelly-cs` / `cs` | GitHub Codespaces のヘルパーコマンド。 |
 | `shelly teach start [name]` / `stop` / `cancel` / `status` | 実行したコマンドを再利用可能なワークフローとして記録します（[学習ループ](#学習ループ)参照）。 |
 | `shelly install <pack>` / `shelly install --list` / `shelly uninstall <pack>` | 追加ツールパック（`dev-tools`: python3, sqlite3, jq, make, gh / `editor-tools`: vim, tmux, nano, less, unzip, rg）。各リリースビルドがパックアーカイブの sha256 を固定しており、ダウンロード後に検証してから展開します。インストールしたツールはオフラインでも、開いたままのタブでもすぐ使えます。パックのツールが無いときは `<cmd> is available: shelly install <pack>` と表示され、コマンドを実行しない限り何もダウンロードしません。現状これらのツールは APK にも同梱されているため、パックが意味を持つのはコピーが欠けている場合だけです。 |
 | `shelly workflow list` / `show <name>` / `run <name>` / `delete <name>` | 保存済みワークフローの一覧・表示・現在のターミナルでの再生・削除。 |
@@ -353,7 +352,7 @@ Termux のインストールなし。proot なし。ttyd なし。リモート�
 | **端末上での Codex apply_patch** | Codex のファイル編集は、シェル頼みのフォールバックではなく、エージェントのネイティブ patch ツール経由で Android 上に着地します。 |
 | **ネイティブ PTY（JNI forkpty）** | Kotlin + C、PTY の fd を直接扱い、TCP / ソケットのブリッジなし。WebView ターミナルではなく、組み込みのネイティブターミナルです。 |
 | **バッテリー同梱** | bash、Node.js、Python 3、git、curl、ssh、sqlite3、tmux、vim、less、make、ripgrep、jq が APK の中に入っています。Termux は不要です。 |
-| **10 種類のペイン** | Terminal、Agent Chat、AI、Browser（+ バックグラウンド再生）、Markdown、Preview、Ask、Agent Runs、Memory Workbench、Monitor。最大 4 つまで自由に分割でき、ペインのヘッダーから任意の 2 つを入れ替えられます。 |
+| **9 種類のペイン** | Terminal、Agent Chat、AI、Browser（+ バックグラウンド再生）、Markdown、Preview、Agent Runs、Memory Workbench、Monitor。最大 4 つまで自由に分割でき、ペインのヘッダーから任意の 2 つを入れ替えられます。 |
 | **マルチエージェント AI** | API ベースの Gemini・Cerebras・Groq・Perplexity・OpenRouter・ローカル LLM に加え、フォアグラウンドの Codex ターミナル CLI。エージェントのステップは Codex や Claude Code を CLI ワーカーとして使うこともでき、どちらも同じコマンドゲートを通ります。自動ルーティング、または対応するものは `@mention` で指定できます。 |
 | **MONITOR ペイン + ウィジェット** | 実行中のエージェントをカメラの壁のように表示します。ステップごとに 1 チャンネル（ロール名つき）、プロバイダー、進捗、トークンと料金、OK / NO と打って答える承認待ち、ステップの MAP 表示。チャンネルをタップすると、そのステップのプロバイダーを実行中に切り替えられます。4×3 / 4×2 のホーム画面ウィジェットは、待機中はロールの一覧を、実行中は同じ実行を REC 表示します。*ペインとウィジェット（待機中のロール一覧、実行中の REC）は実機検証済み（Galaxy Z Fold6、N=1）。* |
 | **打って承認** | エージェントの承認待ちはエージェントのチャットと MONITOR に表示され、OK / NO と打って答えます（2 件待っているときは `ok <hash>`）。有人の CLI ステップは最大 10 分、答えを待ちます。答えになるのはチャットの入力欄で打った文字だけで、音声の文字起こしでは承認できません。 |
