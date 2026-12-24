@@ -28,7 +28,7 @@ describe('notification text channel native parity (NOTIFY-001 Increment 3)', () 
 
   it('keeps the exact-match sender authz semantics of the JS core (trim, non-empty, plain ==)', () => {
     // Kotlin twin of lib/notification-inbound.ts isAuthorizedNotificationSender /
-    // lib/telegram-inbound.ts isAuthorizedChat.
+    // isAuthorizedEntry.
     expect(listener).toContain('internal fun isAuthorizedSender(senderTitle: String?, authorizedSenders: List<String>): Boolean {');
     expect(listener).toContain('val incoming = senderTitle?.trim().orEmpty()');
     expect(listener).toContain('if (incoming.isEmpty()) return false');
@@ -37,9 +37,9 @@ describe('notification text channel native parity (NOTIFY-001 Increment 3)', () 
     expect(listener).not.toContain('equals(ignoreCase');
     expect(listener).not.toContain('lowercase()');
     expect(listener).not.toContain('contains(senderTitle');
-    // JS side really does delegate to the telegram-inbound chokepoint.
-    expect(inbound).toContain("import { isAuthorizedChat, normalizeInboundUtterance, MAX_INBOUND_TEXT } from './telegram-inbound'");
-    expect(inbound).toContain('isAuthorizedChat(senderTitle ?? undefined, entry)');
+    // JS side really does delegate to the isAuthorizedEntry chokepoint.
+    expect(inbound).toContain("return authorized.length > 0 && incoming.length > 0 && incoming === authorized;");
+    expect(inbound).toContain('isAuthorizedEntry(senderTitle ?? undefined, entry)');
   });
 
   it('reads the authorizedSenders allowlist from the SAME persisted agent card the JS side writes', () => {
@@ -78,7 +78,7 @@ describe('notification text channel native parity (NOTIFY-001 Increment 3)', () 
     expect(listener).toContain('.take(MAX_INBOUND_NOTIFICATION_TEXT)');
     expect(listener).toContain('INBOUND_CONTROL_CHARS');
     expect(listener).toContain('LEADING_AGENT_MENTION');
-    // JS bound is the single source of truth (1000, from telegram-inbound).
+    // JS bound is the single source of truth (1000).
     expect(inbound).toContain('export const MAX_INBOUND_NOTIFICATION_TEXT = MAX_INBOUND_TEXT');
   });
 

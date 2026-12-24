@@ -189,16 +189,6 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
     ],
   },
   {
-    title: 'Telegram Gateway',
-    titleKey: 'settings.section_telegram',
-    icon: 'send',
-    items: [
-      { key: 'telegramInboundEnabled',  label: 'Enable Inbound', labelKey: 'settings.telegram_inbound_label',   type: 'boolean', source: 'settings', description: 'Accept @agent messages from one authorized Telegram chat. Each message still opens a confirm card.' },
-      { key: 'telegramBotToken',        label: 'Bot Token', labelKey: 'settings.telegram_bot_token_label',        type: 'secret',  source: 'settings', description: 'From @BotFather (stored encrypted)' },
-      { key: 'telegramAuthorizedChatId', label: 'Authorized Chat ID', labelKey: 'settings.telegram_chat_id_label', type: 'string', source: 'settings', description: 'Single chat id; messages from any other chat are dropped' },
-    ],
-  },
-  {
     title: 'Team',
     titleKey: 'settings.section_team',
     icon: 'groups',

@@ -240,13 +240,6 @@ export type AppSettings = {
   localLlmModel: string;
   /** Optional selected GGUF path for llama-server auto-start */
   localLlmModelPath?: string;
-  // ─── Telegram inbound gateway (Phase 3) ──────────────────────────────────────────
-  /** Accept @agent messages from a single authorized Telegram chat (opt-in). */
-  telegramInboundEnabled?: boolean;
-  /** Bot token from @BotFather — secret, stored in SecureStore (not AsyncStorage). */
-  telegramBotToken?: string;
-  /** The SINGLE pre-authorized chat id; messages from any other chat are dropped. */
-  telegramAuthorizedChatId?: string;
 
   // ─── Anthropic API (Claude Code agent worker) ─────────────────────────────
   /** Anthropic API key (console.anthropic.com). Used ONLY by Claude Code agent
@@ -953,7 +946,7 @@ export interface Agent {
    *  this trigger becomes a sender-gated TEXT channel — the notification's
    *  sender display-name (EXTRA_TITLE) must EXACTLY match one entry (trimmed,
    *  case-sensitive; semantics = lib/notification-inbound.ts /
-   *  lib/telegram-inbound.ts isAuthorizedChat) before the notification's text
+   *  lib/notification-inbound.ts isAuthorizedEntry) before the notification's text
    *  is sanitized, bounded, and passed to the run as untrusted tainted input
    *  (SHELLY_NOTIFICATION_TEXT). Non-matching senders are dropped without
    *  reading any content. Absent/empty = the original package-only trigger:

@@ -110,7 +110,7 @@ class TerminalSessionService : Service() {
         const val EXTRA_RECOVERY_LAUNCH_ID = "recovery_launch_id"
         const val EXTRA_RECOVERY_SCHEDULED_AT = "recovery_scheduled_at"
         // Mirrors ShellyNotificationListener.MAX_INBOUND_NOTIFICATION_TEXT /
-        // lib/telegram-inbound.ts MAX_INBOUND_TEXT — defensive re-bound at the
+        // lib/notification-inbound.ts MAX_INBOUND_TEXT — defensive re-bound at the
         // service boundary (the service is not exported, but bounding twice is
         // cheap and keeps a future caller honest).
         private const val MAX_NOTIFICATION_TEXT_CHARS = 1000
