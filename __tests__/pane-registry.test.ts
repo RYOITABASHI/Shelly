@@ -6,7 +6,6 @@ describe('PANE_REGISTRY', () => {
       'agent-chat',
       'agent-runs',
       'ai',
-      'ask',
       'browser',
       'markdown',
       'memory-workbench',
