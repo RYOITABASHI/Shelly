@@ -784,7 +784,7 @@ ChatGPT リモート操作、ClosePaw への引き渡し、MCP サーバー、�
 
 ## プライバシー
 
-- **ユーザープロファイルの学習** — Shelly はあなたのコマンドの傾向と AI の使い方を観察して、提案をパーソナライズします（`lib/user-profile.ts`）。このデータは AsyncStorage に端末内で保持されます。Profile Learningが有効な状態でクラウドAIへメッセージを送ると、応答品質を上げるためにプロファイルのコンテキストがAPIリクエストに含まれます。設定 → AgentsにはProfile LearningトグルとReset Profileアクションがあります。
+- **ユーザープロファイルの学習**（既定でオフ） — オンにすると、Shelly はあなたのコマンドの傾向と AI の使い方を観察して、提案をパーソナライズします（`lib/user-profile.ts`）。このデータは AsyncStorage に端末内で保持されます。Profile Learningが有効な状態でクラウドAIへメッセージを送ると、応答品質を上げるためにプロファイルのコンテキストがAPIリクエストに含まれます。設定 → AgentsにはProfile LearningトグルとReset Profileアクションがあります。
 - **「Local」の会話は端末内で完結** — 「Local」の AI ペインは、機能についての質問やエージェント登録の聞き取りも含めて、クラウドのキーを保存していても端末内のモデルが答えます。「Localの会話でクラウドAIを使う」（設定 → エージェント、既定オフ）をオンにすると、Cerebras・Groq・Gemini・OpenRouter のうち最初に設定済みのサービスへ送り、失敗したときは端末内のモデルが答えます。ペインの表示は Local+Cloud に変わります（`lib/companion-brain.ts`）。クラウドのサービスを選んだペインは、常にそのサービスを使います。
 - **永続エージェントメモリ** — `MEMORY_ENABLED`は`true`で、エージェント別の想起・書き込み・一覧は既定でMEMORY-001を使います。このJSONレコードはAES-256-GCMと端末のSecureStoreに保管した鍵で保存時暗号化されますが、新ストアが失敗すると旧G2 markdown/Obsidian経路へフォールバックし、共有`_global`の書き込みも現在はG2を直接使います。また`touchesPii`分類シグナルは生成されますがmodel eligibilityをまだ制御しないため、secret patternではない機微な文章がcloud routingから除外されるとは仮定しないでください。
 - **テレメトリなし** — Shelly は外部に情報を送りません。アナリティクスも、クラッシュレポートも、利用状況のトラッキングもありません。ネットワーク通信が発生するのは、あなたが起こしたことだけです――AI API の呼び出し、Codex の認証、更新チェック / ダウンロード、ブラウザペインの利用、そしてあなたが設定したローカル / API のエンドポイント。

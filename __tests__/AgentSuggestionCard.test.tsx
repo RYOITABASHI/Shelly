@@ -5,7 +5,7 @@
  * Two properties pinned here, both from a 2026-08-06 Codex adversarial
  * review round on this feature:
  *  1. It must never show a suggestion before AppSettings has finished
- *     loading from AsyncStorage — profileLearningEnabled defaults to `true`
+ *     loading from AsyncStorage — profileLearningEnabled may differ from its default
  *     in memory, so acting before isSettingsLoaded flips true would flash a
  *     suggestion to a user who had actually persisted the toggle to off.
  *  2. Tapping Accept only opens the chat-native confirm step; it must NOT
@@ -112,7 +112,7 @@ describe('AgentSuggestionCard', () => {
     mockShouldShowSuggestion.mockResolvedValue(true);
   });
 
-  it('never shows a suggestion before settings have finished loading, even though profileLearningEnabled defaults to true in memory', async () => {
+  it('never shows a suggestion before settings have finished loading, even if profileLearningEnabled is true in memory', async () => {
     mockSettingsState = { isSettingsLoaded: false, settings: { profileLearningEnabled: true } };
     const { queryByText } = render(<AgentSuggestionCard />);
 
