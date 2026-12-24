@@ -148,9 +148,8 @@ class TerminalSessionService : Service() {
         instance = this
         runCatching { IngressHaltCoordinator.reconcile(applicationContext) }
         // Residency evidence: the 10-minute tick is armed while a supervised
-        // service is wanted running; overlay displays are reported (detection only).
+        // service is wanted running.
         runCatching { ResidencyLedger.ensureArmedLater(applicationContext) }
-        runCatching { OverlayGuard.register(applicationContext) }
         // Drop only ongoing loop notifications whose agent is no longer a
         // continuous, enabled agent on disk (a live loop between iterations
         // keeps its notification and Stop button).
@@ -663,7 +662,6 @@ class TerminalSessionService : Service() {
         userPresentReceiver = null
         mcpRunWakeReceiver?.let { runCatching { unregisterReceiver(it) } }
         mcpRunWakeReceiver = null
-        runCatching { OverlayGuard.unregister(applicationContext) }
         CodexRemoteHost.wake()
         Log.i(TAG, "Service destroyed sessions=${sessionRegistry.size} ids=${sessionRegistry.keys.joinToString(",")}")
         super.onDestroy()
