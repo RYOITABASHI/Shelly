@@ -105,8 +105,8 @@ describe('status', () => {
 
   it('rollback carries the script\'s message', async () => {
     execCommand.mockResolvedValue({ exitCode: 1, stdout: '', stderr: '[shelly] there is no previous version' });
-    await expect(runManagedCliRollback('agy')).rejects.toThrow('no previous version');
-    expect(String(execCommand.mock.calls[0][0])).toMatch(/' agy rollback$/);
+    await expect(runManagedCliRollback('claude')).rejects.toThrow('no previous version');
+    expect(String(execCommand.mock.calls[0][0])).toMatch(/' claude rollback$/);
   });
 });
 
@@ -125,9 +125,9 @@ describe('commands', () => {
   });
 
   it('parses the last line and refuses anything else', () => {
-    expect(parseManagedCliStatuses('noise\n{"claude":{"cli":"claude"},"agy":{"cli":"agy"}}\n')?.agy.cli).toBe('agy');
+    expect(parseManagedCliStatuses('noise\n{"claude":{"cli":"claude"}}\n')?.claude.cli).toBe('claude');
     expect(parseManagedCliStatuses('not json')).toBeNull();
-    expect(parseManagedCliStatuses('{"claude":{}}')).toBeNull();
+    expect(parseManagedCliStatuses('{"other":{}}')).toBeNull();
     expect(parseManagedCliStatuses('')).toBeNull();
   });
 });

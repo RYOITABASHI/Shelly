@@ -97,9 +97,9 @@ const FRONT_AGENT_SETTINGS_WAIT_MS = 2_000;
  * (first) tab, once per app start. Waits briefly for the persisted settings
  * blob so a cold start doesn't read the 'none' default by mistake; if it is
  * still not loaded, the default ('none') applies. Interactive TUI only —
- * see lib/front-agent.ts for the ToS constraint.
+ * see lib/front-agent.ts.
  */
-async function resolveFrontAgentForCreate(sessionId: string): Promise<'agy' | 'claude' | null> {
+async function resolveFrontAgentForCreate(sessionId: string): Promise<'claude' | null> {
   const primarySessionId = useTerminalStore.getState().sessions[0]?.id;
   if (primarySessionId !== sessionId) return null;
   if (!useSettingsStore.getState().isBaseSettingsLoaded) {

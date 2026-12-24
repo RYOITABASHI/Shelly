@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Device-side installer and updater for the two CLIs Shelly must not bundle:
-// Claude Code and the Antigravity CLI. Shelly neither hosts nor redistributes
-// them: the device fetches the vendors' own files, unmodified.
+// Device-side installer and updater for the CLI Shelly must not bundle: Claude
+// Code. Shelly neither hosts nor redistributes it: the device fetches the
+// vendors' own files, unmodified.
 //
 //   claude   Anthropic's bucket. manifest.json must carry a detached OpenPGP
 //            signature from the key pinned below; its SHA-256 and size then
@@ -10,25 +10,18 @@
 //            scripts/codex-termux-apt.js but with no gpgv:
 //            pinned key -> signed InRelease -> Packages.gz -> .deb -> files.
 //            xz is decoded here: a device has no xz we can rely on.
-//   agy      Google's Android manifest (URL allowlist + SHA-512). There is no
-//            signature to check, only HTTPS, so the version it names is never
-//            allowed to go backwards without a person asking.
 //
-// Layout (plan 6.1), one per CLI under ~/.shelly-runtime/<dir>/:
+// Layout (plan 6.1), under ~/.shelly-runtime/claude-glibc/:
 //   versions/<version>-<sha8>/  immutable once promoted
 //   current -> versions/...     what the terminal starts
 //   previous -> versions/...    the one before
-//   agent-current -> ...        claude only; see REVIEWED_CLAUDE
+//   agent-current -> ...        see REVIEWED_CLAUDE
 //   state.json                  channel, last check, failed versions
 //   leases/<pid>                a running claude's real version directory
 //
 // Promotion is a symlink rename. A running TUI resolved `current` to its real
 // directory before it started, so it never notices. A version is deleted only
 // when no link names it and nothing is running from it.
-//
-// Agy is never executed here, by any path. Google's terms (plan 5.4) leave open
-// whether a third-party tool may start the CLI, and an automatic probe would be
-// exactly that. Its check is the checksum plus reading the ELF header.
 //
 // Exit 0 = done, 1 = failure, 2 = usage.
 
@@ -63,15 +56,10 @@ const CLAUDE_PLATFORM = 'linux-arm64';
 // installed, but no page should be able to send the device elsewhere.
 const ALLOWED_HOSTS = new Set([
   'downloads.claude.ai',
-  'storage.googleapis.com',
   'packages-cf.termux.dev',
   'packages.termux.dev',
-  'antigravity-cli-auto-updater-974169037036.us-central1.run.app',
 ]);
 const CLAUDE_CHANNELS = ['latest', 'stable'];
-const AGY_MANIFEST_URL = 'https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/android_arm64.json';
-const AGY_URL_ORIGIN = 'https://storage.googleapis.com';
-const AGY_URL_PATH = '/antigravity-public/';
 const TERMUX_GLIBC_MIRRORS = [
   'https://packages-cf.termux.dev/apt/termux-glibc',
   'https://packages.termux.dev/apt/termux-glibc',
@@ -103,13 +91,9 @@ const LIMITS = {
   deb: 64 * MB,
   xzOutput: 256 * MB,
   glibcFiles: 128 * MB,
-  agyManifest: 64 * KB,
-  agyArchive: 300 * MB,
-  agyExpanded: 600 * MB,
   claudeBinary: 800 * MB,
 };
 const SPACE_MARGIN = 500 * MB;
-const AGY_SPACE = 400 * MB;
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const PROBE_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const PROBE_HOLD_AFTER = 2;
@@ -866,13 +850,6 @@ function readHead(file, bytes = 64 * KB) {
   }
 }
 
-// The one check agy gets: the file is a bionic aarch64 PIE, as Google's Android
-// build is, and it is not executed.
-function checkAgyElf(file) {
-  const { type, interp } = elfInfo(readHead(file));
-  if (type !== ET_DYN || interp !== ANDROID_LINKER) throw new TrustError('not an Android PIE executable');
-}
-
 function checkClaudeElf(file) {
   const { type } = elfInfo(readHead(file));
   if (type !== ET_EXEC && type !== ET_DYN) throw new TrustError('not an executable');
@@ -927,45 +904,6 @@ function readClaudeManifest(manifestBytes, sigBytes, version, { keyBytes, finger
   return { sha256: entry.checksum, size: entry.size };
 }
 
-// Judged on the parsed URL, and the text must already be in that form: `%2e%2e`
-// passes any test on the raw string and only becomes `..` at the server.
-function checkAgyUrl(url) {
-  let parsed = null;
-  try {
-    parsed = new URL(url);
-  } catch (_) {
-    // Reported below.
-  }
-  if (
-    typeof url !== 'string'
-    || url.includes('%')
-    || !parsed
-    || parsed.href !== url
-    || parsed.origin !== AGY_URL_ORIGIN
-    || !parsed.pathname.startsWith(AGY_URL_PATH)
-    || parsed.username !== ''
-    || parsed.password !== ''
-    || parsed.search !== ''
-    || parsed.hash !== ''
-  ) {
-    throw new TrustError(`unexpected Antigravity download URL: ${String(url).slice(0, 200)}`);
-  }
-}
-
-function readAgyManifest(text) {
-  let manifest;
-  try {
-    manifest = JSON.parse(String(text));
-  } catch (_) {
-    throw new TrustError('Antigravity manifest is not JSON');
-  }
-  const { version, url, sha512 } = manifest;
-  parseVersionText(version);
-  checkAgyUrl(url);
-  if (!/^[a-f0-9]{128}$/.test(String(sha512))) throw new TrustError('Antigravity manifest has no valid sha512');
-  return { version, url, sha512 };
-}
-
 /**
  * Whether `target` should be installed. Only a person can pass `force`, which
  * clears a hold and allows going back; an automatic run cannot.
@@ -1016,7 +954,6 @@ function recordTimeout(state, version, now) {
 
 const CLIS = {
   claude: { dir: 'claude-glibc', file: 'claude', label: 'Claude Code' },
-  agy: { dir: 'agy', file: 'antigravity', label: 'Antigravity CLI' },
 };
 
 function cliPaths(ctx, cli) {
@@ -1687,12 +1624,11 @@ function linkReviewedBuild(ctx, paths) {
   if (dir) pointAt(paths.agent, dir);
 }
 
-// Hand-staged Claude and the old agy-install left a plain file at the entry
-// path. Only a person's install command gets here. It is renamed, not hard
-// linked (SELinux denies apps hard links in app data); a running TUI holds the
-// inode, and the entry path is back a moment later as a link. The record is
-// written after the rename and the link last, so being cut off anywhere leaves
-// the binary findable.
+// Hand-staged Claude left a plain file at the entry path. Only a person's
+// install command gets here. It is renamed, not hard linked (SELinux denies
+// apps hard links in app data); a running TUI holds the inode, and the entry
+// path is back a moment later as a link. The record is written after the rename
+// and the link last, so being cut off anywhere leaves the binary findable.
 function adoptLegacy(ctx, paths, cli) {
   recoverInterruptedAdoption(ctx, paths, cli);
   let stat;
@@ -1704,10 +1640,8 @@ function adoptLegacy(ctx, paths, cli) {
   if (!stat.isFile()) return;
   const digest = hashFile('sha256', paths.entry);
   let version = null;
-  if (cli === 'claude' && digest === ctx.reviewedClaude.sha256) {
+  if (digest === ctx.reviewedClaude.sha256) {
     ({ version } = ctx.reviewedClaude);
-  } else if (cli === 'agy') {
-    version = (readText(path.join(paths.root, 'VERSION')) || '').trim();
   } else if (glibcDirReady(paths.lib)) {
     const probeHome = path.join(paths.stage, 'adopt-home');
     fs.rmSync(paths.stage, { recursive: true, force: true });
@@ -1727,7 +1661,7 @@ function adoptLegacy(ctx, paths, cli) {
   }
   syncTree(dir);
   promote(paths, dir);
-  if (cli === 'claude') linkReviewedBuild(ctx, paths);
+  linkReviewedBuild(ctx, paths);
   ctx.log(`[shelly] adopted the existing ${paths.spec.label}${known ? ` ${version}` : ''}`);
 }
 
@@ -1829,51 +1763,6 @@ async function enableClaudeForAgents(ctx, paths, attempt) {
   return { installed: true, version: reviewed.version, dir, agent: true };
 }
 
-async function stageAgy(ctx, paths, manifest) {
-  const { stage } = paths;
-  fs.rmSync(stage, { recursive: true, force: true });
-  fs.mkdirSync(stage, { recursive: true, mode: 0o700 });
-  requireSpace(ctx, paths, AGY_SPACE + SPACE_MARGIN);
-  const archive = path.join(stage, 'cli.tar.gz');
-  ctx.log(`[shelly] downloading Antigravity CLI ${manifest.version} from Google`);
-  const got = await ctx.downloadTo(manifest.url, archive, LIMITS.agyArchive, 'sha512');
-  if (got.hash !== manifest.sha512) throw new TrustError('Antigravity SHA-512 mismatch');
-  const tar = zlib.gunzipSync(fs.readFileSync(archive), { maxOutputLength: LIMITS.agyExpanded });
-  const entry = readTar(tar).find((item) => item.name === 'antigravity');
-  if (!entry || entry.type !== '0') throw new TrustError('antigravity is missing from the archive, or is not a plain file');
-  const dir = path.join(stage, 'version');
-  fs.mkdirSync(dir, { mode: 0o700 });
-  const binary = path.join(dir, paths.spec.file);
-  writeExclusive(binary, entry.data);
-  fs.chmodSync(binary, 0o700);
-  checkAgyElf(binary);
-  const digest = sha('sha256', entry.data);
-  writeVersionMeta(dir, { cli: 'agy', version: manifest.version, sha256: digest, sha512Archive: manifest.sha512, source: 'google', probe: 'checksum+elf' }, ctx.now());
-  syncTree(dir);
-  const final = path.join(paths.versions, `${manifest.version}-${digest.slice(0, 8)}`);
-  fs.rmSync(final, { recursive: true, force: true });
-  fs.renameSync(dir, final);
-  syncDir(paths.versions);
-  return final;
-}
-
-async function installAgy(ctx, paths, state, options, attempt) {
-  const manifest = readAgyManifest((await ctx.fetchBytes(AGY_MANIFEST_URL, LIMITS.agyManifest)).toString('utf8'));
-  state.lastLatest = manifest.version;
-  const decision = decideUpdate({
-    target: manifest.version,
-    installed: installedVersion(paths),
-    failure: (state.failed || {})[manifest.version],
-    now: ctx.now(),
-    force: Boolean(options.force),
-  });
-  if (!decision.install) return { installed: false, reason: decision.reason, version: manifest.version };
-  attempt.version = manifest.version;
-  const dir = await stageAgy(ctx, paths, manifest);
-  promote(paths, dir);
-  return { installed: true, version: manifest.version, dir };
-}
-
 // A version is deleted only when all of it agrees: no link names it, no lease
 // holds it, and no process maps a file from it or names it on its command line.
 function inUseElsewhere(dir) {
@@ -1923,7 +1812,7 @@ function reviewedDirName(ctx) {
 function collectGarbage(ctx, paths) {
   const keep = new Set([paths.current, paths.previous, paths.agent].map((link) => linkedVersion(paths, link)).filter(Boolean));
   // The reviewed build is what agents need, with or without a link to it yet.
-  if (paths.spec.file === 'claude') keep.add(path.join(paths.versions, reviewedDirName(ctx)));
+  keep.add(path.join(paths.versions, reviewedDirName(ctx)));
   const leased = leasedDirs(paths);
   for (const name of fs.readdirSync(paths.versions)) {
     const dir = path.join(paths.versions, name);
@@ -1951,17 +1840,13 @@ async function install(ctx, cli, options = {}) {
   // cannot hold a version some earlier run saw.
   const attempt = { version: null };
   try {
-    if (options.agent && cli !== 'claude') {
-      throw new UsageError('--agent applies to Claude Code only: Antigravity is never an agent worker');
-    }
     if (!options.auto) adoptLegacy(ctx, paths, cli);
     let result;
     if (options.agent) result = await enableClaudeForAgents(ctx, paths, attempt);
-    else if (cli === 'claude') result = await installClaude(ctx, paths, state, options, attempt);
-    else result = await installAgy(ctx, paths, state, options, attempt);
+    else result = await installClaude(ctx, paths, state, options, attempt);
     if (result.installed) {
       if (state.failed) delete state.failed[result.version];
-      if (cli === 'claude') linkReviewedBuild(ctx, paths);
+      linkReviewedBuild(ctx, paths);
       collectGarbage(ctx, paths);
     }
     return result;
@@ -2009,36 +1894,30 @@ function cliStatus(ctx, cli) {
   const paths = cliPaths(ctx, cli);
   const state = readState(paths);
   const managed = linkedVersion(paths, paths.current);
-  const status = {
+  const agentVersion = versionOf(linkedVersion(paths, paths.agent));
+  return {
     cli,
     installed: Boolean(managed) || exists(paths.entry),
     managed: Boolean(managed),
     version: versionOf(managed),
     previous: versionOf(linkedVersion(paths, paths.previous)),
-    channel: cli === 'claude' ? state.channel || 'latest' : null,
+    channel: state.channel || 'latest',
     latest: state.lastLatest || null,
     lastCheckAt: state.lastCheckAt || null,
     held: Object.entries(state.failed || {})
       .filter(([, failure]) => failure.hold)
       .map(([version, failure]) => ({ version, stage: failure.stage })),
-  };
-  if (cli === 'claude') {
-    const version = versionOf(linkedVersion(paths, paths.agent));
-    status.agent = {
+    agent: {
       reviewed: ctx.reviewedClaude.version,
-      version,
-      enabled: version === ctx.reviewedClaude.version,
-    };
-  }
-  return status;
+      version: agentVersion,
+      enabled: agentVersion === ctx.reviewedClaude.version,
+    },
+  };
 }
 
-async function latestVersion(ctx, cli, state) {
-  if (cli === 'claude') {
-    const body = await ctx.fetchBytes(claudeChannelUrl(state.channel || 'latest'), LIMITS.versionText);
-    return parseVersionText(body.toString('utf8'));
-  }
-  return readAgyManifest((await ctx.fetchBytes(AGY_MANIFEST_URL, LIMITS.agyManifest)).toString('utf8')).version;
+async function latestVersion(ctx, state) {
+  const body = await ctx.fetchBytes(claudeChannelUrl(state.channel || 'latest'), LIMITS.versionText);
+  return parseVersionText(body.toString('utf8'));
 }
 
 async function check(ctx) {
@@ -2050,7 +1929,7 @@ async function check(ctx) {
     let latestError = null;
     try {
       // eslint-disable-next-line no-await-in-loop
-      latest = await latestVersion(ctx, cli, state);
+      latest = await latestVersion(ctx, state);
       // Under the lock, on a fresh read: the network took a while, and writing
       // the copy from before it could erase a hold an install just recorded.
       const seen = latest;
@@ -2096,8 +1975,7 @@ async function autoUpdate(ctx) {
 const USAGE = `usage:
   shelly-cli-update claude install [--channel latest|stable] [--force]
   shelly-cli-update claude install --agent
-  shelly-cli-update agy install [--force]
-  shelly-cli-update <claude|agy> rollback
+  shelly-cli-update claude rollback
   shelly-cli-update status|check|auto`;
 
 function parseArgs(argv) {
@@ -2122,8 +2000,7 @@ function parseArgs(argv) {
   return { words, options };
 }
 
-function nextStepText(cli, result, ctx) {
-  if (cli === 'agy') return `[shelly] Antigravity CLI ${result.version} is ready. Run: agy`;
+function nextStepText(result, ctx) {
   if (result.agent) return `[shelly] Agents will use the reviewed Claude Code ${result.version}.`;
   const reviewed = ctx.reviewedClaude;
   return [
@@ -2167,7 +2044,7 @@ async function main(argv) {
   const ctx = defaultCtx();
   const [first, second] = words;
   if (first === 'status') {
-    process.stdout.write(`${JSON.stringify({ claude: cliStatus(ctx, 'claude'), agy: cliStatus(ctx, 'agy') })}\n`);
+    process.stdout.write(`${JSON.stringify({ claude: cliStatus(ctx, 'claude') })}\n`);
     return;
   }
   if (first === 'check') {
@@ -2186,7 +2063,7 @@ async function main(argv) {
   }
   if (second !== 'install') throw new UsageError(USAGE);
   const result = await install(ctx, first, options);
-  ctx.log(result.installed ? nextStepText(first, result, ctx) : unchangedText(result, cliPaths(ctx, first)));
+  ctx.log(result.installed ? nextStepText(result, ctx) : unchangedText(result, cliPaths(ctx, first)));
 }
 
 module.exports = {
@@ -2206,14 +2083,12 @@ module.exports = {
   readTar,
   selectTarFiles,
   elfInfo,
-  checkAgyElf,
   checkFetchUrl,
   fetchBytes,
   downloadTo,
   compareVersions,
   claudeChannelUrl,
   readClaudeManifest,
-  readAgyManifest,
   decideUpdate,
   recordFailure,
   cliPaths,

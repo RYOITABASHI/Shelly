@@ -1968,3 +1968,29 @@ describe('parseAgentNL — fuzz sweep findings (2026-07-24)', () => {
     });
   });
 });
+
+describe('parseAgentNL — named engines', () => {
+  it.each([
+    ['agyで今日のAIニュースを3行に要約して', '今日のAIニュースを3行に要約して'],
+    ['Using Antigravity, summarize the top AI news in 3 lines', 'Summarize the top AI news in 3 lines'],
+  ])('a tool Shelly does not know is never picked: %s', (text, baseline) => {
+    const d = parseAgentNL(text);
+    expect(d.tool).toEqual(parseAgentNL(baseline).tool);
+    expect(d.toolExplicit).toBeUndefined();
+    expect(d.orchestrationSteps).toBeUndefined();
+  });
+
+  it('an unknown tool in one step leaves that step unpinned and the others as named', () => {
+    const [s0, s1] = parseAgentNL('Antigravityで今日のAIニュースを集めて、ローカルLLMで3行に要約して').orchestrationSteps!;
+    expect(typeof s0 === 'string' || s0.tool === undefined).toBe(true);
+    expect(typeof s1 !== 'string' && s1.tool).toEqual({ type: 'local' });
+  });
+
+  it.each([
+    ['Codex', 'codex'],
+    ['Claude Code', 'claude'],
+  ])('%s pins its step', (name, cli) => {
+    const [s0] = parseAgentNL(`${name}でリポジトリのテストを実行して、ローカルLLMで結果を要約して`).orchestrationSteps!;
+    expect(typeof s0 !== 'string' && s0.tool).toEqual({ type: 'cli', cli });
+  });
+});

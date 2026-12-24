@@ -51,7 +51,7 @@ import java.util.zip.ZipInputStream
  * write on the same file), so ordinary commands stay strictly one at a time.
  * Semaphore waiters are FIFO, and the permit is taken on Expo's queue, so order
  * holds. Only a caller that names the "long" lane leaves that line, and only the
- * Claude Code / Antigravity installer does (lib/managed-cli-update.ts, a test
+ * Claude Code installer does (lib/managed-cli-update.ts, a test
  * holds it there): it would otherwise stop FileTree and every poller for 45
  * minutes, and it touches only ~/.shelly-runtime. The timeout must not decide
  * this: backup restore has a long timeout too, and overwriting $HOME beside the
@@ -953,9 +953,8 @@ class TerminalEmulatorModule : Module() {
             // fork; a resumed live session returned above and never
             // re-launches it. Allowlisted here, anything else is dropped. The
             // child just gets an env var that makes .bashrc start the
-            // interactive TUI the user types into. ToS: Shelly never runs
-            // `agy -p` / `agy --print`.
-            val frontAgent = (config["frontAgent"] as? String)?.takeIf { it == "agy" || it == "claude" }
+            // interactive TUI the user types into.
+            val frontAgent = (config["frontAgent"] as? String)?.takeIf { it == "claude" }
             if (frontAgent != null) {
                 Log.i("TerminalEmulator", "createSession $sessionId: front agent=$frontAgent")
             }
@@ -2696,7 +2695,7 @@ class TerminalEmulatorModule : Module() {
             )
         }
 
-        // Claude Code / Antigravity background updates are 300 MB downloads, so
+        // Claude Code background updates are 300 MB downloads, so
         // this answers for the active network as Android sees it: Wi-Fi or
         // Ethernet the user has not marked metered. A phone hotspot reports metered.
         AsyncFunction("isNetworkUnmetered") {

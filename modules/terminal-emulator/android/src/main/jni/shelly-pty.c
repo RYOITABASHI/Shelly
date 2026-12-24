@@ -128,7 +128,7 @@ Java_expo_modules_terminalemulator_ShellyJNI_createSubprocess(
         jstring bashPathJ,
         jstring ldLibPathJ,
         jstring homePathJ,
-        jstring frontAgentJ,   /* nullable: "agy" | "claude" (primary session only) */
+        jstring frontAgentJ,   /* nullable: "claude" (primary session only) */
         jint    rows,
         jint    cols,
         jintArray resultArrayJ)
@@ -139,7 +139,7 @@ Java_expo_modules_terminalemulator_ShellyJNI_createSubprocess(
     const char *ldLibPath  = (*env)->GetStringUTFChars(env, ldLibPathJ,  NULL);
     const char *homePath   = (*env)->GetStringUTFChars(env, homePathJ,   NULL);
     /* Front agent: Kotlin passes it only for the primary session's fresh
-     * fork at app start, already allowlisted to "agy"/"claude". .bashrc
+     * fork at app start, already allowlisted to "claude". .bashrc
      * (v284) moves it into a shell variable and unsets the env var before
      * anything else runs, then starts the interactive TUI. */
     const char *frontAgent = frontAgentJ ? (*env)->GetStringUTFChars(env, frontAgentJ, NULL) : NULL;
@@ -301,7 +301,7 @@ Java_expo_modules_terminalemulator_ShellyJNI_createSubprocess(
         setenv("SHELLY_LD_LIBRARY_PATH", ldLibPath,                  1);
         setenv("LD_LIBRARY_PATH", ldLibPath,                         1);
         setenv("SHELL",           bashPath,                          1);
-        if (frontAgent && (strcmp(frontAgent, "agy") == 0 || strcmp(frontAgent, "claude") == 0)) {
+        if (frontAgent && strcmp(frontAgent, "claude") == 0) {
             setenv("SHELLY_FRONT_AGENT", frontAgent, 1);
         }
         /* libbash.so is app-private and needs LD_LIBRARY_PATH during the

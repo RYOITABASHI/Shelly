@@ -225,11 +225,6 @@ export async function handleRoleIntent(
   src: RoleChatSource,
 ): Promise<boolean> {
   const s = strings(locale);
-  if (intent.kind === 'antigravity-refused') {
-    logInfo('AgentRoles', 'role request named Antigravity — refused, nothing saved');
-    io.post(s['roles.antigravity_refused']);
-    return true;
-  }
   if (intent.kind === 'list') {
     await postRoleList(locale, io);
     return true;

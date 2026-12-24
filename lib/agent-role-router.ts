@@ -23,9 +23,9 @@
  *  - A single unit → a single-step agent on the role's engine, the role block
  *    prefixed to the prompt.
  *
- * No routing when the user named a tool, pinned a step, asked for
- * Antigravity, said "without roles" / 「ロールなしで」, has an api-call step,
- * a ClosePaw / social-post / browser-pane action, a matched skill with an
+ * No routing when the user named a tool, pinned a step, said "without roles" /
+ * 「ロールなしで」, has an api-call step, a ClosePaw / social-post /
+ * browser-pane action, a matched skill with an
  * executable plan, asked for autonomous mode, or roles are unavailable.
  * Routed agents are never autonomous.
  *
@@ -66,7 +66,6 @@ export type RoleRouteSkip =
   | 'monitor-team'
   | 'tool-explicit'
   | 'tool-pinned'
-  | 'antigravity'
   | 'api-call'
   | 'action'
   | 'skill-plan'
@@ -262,7 +261,6 @@ function skipReason(draft: ParsedAgentDraft, ctx: RoleRouteContext): RoleRouteSk
   const steps = (draft.orchestrationSteps ?? []).map(stepOf);
   if (steps.some((s) => s.apiCall)) return 'api-call';
   if (steps.some((s) => s.tool !== undefined || s.toolPinned === true)) return 'tool-pinned';
-  if (draft.antigravityRequested) return 'antigravity';
   const actions = [draft.action, ...(draft.actions ?? [])];
   if (actions.some((a) => a && (a.type === 'social-post' || a.type === 'browser-pane' || (a.type === 'intent' && a.intentMode === 'closepaw')))) {
     return 'action';
