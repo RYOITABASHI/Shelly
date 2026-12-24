@@ -18,6 +18,9 @@ All notable changes to Shelly are documented here. Format loosely follows
 
 ### Fixed
 
+- **The app no longer stalls for up to two minutes on a stuck command.** A
+  command could hang just before it started and hold up chat replies, the agent
+  list and other commands until its timeout.
 - **A damaged agent settings file no longer fails every agent run.** NUL bytes
   left in the file are removed at startup and on the next save, and the file is
   flushed to storage before it replaces the old one. A failed run without a

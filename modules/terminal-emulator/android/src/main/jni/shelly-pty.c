@@ -284,7 +284,11 @@ Java_expo_modules_terminalemulator_ShellyJNI_createSubprocess(
         struct sigaction sa;
         memset(&sa, 0, sizeof(sa));
         sa.sa_handler = SIG_DFL;
+        /* Not SIGSEGV: ART's sigaction() wrapper (libsigchain) logs a stack trace
+         * for it, which takes locks another thread may have held at fork(), and
+         * the child then hangs before exec. exec resets handlers by itself. */
         for (int s = 1; s < NSIG; s++) {
+            if (s == SIGSEGV) continue;
             sigaction(s, &sa, NULL);
         }
 
