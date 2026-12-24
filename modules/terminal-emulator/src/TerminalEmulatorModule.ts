@@ -620,15 +620,6 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   /** Owner only: forget every mark (the way out of 'unreadable' / 'overflow'). */
   resetAgentIngress?(): Promise<string>;
   getAgentIngressStatus?(mcpEverEnabled: boolean): Promise<string>;
-  /** Native primitive for LockPromptActivity's lock-screen bridge
-   *  (docs/superpowers/specs/2026-07-11-app-act-design.md §0.1): if the
-   *  device is already unlocked, resolves true immediately with no UI. If
-   *  locked, wakes the screen and shows a prompt over the keyguard asking
-   *  the user to unlock via the OS's own PIN/pattern/biometric challenge
-   *  (Shelly never sees the credential), then resolves true iff they
-   *  succeed before the internal timeout. Not wired into any RN UI in this
-   *  pass — for on-device testing of the primitive itself. */
-  debugTestLockPrompt?(): Promise<boolean>;
   returnToHome?(): Promise<void>;
   /**
    * MCP (Model Context Protocol) server (MCPBridge.kt /

@@ -165,7 +165,6 @@ const config: ExpoConfig & { android?: any } = {
     "./plugins/with-configuration-change-guard",
     "./plugins/with-foldable-density-refresh",
     "./plugins/with-agent-launch-queries",
-    "./plugins/with-remote-text-input",
     [
       "expo-video",
       {

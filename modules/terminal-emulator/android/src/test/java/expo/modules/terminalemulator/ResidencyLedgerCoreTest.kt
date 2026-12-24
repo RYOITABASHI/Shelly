@@ -333,17 +333,15 @@ class ResidencyLedgerCoreTest {
 
     @Test
     fun residencyGuardAuditLine() {
-        val line = IngressAuditWriter.buildResidencyGuardLine(1_764_300_000_000L, "overlay", "overlay_detected", null, 17)
+        val line = IngressAuditWriter.buildResidencyGuardLine(1_764_300_000_000L, "residency", "anchor_mismatch", "article-delivery")
         assertNotNull(line)
         val o = JSONObject(line!!)
         assertEquals("residency_guard", o.getString("kind"))
-        assertEquals("overlay", o.getString("action"))
-        assertEquals("overlay_detected", o.getString("code"))
-        assertEquals(17, o.getInt("valueLength"))
-        assertFalse(o.has("value"))
-        assertNotNull(IngressAuditWriter.buildResidencyGuardLine(1L, "residency", "anchor_mismatch", "article-delivery", null))
-        assertNull(IngressAuditWriter.buildResidencyGuardLine(1L, "residency", "anchor_mismatch", "council-executor", null))
-        assertNull(IngressAuditWriter.buildResidencyGuardLine(1L, "other", "overlay_detected", null, 1))
-        assertNull(IngressAuditWriter.buildResidencyGuardLine(1L, "residency", "anchor_mismatch", "unknown-svc", null))
+        assertEquals("residency", o.getString("action"))
+        assertEquals("anchor_mismatch", o.getString("code"))
+        assertEquals("article-delivery", o.getString("serviceId"))
+        assertNull(IngressAuditWriter.buildResidencyGuardLine(1L, "residency", "anchor_mismatch", "council-executor"))
+        assertNull(IngressAuditWriter.buildResidencyGuardLine(1L, "overlay", "overlay_detected", null))
+        assertNull(IngressAuditWriter.buildResidencyGuardLine(1L, "residency", "anchor_mismatch", "unknown-svc"))
     }
 }

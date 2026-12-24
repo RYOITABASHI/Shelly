@@ -10,7 +10,7 @@
     <item name="android:colorAccent">#30D5FF</item>
   </style>
 
-  <!-- LockPromptActivity's theme (docs/superpowers/specs/2026-07-11-app-act-design.md
+  <!-- McpLockScreenApprovalActivity's theme (docs/superpowers/specs/2026-07-11-app-act-design.md
        §0.1's lock-screen bridge). Deliberately NOT ShellyScouterPromptTheme:
        that one is translucent + undimmed, tuned for a small dialog-style
        prompt over an already-foregrounded app. A lock-screen prompt needs

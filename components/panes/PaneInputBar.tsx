@@ -22,7 +22,6 @@ import { KEY_BAR_HEIGHT } from '@/lib/layout-constants';
 import { usePanelBackground } from '@/hooks/use-panel-background';
 import { useTheme } from '@/hooks/use-theme';
 import { usePaneStore } from '@/store/pane-store';
-import TerminalEmulator from '@/modules/terminal-emulator/src/TerminalEmulatorModule';
 import { insertQuoteIntoDraft } from '@/lib/quote-to-ai';
 import { logInfo } from '@/lib/debug-logger';
 
@@ -30,12 +29,7 @@ type Props = {
   placeholder?: string;
   onSubmit: (text: string) => void;
   onAttach?: () => void;
-  /** REMOTE-INPUT-001: this pane's leaf id (from PaneIdContext). When set,
-   *  the input bar listens for the native `onRemoteTextInput` event and
-   *  inserts the received text at the cursor — but only while this pane is
-   *  the focused one (usePaneStore.focusedPaneId), so an adb-triggered
-   *  broadcast lands in whichever AI/Browser/Markdown pane the user is
-   *  actually looking at, not every mounted PaneInputBar at once. */
+  /** This pane's leaf id (from PaneIdContext); routes "Quote to AI" text. */
   paneId?: string;
   /** Vision v1.1 (Fable5, 2026-08-29): a staged image (AIPane.tsx) shown as
    *  a small thumbnail strip above the pill, with its own remove button.
@@ -98,7 +92,7 @@ export default function PaneInputBar({
   const pillBg = usePanelBackground(C.bgSurface);
   const disabledBg = usePanelBackground(C.bgSidebar);
 
-  // REMOTE-INPUT-001: last-known cursor position, tracked passively via
+  // Last-known cursor position, tracked passively via
   // onSelectionChange (the `selection` prop is intentionally left
   // uncontrolled — controlling it every render fights normal typing on RN).
   // Falls back to "append at end" if the user never focused/selected in
@@ -106,22 +100,6 @@ export default function PaneInputBar({
   const selectionRef = useRef({ start: 0, end: 0 });
   const textRef = useRef('');
   textRef.current = text;
-
-  useEffect(() => {
-    if (!paneId) return;
-    const sub = TerminalEmulator.addListener('onRemoteTextInput', (event: { text: string }) => {
-      if (usePaneStore.getState().focusedPaneId !== paneId) return;
-      const current = textRef.current;
-      const { start, end } = selectionRef.current;
-      const from = Math.min(Math.max(start, 0), current.length);
-      const to = Math.min(Math.max(end, from), current.length);
-      const next = current.slice(0, from) + event.text + current.slice(to);
-      const cursor = from + event.text.length;
-      selectionRef.current = { start: cursor, end: cursor };
-      setText(next);
-    });
-    return () => sub.remove();
-  }, [paneId]);
 
   // "Quote to AI": claim a terminal selection queued for this pane. Runs on
   // mount too, so a pane opened by the quote itself picks it up. While the

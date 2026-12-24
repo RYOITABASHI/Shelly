@@ -103,13 +103,8 @@ class TerminalEmulatorModule : Module() {
         // the native `shelly closepaw` queue owner).
         internal fun sanitizeClosePawGoal(raw: String?): String = ClosePawHandoff.sanitizeGoal(raw)
 
-        // REMOTE-INPUT-001: RemoteTextInputReceiver is a manifest-registered
-        // BroadcastReceiver, not itself a live Module instance — it has no
-        // access to sendEvent(). This WeakReference is set in OnCreate below
-        // (rewired on every Module re-instantiation, same as the session
-        // emitEvent rewiring a few lines down) so the receiver can forward
-        // adb-injected text into JS. WeakReference (not a hard reference) so
-        // this never keeps a dead Module instance alive after an RN reload.
+        // The live Module instance, rebound in OnCreate on every
+        // re-instantiation. Weak so an RN reload never keeps a dead one alive.
         @Volatile
         private var activeInstanceRef: WeakReference<TerminalEmulatorModule>? = null
 
@@ -119,20 +114,6 @@ class TerminalEmulatorModule : Module() {
             // Fail closed (hold the intent) when the lifecycle is not visible.
             val state = (activity as? LifecycleOwner)?.lifecycle?.currentState ?: return null
             return activity.takeIf { state.isAtLeast(Lifecycle.State.RESUMED) }
-        }
-
-        /**
-         * Called from [RemoteTextInputReceiver.onReceive]. Returns false (and
-         * drops the text) if no Module instance is currently bound to a live
-         * React context — this feature targets whatever's currently focused
-         * on-screen, which requires the app to already be running/foregrounded,
-         * so silently dropping when it isn't is the correct behavior rather
-         * than queuing for later delivery.
-         */
-        fun emitRemoteTextInput(text: String): Boolean {
-            val instance = activeInstanceRef?.get() ?: return false
-            instance.emitEvent("onRemoteTextInput", mapOf("text" to text))
-            return true
         }
     }
 
@@ -621,7 +602,7 @@ class TerminalEmulatorModule : Module() {
         Name("TerminalEmulator")
 
         Events(
-            "onSessionOutput", "onSessionExit", "onTitleChanged", "onBell", "onResize", "onScouterEvent", "onRemoteTextInput",
+            "onSessionOutput", "onSessionExit", "onTitleChanged", "onBell", "onResize", "onScouterEvent",
             // ImeInsetsWatcher — real IME window inset (px), see ImeInsetsWatcher.kt.
             "onImeInsets",
             // Attended-run keep-alive tick (startAgentKeepAlive).
@@ -633,10 +614,6 @@ class TerminalEmulatorModule : Module() {
         // from before an RN reload would keep calling a stale sendEvent that
         // no longer reaches JS, and the UI would appear to freeze.
         OnCreate {
-            // REMOTE-INPUT-001: rebind the WeakReference every time a Module
-            // instance is (re-)created, same rationale as the session rewiring
-            // right below — an RN reload creates a new Module instance and the
-            // old one's sendEvent no longer reaches JS.
             activeInstanceRef = WeakReference(this@TerminalEmulatorModule)
             // STOP-ALL that survived a restart keeps both approval switches off.
             appContext.reactContext?.let { runCatching { IngressHaltCoordinator.reconcile(it) } }
@@ -1728,17 +1705,6 @@ class TerminalEmulatorModule : Module() {
                     ?.deleteNotificationChannel("shelly_dm_reply_test")
             }
             null
-        }
-
-        // Testable native primitive for LockPromptActivity's lock-screen
-        // bridge. Deliberately not wired into any RN UI/debug button in this
-        // pass — this exists so the ensureUnlocked() blocking path can be
-        // exercised on-device independent of any production call site.
-        AsyncFunction("debugTestLockPrompt") {
-            val context = appContext.reactContext ?: return@AsyncFunction false
-            val result = LockPromptActivity.ensureUnlocked(context)
-            Log.i("TerminalEmulator", "debugTestLockPrompt: result=$result")
-            result
         }
 
         OnActivityEntersForeground {

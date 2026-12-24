@@ -190,7 +190,7 @@ object ResidencyLedger {
     private fun onAnchorMismatch(context: Context, svc: String) {
         Log.w(TAG, "$svc: residency file tail does not match the anchor (truncated or replaced)")
         val first = synchronized(this) { mismatchAudited.add(svc) }
-        if (first && !IngressAuditWriter.appendResidencyGuardLine(context, "residency", "anchor_mismatch", svc, null)) {
+        if (first && !IngressAuditWriter.appendResidencyGuardLine(context, "residency", "anchor_mismatch", svc)) {
             Log.w(TAG, "$svc: anchor mismatch audit line not written")
         }
     }
@@ -335,7 +335,7 @@ object ResidencyLedger {
                         val v = verifyOnDevice(app, svc) ?: continue
                         Log.i(TAG, "$svc: residency verify lines=${v.lines} chainOk=${v.chainOk} brokenAt=${v.brokenAtSeq} macOk=${v.macOk} macBad=${v.macBad} anchorOk=${v.anchorOk}")
                         if (!v.chainOk || v.macBad > 0 || v.anchorOk == false) {
-                            IngressAuditWriter.appendResidencyGuardLine(app, "residency", "verify_failed", svc, null)
+                            IngressAuditWriter.appendResidencyGuardLine(app, "residency", "verify_failed", svc)
                         }
                     }
                 } catch (e: Throwable) {
