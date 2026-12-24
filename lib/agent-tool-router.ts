@@ -41,6 +41,18 @@ export interface AgentRouteResolution {
   decision: AgentRouteDecision;
 }
 
+const WRITING_RE =
+  /書いて|作文|下書き|文章|文面|挨拶|あいさつ|俳句|短歌|ひな形|雛形|テンプレ|アイデア|アイディア|考えて|提案|励まし|リマインド|思い出させ|\b(?:write|draft|compose|poem|haiku|story|template|ideas?|brainstorm|remind)\b/i;
+// Anything the local model could only invent: files, commands, device state, live facts.
+const NEEDS_TOOLS_RE =
+  /[~\w.]*\/[\w.~-]+|https?:|`|\.\w{2,4}\b|ファイル|フォルダ|ディレクトリ|(?<!ブ)ログ|コマンド|スクリプト|実行|起動|再起動|削除|消して|移動|コピー|バックアップ|整理|インストール|更新|確認|チェック|監視|調べ|読んで|開いて|送信|送って|保存|ディスク|容量|バッテリー|電池|メモリ|ストレージ|カレンダー|予定[をはが]|メール|連絡先|写真|画像|スクショ|スクリーンショット|現在地|位置情報|天気|気温|株価|為替|価格|サイト|サーバ|\b(?:cpu|files?|folders?|director(?:y|ies)|logs?|commands?|scripts?|run|execute|delete|remove|move|copy|back ?up|save|install|update|check|monitor|read|open|send|disk|storage|battery|memory|calendar|schedule|e-?mails?|inbox|contacts?|photos?|images?|screenshots?|location|weather|temperature|stocks?|prices?|sites?|websites?|servers?|uptime|git|repo)\b/i;
+
+/** A task whose whole result is text the model writes itself. Unsure = false. */
+export function isPlainWriting(prompt: string): boolean {
+  const { needsWeb, needsSearch, collects } = detectRouteSignals(prompt);
+  return WRITING_RE.test(prompt) && !NEEDS_TOOLS_RE.test(prompt) && !needsWeb && !needsSearch && collects !== true;
+}
+
 export function suggestTool(prompt: string): ToolSuggestion {
   const lower = prompt.toLowerCase();
 
@@ -77,16 +89,13 @@ export function suggestTool(prompt: string): ToolSuggestion {
     };
   }
 
-  // Default: on-device, so a new agent works without a network, an account or
-  // a key. Not for a task that needs live information (a local model would make
-  // it up), one the scorer finds too heavy, or a device without a model.
-  const signals = detectRouteSignals(prompt);
-  const needsLiveInfo = signals.needsWeb || signals.needsSearch || signals.collects === true;
-  if (!needsLiveInfo && !localModelKnownMissing() && scoreRoutes(prompt).tool.type === 'local') {
+  // Default for writing: on-device, so the agent works without a network, an
+  // account or a key. Not one the scorer finds too heavy, or without a model.
+  if (isPlainWriting(prompt) && !localModelKnownMissing() && scoreRoutes(prompt).tool.type === 'local') {
     return {
       tool: { type: 'local' },
       label: 'Local LLM',
-      reason: 'General-purpose — runs on this device, no network needed',
+      reason: 'Writing — runs on this device, no network needed',
     };
   }
 

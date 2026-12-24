@@ -3165,10 +3165,6 @@ export function useAIPaneDispatch(paneIdRaw: string) {
             // unconditional overwrite.
             // A longform chain is never autonomous (the executor refuses one).
             draft.autonomous = !draft.longform && (draft.autonomous || agentResult.data?.autonomous === true);
-            if (draft.autonomous && agentResult.data?.suggestion?.tool) {
-              draft.tool = agentResult.data.suggestion.tool;
-              draft.toolLabel = agentResult.data.suggestion.label ?? draft.toolLabel;
-            }
             // `shelly agent add`: stamp the request id on THIS draft only (it
             // survives slot-fill/patch because those copy the draft), so the
             // binding + shell-readable summary can never cover another draft.
