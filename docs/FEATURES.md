@@ -211,7 +211,7 @@ Currently registered:
 <details>
 <summary><strong>Settings, API Keys, Background Agents</strong></summary>
 
-- **Companion / Developer split** — the gear-icon Settings sheet shows only companion-relevant sections by default (Display, Wallpaper, Language, Agents, API Keys, Companion Memory, Social Connectors, DM Pairing, Updates, Codex Login, Recovery); Doctor, Integrations (MCP/llama.cpp), Webhook Allowlist, Scouter, and Reset live one tap away behind a single **Developer** row — same "still there, not primary" philosophy as the Sidebar split above.
+- **Companion / Developer split** — the gear-icon Settings sheet shows only companion-relevant sections by default (Display, Wallpaper, Language, Agents, API Keys, Companion Memory, Social Connectors, DM Pairing, Updates, Codex Login, Recovery); Doctor, Integrations (llama.cpp), Webhook Allowlist, Scouter, and Reset live one tap away behind a single **Developer** row — same "still there, not primary" philosophy as the Sidebar split above.
 - **Companion Memory** — view, edit, or delete what Shelly's companion journal has automatically recorded from your conversations, plus the shared `_global` notes — reachable even with zero registered agents.
 - **Inline API key editor** — Gemini / Cerebras / Groq / Perplexity / OpenRouter and local/OpenAI-compatible API keys in the Settings dropdown with masked display and per-row `EDIT / CLEAR / SAVE / CANCEL`. Keys live in `expo-secure-store`.
 - **Settings TUI** — full settings also accessible via a terminal-style text UI

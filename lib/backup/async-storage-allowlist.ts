@@ -22,7 +22,7 @@ export const ASYNC_STORAGE_RESTORE_ALLOWLIST: readonly string[] = Object.freeze(
   'shelly_ai_pane_conversations',
   'shelly_agent_chat_dismissed_sessions',
   'shelly_agent_chat_session_titles',
-  '@shelly/mcp-servers',
+  '@shelly/mcp-servers', // written by older builds; harmless
   '@shelly/snippets',
   '@shelly/snippets_sort',
   // zustand persist names

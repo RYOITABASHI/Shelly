@@ -277,7 +277,6 @@ first-time contributor が最も迷うのは「状態がどこにあるか」。
 | `savepoint-store` | auto-savepoint のコミット履歴 | ✅ |
 | `preview-store` | Preview ペインの表示ファイルパス | — |
 | `execution-log-store` | コマンド実行ログ | — |
-| `mcp-store` | MCP サーバー接続状態 | ✅ |
 | `usage-store` | API使用量トラッキング | ✅ |
 
 **2026-08-10 削除**: `workspace-store`（リポジトリごとのワークスペース分離、UIから未参照の実質デッドストア）・`arena-store`（Arena モード比較、フック呼び出し箇所ゼロ）・`plan-store`（AIプランカード、フック呼び出し箇所ゼロ）・`chat-store`（旧チャット画面用、chelly/ 削除後は完全デッド）をコード監査で削除。`chat-store.ts`が定義していた`ChatMessage`/`ChatAgent`等の型のみ、他ファイル（`AIPane.tsx`、`use-ai-pane-dispatch.ts`、`ai-pane-store.ts`ほか）から実際に参照されていたため`store/types.ts`へ移設済み。ストア本体（`create()`フックと永続化ロジック）とそれ以外の型は削除。

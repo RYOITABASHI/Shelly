@@ -31,7 +31,6 @@ import { isValidSlug, MAX_SLUG_TABLE } from '@/lib/hayato-chat-link';
 import { useI18n, useTranslation } from '@/lib/i18n';
 import { colors as C, fonts as F, sizes as S, radii as R } from '@/theme.config';
 import { withAlpha } from '@/lib/theme-utils';
-import { McpSectionWrapper } from '@/components/settings/McpSectionWrapper';
 import { LlamaCppSectionWrapper } from '@/components/settings/LlamaCppSectionWrapper';
 import { ModalHeader } from '@/components/settings/ModalHeader';
 import { applyThemePreset, applyUiFont, themePresets } from '@/lib/theme-presets';
@@ -127,7 +126,6 @@ function borderedChromeStyle(alpha = 1) {
 
 export function SettingsDropdown({ visible, onClose, onOpenBuilds }: Props) {
   const { t } = useTranslation();
-  const [mcpOpen, setMcpOpen] = useState(false);
   const [llamaOpen, setLlamaOpen] = useState(false);
   // G2-P3 (2026-08-25, Fable5 design consult): the companion/developer split
   // reuses this exact drill-down pattern as its 3rd instance — a sibling
@@ -144,12 +142,11 @@ export function SettingsDropdown({ visible, onClose, onOpenBuilds }: Props) {
 
   // Stable identities so React.memo on UpdatesSection/IntegrationsSection
   // actually skips re-render when this component re-renders for an unrelated
-  // reason (e.g. mcpOpen/llamaOpen toggling) — an inline arrow literal here
+  // reason (e.g. llamaOpen toggling) — an inline arrow literal here
   // would defeat memo on every render since its identity changes each time.
   const handleOpenBuilds = React.useCallback(() => {
     onOpenBuilds?.();
   }, [onOpenBuilds]);
-  const handleOpenMcp = React.useCallback(() => setMcpOpen(true), []);
   const handleOpenLlama = React.useCallback(() => setLlamaOpen(true), []);
   const handleOpenDev = React.useCallback(() => setDevOpen(true), []);
   const handleCloseDev = React.useCallback(() => setDevOpen(false), []);
@@ -245,22 +242,13 @@ export function SettingsDropdown({ visible, onClose, onOpenBuilds }: Props) {
           onClose={handleCloseDev}
           scouterVisible={devOpen}
           onCloseAllForMonitor={handleCloseAllSettingsForMonitor}
-          onOpenMcp={handleOpenMcp}
           onOpenLlama={handleOpenLlama}
         />
       </Modal>
 
-      {/* mcp/llama must mount AFTER devOpen's Modal (RN Modal z-order is
-          mount order) so opening either from inside the developer screen
+      {/* llama must mount AFTER devOpen's Modal (RN Modal z-order is
+          mount order) so opening it from inside the developer screen
           stacks correctly above it instead of behind. */}
-      <Modal
-        visible={mcpOpen}
-        animationType="slide"
-        onRequestClose={() => setMcpOpen(false)}
-      >
-        <McpSectionWrapper onClose={() => setMcpOpen(false)} />
-      </Modal>
-
       <Modal
         visible={llamaOpen}
         animationType="slide"
@@ -280,13 +268,11 @@ function DeveloperSettingsScreen({
   onClose,
   scouterVisible,
   onCloseAllForMonitor,
-  onOpenMcp,
   onOpenLlama,
 }: {
   onClose: () => void;
   scouterVisible: boolean;
   onCloseAllForMonitor: () => void;
-  onOpenMcp: () => void;
   onOpenLlama: () => void;
 }) {
   const { t } = useTranslation();
@@ -295,7 +281,7 @@ function DeveloperSettingsScreen({
       <ModalHeader title={t('settings.developer_title')} onClose={onClose} />
       <ScrollView style={styles.devScreenBody} removeClippedSubviews>
         <DoctorSection />
-        <IntegrationsSection onOpenMcp={onOpenMcp} onOpenLlama={onOpenLlama} />
+        <IntegrationsSection onOpenLlama={onOpenLlama} />
         <WebhookHostAllowlistSection />
         <HayatoChatSlugsSection />
         <ScouterSection visible={scouterVisible} onCloseSettings={onCloseAllForMonitor} />
@@ -330,7 +316,7 @@ const DeveloperSettingsRow = React.memo(function DeveloperSettingsRow({ onPress 
 // every section's whole subtree. React.memo is cheap/safe defense-in-depth
 // here even though a sibling's local state change shouldn't normally cascade
 // up in React — it guards the one case that does cascade: the parent
-// SettingsDropdown itself re-rendering (e.g. mcpOpen/llamaOpen toggling).
+// SettingsDropdown itself re-rendering (e.g. llamaOpen toggling).
 const UpdatesSection = React.memo(function UpdatesSection({ onOpenBuilds }: { onOpenBuilds: () => void }) {
   const { t } = useTranslation();
   return (
@@ -529,26 +515,13 @@ const ScouterSection = React.memo(function ScouterSection({ visible, onCloseSett
 });
 
 const IntegrationsSection = React.memo(function IntegrationsSection({
-  onOpenMcp,
   onOpenLlama,
 }: {
-  onOpenMcp: () => void;
   onOpenLlama: () => void;
 }) {
   const { t } = useTranslation();
   return (
     <Section title={t('integrations.title')}>
-      <Pressable
-        style={[styles.integrationRow, borderedChromeStyle()]}
-        onPress={onOpenMcp}
-        accessibilityRole="button"
-        accessibilityLabel={t('integrations.open_mcp_a11y')}
-      >
-        <MaterialIcons name="extension" size={13} color={C.text2} />
-        <Text style={[styles.integrationLabel, { color: C.text1 }]}>MCP Servers</Text>
-        <View style={{ flex: 1 }} />
-        <MaterialIcons name="chevron-right" size={14} color={C.text3} />
-      </Pressable>
       <Pressable
         style={[styles.integrationRow, borderedChromeStyle()]}
         onPress={onOpenLlama}
