@@ -66,7 +66,7 @@ The AI pane can already see your terminal. That's the one thing a general chat a
 
 **You can remove one message without clearing the thread.** Long-press any message bubble in the AI pane and confirm **Delete**. Only that individual message is removed from the conversation.
 
-**`@mention` picks who answers.** By default, Shelly routes your message to whichever configured provider fits the task. If you want a specific one, say so: `@gemini`, `@cerebras`, `@perplexity`, `@openrouter`, or `@local` for the on-device model. There's also `@team`, which fans the same prompt out to every provider you have configured at once — useful for comparing answers, but it spends credits on all of them simultaneously with no confirmation step, so use it deliberately. (Groq is configurable as a provider and powers voice transcription, but it isn't wired to its own `@groq` mention yet.)
+**`@mention` picks who answers.** By default, Shelly routes your message to whichever configured provider fits the task. If you want a specific one, say so: `@gemini`, `@cerebras`, `@perplexity`, `@openrouter`, or `@local` for the on-device model. (Groq is configurable as a provider and powers voice transcription, but it isn't wired to its own `@groq` mention yet.)
 
 **It reads your terminal, not your intentions.** In a split layout with more than one terminal, it prefers the one immediately to its left, then whichever terminal is currently focused, then the first one — keep the terminal you're asking about visually adjacent to the AI pane if you're running more than one shell.
 

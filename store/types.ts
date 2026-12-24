@@ -433,8 +433,7 @@ export type AppSettings = {
   agentTopicFolder?: string;
   /** Base path when agentOutputTarget === 'custom'. */
   agentCustomPath?: string;
-  // ─── @team Table ────────────────────────────────────────────────────────────
-  /** @teamに参加させるエージェントのON/OFF */
+  /** Which agents the AI pane offers. */
   teamMembers: {
     gemini: boolean;
     codex: boolean;
@@ -443,8 +442,6 @@ export type AppSettings = {
     perplexity: boolean;
     local: boolean;
   };
-  /** ファシリテーターの優先順位（先頭が最優先） */
-  teamFacilitatorPriority: Array<'local' | 'gemini' | 'cerebras' | 'groq' | 'codex' | 'perplexity'>;
   /** Codex CLIコマンド名 (default: codex) */
   codexCmd?: string;
   // ─── Default Agent ─────────────────────────────────────────────────────────
@@ -1527,7 +1524,7 @@ export interface AgentOrchestrationConfig {
 // dispatch.ts, and store/ai-pane-store.ts, so they were preserved here rather than deleted
 // along with the store body.
 
-export type ChatAgent = 'local' | 'gemini' | 'groq' | 'cerebras' | 'perplexity' | 'team' | 'git' | 'codex';
+export type ChatAgent = 'local' | 'gemini' | 'groq' | 'cerebras' | 'perplexity' | 'git' | 'codex';
 
 export type CommandExecution = {
   command: string;
