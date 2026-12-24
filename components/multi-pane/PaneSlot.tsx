@@ -24,6 +24,7 @@ import { colors as C, fonts as F, sizes as S, padding as P, radii as R } from '@
 import { createThemedStyles } from '@/lib/themed-stylesheet';
 import { withAlpha } from '@/lib/theme-utils';
 import { usePanelBackground } from '@/hooks/use-panel-background';
+import { resolveCompanionBrain } from '@/lib/companion-brain';
 import { getAiPaneAgentMeta, getEnabledAiPaneAgents, isAiPaneAgent } from '@/lib/ai-pane-agents';
 import { useTranslation } from '@/lib/i18n';
 import { getThreadAgentId, subscribeThreadAgent } from '@/lib/agent-thread-selection';
@@ -107,7 +108,11 @@ const PaneSlotInner = ({ leafId, tab, onChangeTab, onRemove, onSplitH, onSplitV,
   const aiPaneAgent = isAiPaneAgent(boundAgent) ? boundAgent : null;
   const aiPaneAgentMeta = aiPaneAgent ? getAiPaneAgentMeta(aiPaneAgent) : null;
   const aiPaneAgentColor = aiPaneAgentMeta?.color ?? C.text2;
-  const aiPaneAgentLabel = aiPaneAgentMeta?.label ?? 'Agent';
+  // "Local" alone promises the phone answers, so say so when a cloud key does.
+  const localUsesCloud = useSettingsStore((s) => resolveCompanionBrain(s.settings) !== 'local');
+  const aiPaneAgentLabel = aiPaneAgent === 'local' && localUsesCloud
+    ? 'Local+Cloud'
+    : aiPaneAgentMeta?.label ?? 'Agent';
   // "Grok Bot"-style named-teammate threads (2026-09-20): a pane pinned to a
   // background Agent's own chat thread shows that agent's name instead of the
   // provider switcher, and tapping the badge does nothing — this pane's

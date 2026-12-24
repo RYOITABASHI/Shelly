@@ -18,10 +18,10 @@
  *  - classification/routing that is local-only by design elsewhere in the
  *    app (e.g. lib/agent-router-scoring.ts).
  *
- * Cascade order when `companionBrainMode` is 'auto' (the default): Cerebras
- * → Groq → Gemini → OpenRouter → local. 'local-only' always returns 'local'
- * regardless of which keys are configured — the explicit opt-out to
- * byte-identical pre-Design-C behavior.
+ * 'local-only' (the default since 2026-12-24) always returns 'local',
+ * whichever keys are saved: a pane labelled "Local" must not send the
+ * conversation off the phone just because a key exists. 'auto' is the opt-in;
+ * its order is Cerebras → Groq → Gemini → OpenRouter → local.
  */
 import type { AppSettings } from '@/store/types';
 
@@ -33,15 +33,22 @@ function hasKey(key: string | undefined | null): boolean {
 }
 
 export function resolveCompanionBrain(settings: AppSettings): CompanionBrainProvider {
-  if (settings.companionBrainMode === 'local-only') {
-    return 'local';
-  }
+  if (settings.companionBrainMode !== 'auto') return 'local';
 
-  // 'auto' (default, including when the field is absent on an older
-  // persisted settings blob — see settings-store.ts's DEFAULT_SETTINGS).
   if (hasKey(settings.cerebrasApiKey)) return 'cerebras';
   if (hasKey(settings.groqApiKey)) return 'groq';
   if (hasKey(settings.geminiApiKey)) return 'gemini';
   if (hasKey(settings.openrouterApiKey)) return 'openrouter';
   return 'local';
+}
+
+/**
+ * The settings a helper call made on behalf of a pane may use (capability
+ * answers, agent-registration turns). Those helpers try every cloud key they
+ * are given before the phone, so a "Local" pane gets none unless the user
+ * opted in with 'auto'. A pane set to a cloud provider is unchanged.
+ */
+export function settingsForPaneAgent<T extends AppSettings>(agent: string, settings: T): T {
+  if (agent !== 'local' || settings.companionBrainMode === 'auto') return settings;
+  return { ...settings, cerebrasApiKey: '', groqApiKey: '', geminiApiKey: '', openrouterApiKey: '' };
 }

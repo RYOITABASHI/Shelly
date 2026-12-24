@@ -52,6 +52,9 @@ export function postAgentRunStartedNotice(agentId: string, agentName: string): v
     role: 'assistant',
     content: `${agentName}: ⏳ Running`,
     timestamp: now,
+    // App-written status line: kept out of prompt history and the journal, or
+    // a small model repeats "⏳ Running" as its own reply.
+    flowTurn: true,
   });
 }
 

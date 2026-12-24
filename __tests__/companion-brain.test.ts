@@ -2,7 +2,7 @@
  * lib/companion-brain.ts — Fable5 quality-floor Design C (2026-08-28).
  * Pure-function unit tests: no store, no network, no mocks needed.
  */
-import { resolveCompanionBrain } from '@/lib/companion-brain';
+import { resolveCompanionBrain, settingsForPaneAgent } from '@/lib/companion-brain';
 import type { AppSettings } from '@/store/types';
 
 function makeSettings(overrides: Partial<AppSettings>): AppSettings {
@@ -81,8 +81,24 @@ describe('resolveCompanionBrain', () => {
     expect(resolveCompanionBrain(settings)).toBe('gemini');
   });
 
-  it('undefined companionBrainMode (older persisted settings) behaves like auto', () => {
+  it('undefined companionBrainMode stays on the device', () => {
     const settings = makeSettings({ companionBrainMode: undefined, groqApiKey: 'sk-groq' });
-    expect(resolveCompanionBrain(settings)).toBe('groq');
+    expect(resolveCompanionBrain(settings)).toBe('local');
+  });
+});
+
+describe('settingsForPaneAgent', () => {
+  const keys = { cerebrasApiKey: 'c', groqApiKey: 'g', geminiApiKey: 'm', openrouterApiKey: 'o' };
+
+  it('hands a Local pane no cloud key unless the user opted in', () => {
+    const local = settingsForPaneAgent('local', makeSettings({ ...keys, companionBrainMode: 'local-only' }));
+    expect([local.cerebrasApiKey, local.groqApiKey, local.geminiApiKey, local.openrouterApiKey]).toEqual(['', '', '', '']);
+    const optedIn = makeSettings({ ...keys, companionBrainMode: 'auto' });
+    expect(settingsForPaneAgent('local', optedIn)).toBe(optedIn);
+  });
+
+  it('leaves a cloud pane alone', () => {
+    const settings = makeSettings({ ...keys, companionBrainMode: 'local-only' });
+    expect(settingsForPaneAgent('groq', settings)).toBe(settings);
   });
 });

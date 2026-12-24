@@ -27,7 +27,7 @@
 3. **残る唯一の細い望み**: bug #117 (2026-04-21) は **claude 2.1.116 + 自前 patch musl** で `--print OK` 成功と記録。今回は **2.1.174 + stock musl 1.2.6**。差分は (i) claude/Bun バージョン (ii) musl ビルド。→ 次に試すなら **古い claude (2.1.116 近辺) を同手順で**動かし、「Bun のどのバージョンから Android 起動が壊れたか」を二分探索するのが唯一の前進方向。ただし版を古く pin する運用コストは大 (DEFERRED の version pin 議論参照)。
 4. **観測基盤の層1 (経路切り分け) はこの結果で一部前倒し達成**: 「公式バイナリ経路」セルが ❌ で確定 → exit 1 切り分けは「extracted Node vs legacy cli.js」の 2 経路比較に集約してよい。
 
-**再現用アーティファクト** (PoC scratch、リポジトリ非追跡): ホスト `C:\Users\ryoxr\claude-poc\` (claude 242MB patched / ld-musl / busybox)、WSL `~/claude-poc/` (pristine package)、実機 `/data/local/tmp/{claude,ld,busybox}`。
+**再現用アーティファクト** (PoC scratch、リポジトリ非追跡): ホスト `C:\Users\<user>\claude-poc\` (claude 242MB patched / ld-musl / busybox)、WSL `~/claude-poc/` (pristine package)、実機 `/data/local/tmp/{claude,ld,busybox}`。
 
 ---
 

@@ -1,6 +1,6 @@
 # Fix Proposal — Blank screen on launch (New-Arch mismatch)
 
-Status: proposal for Codex implementation session. Read-only authored on baseline tree `C:\Users\ryoxr\Shelly` (older checkout than Codex's). Native `android/` differs between trees — see §6.
+Status: proposal for Codex implementation session. Read-only authored on baseline tree `C:\Users\<user>\Shelly` (older checkout than Codex's). Native `android/` differs between trees — see §6.
 
 ## 1. TL;DR
 

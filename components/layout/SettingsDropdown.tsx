@@ -1418,14 +1418,14 @@ const AgentsSection = React.memo(function AgentsSection({ visible }: { visible: 
   const widgetNoConfirm = useSettingsStore((s) => s.settings.widgetAgentRegistrationNoConfirm === true);
   // Fable5 quality-floor Design C (2026-08-28): which backend generates the
   // companion (default Shelly persona) thread's replies — see
-  // lib/companion-brain.ts's resolveCompanionBrain. ON (default) = 'auto':
+  // lib/companion-brain.ts's resolveCompanionBrain. OFF (default) =
+  // 'local-only': the companion never leaves the device. ON = 'auto':
   // cascades to a configured Cerebras/Groq/Gemini/OpenRouter key when one
-  // exists, falling back to the on-device model otherwise. OFF = 'local-only':
-  // byte-identical to pre-Design-C behavior, the companion never leaves the
-  // device. This only changes which backend ANSWERS the companion thread —
+  // exists, falling back to the on-device model otherwise. This only changes
+  // which backend ANSWERS the companion thread —
   // journal digestion (lib/companion-journal.ts) always stays on-device
   // regardless of this setting.
-  const companionBrainAuto = useSettingsStore((s) => (s.settings.companionBrainMode ?? 'auto') !== 'local-only');
+  const companionBrainAuto = useSettingsStore((s) => s.settings.companionBrainMode === 'auto');
   const outputTarget = useSettingsStore((s) => s.settings.agentOutputTarget ?? 'local');
   const vaultPath = useSettingsStore((s) => s.settings.agentVaultPath ?? '');
   const topicFolder = useSettingsStore((s) => s.settings.agentTopicFolder ?? '');
@@ -1536,15 +1536,15 @@ const AgentsSection = React.memo(function AgentsSection({ visible }: { visible: 
     updateSettings({ widgetAgentRegistrationNoConfirm: !widgetNoConfirm });
   };
 
-  // Companion brain routing (Design C). No informed-consent dialog like the
-  // opt-ins above — 'auto' is already the default (a configured cloud key
-  // means the user already opted into that provider for the AI Pane), so
-  // this toggle only lets them opt the companion thread specifically BACK
-  // OUT to on-device-only. No .env flush needed: read directly by
+  // Opt-in to cloud replies in a "Local" AI pane; the hint under the switch
+  // says what is sent. No .env flush needed: read directly by
   // hooks/use-ai-pane-dispatch.ts's resolveCompanionBrain call at dispatch
   // time, never baked into a generated script.
   const toggleCompanionBrainMode = () => {
-    updateSettings({ companionBrainMode: companionBrainAuto ? 'local-only' : 'auto' });
+    updateSettings({
+      companionBrainMode: companionBrainAuto ? 'local-only' : 'auto',
+      companionBrainLocalDefaultApplied: true,
+    });
   };
 
   const toggleExhaustion = async () => {

@@ -77,6 +77,6 @@ ffmpeg -i hero.mp4 -vf "fps=12,scale=900:-1:flags=lanczos" -loop 0 hero.gif
 ## 6. 残タスク（このブランチの外）
 
 - 実機テスト PASS 後 `integ/hermes-wave` → main マージ（fast-forward 推奨）→ in-app updater で配布確認。
-- ワークツリー/ブランチ整理: `worktree-agent-*`（約 10 本）、`policy-001`、`polish/nits` は全て integ に取り込み済み → マージ後に削除。PC 側 `C:\Users\ryoxr\Shelly-integ` ワークツリー（node_modules は junction）も削除。
+- ワークツリー/ブランチ整理: `worktree-agent-*`（約 10 本）、`policy-001`、`polish/nits` は全て integ に取り込み済み → マージ後に削除。PC 側 `C:\Users\<user>\Shelly-integ` ワークツリー（node_modules は junction）も削除。
 - 見送り（DEFERRED 済み or 要追記）: ML Kit Prompt API（Fold6 非対応見込み、minSdk 24→26 判断待ち）、Gemma 4 E2B 端末内 STT（3.8GB・llama.cpp server input_audio 500 issue）、POLICY-001 の既定 ON 化、Cerebras キーが HTTP 402（残高/無料枠切れの可能性、ユーザーに伝達済み）。
 - 引き継ぎスレッド: 明示的な「Xの結果をYに渡して」、エージェント削除時の `agent:<id>` スレッド掃除。

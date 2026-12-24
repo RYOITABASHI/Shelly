@@ -1,7 +1,7 @@
 {
   "name": "shelly-terminal",
   "version": "8.2.0",
-  "description": "AI-powered terminal IDE for Android",
+  "description": "Local-first runtime that lets AI agents use your Android phone safely: on-device terminal, scoped approvals, audit log, MCP.",
   "license": "GPL-3.0-or-later",
   "author": "RYO ITABASHI",
   "homepage": "https://github.com/RYOITABASHI/Shelly#readme",

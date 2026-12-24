@@ -639,6 +639,41 @@ describe('AI pane provider history depth', () => {
     ]);
   });
 
+  it('answers a Local pane on the phone even when a cloud key is saved', async () => {
+    const send = async (mode: 'auto' | 'local-only') => {
+      useSettingsStore.setState((s) => ({
+        settings: {
+          ...s.settings,
+          localLlmEnabled: true,
+          localLlmUrl: 'http://127.0.0.1:8080',
+          localLlmModel: 'qwen3.5-2b',
+          openrouterApiKey: 'sk-or-test',
+          companionBrainMode: mode,
+        },
+      }));
+      const { result } = setup();
+      await act(async () => {
+        await result.current.dispatch('hello there');
+      });
+    };
+    mockEnsureLocalLlmServerRunning.mockResolvedValue({ ok: true, status: 'already_running' });
+    mockOllamaChatStream.mockImplementation(async (_config, _messages, onChunk) => {
+      onChunk('local reply', false);
+      return { success: true, content: 'local reply' };
+    });
+    mockOpenRouterChatStream.mockImplementation(async (_key: string, _prompt: string, onChunk: (t: string, d: boolean) => void) => {
+      onChunk('cloud reply', false);
+      return { success: true, content: 'cloud reply' };
+    });
+
+    await send('local-only');
+    expect(mockOpenRouterChatStream).not.toHaveBeenCalled();
+    expect(mockOllamaChatStream).toHaveBeenCalledTimes(1);
+
+    await send('auto');
+    expect(mockOpenRouterChatStream).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the cloud route at eight prior turns', async () => {
     usePaneStore.setState({ paneAgents: { [PANE]: 'openrouter' } } as any);
     useSettingsStore.setState((s) => ({

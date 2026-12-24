@@ -31,7 +31,7 @@ import { geminiChatStream, geminiMultimodalStream, GEMINI_DEFAULT_MODEL } from '
 import { perplexitySearchStream, PERPLEXITY_DEFAULT_MODEL } from '@/lib/perplexity';
 import { cerebrasChatStream, CEREBRAS_DEFAULT_MODEL } from '@/lib/cerebras';
 import { openRouterChatStream, OPENROUTER_DEFAULT_MODEL } from '@/lib/openrouter';
-import { resolveCompanionBrain } from '@/lib/companion-brain';
+import { resolveCompanionBrain, settingsForPaneAgent } from '@/lib/companion-brain';
 import { checkOllamaConnection, ollamaChat, ollamaChatStream } from '@/lib/local-llm';
 import { handlePendingPolicyResetReply, handlePendingPolicyRevokeReply, handlePendingPolicyRuleReply, handlePendingTrustReply, handlePolicyIntent } from '@/lib/agent-policy-chat';
 // Side effect: wires the agent-roles seal (Keystore-backed SecureStore).
@@ -686,6 +686,12 @@ export function useAIPaneDispatch(paneIdRaw: string) {
 
       const store = useAIPaneStore.getState();
       const { settings } = useSettingsStore.getState();
+      // Read at call time: an `@mention` rebinds the pane partway through.
+      const helperLlmSettings = () => {
+        const current = useSettingsStore.getState().settings;
+        const bound = usePaneStore.getState().paneAgents[paneIdRaw];
+        return settingsForPaneAgent(isAiPaneAgent(bound) ? bound : pickDefaultAiPaneAgent(current), current);
+      };
 
       // Shared "draft is complete, decide how to present it" step — reused by
       // BOTH (a) the slot-fill resume branch below, once the last missing
@@ -967,14 +973,16 @@ export function useAIPaneDispatch(paneIdRaw: string) {
           isStreaming: true,
           streamingText: '',
         });
+        const helperSettings = helperLlmSettings();
         const capabilityConfig = {
-          groqApiKey: settings.groqApiKey,
+          groqApiKey: helperSettings.groqApiKey,
           groqModel: settings.groqModel,
-          geminiApiKey: settings.geminiApiKey,
+          geminiApiKey: helperSettings.geminiApiKey,
           geminiModel: settings.geminiModel,
-          cerebrasApiKey: settings.cerebrasApiKey,
+          cerebrasApiKey: helperSettings.cerebrasApiKey,
           cerebrasModel: settings.cerebrasModel,
-          localLlmEnabled: settings.localLlmEnabled,
+          // Same test as the chat reply itself: a server URL is enough.
+          localLlmEnabled: !!settings.localLlmUrl,
           localLlmUrl: settings.localLlmUrl,
           localLlmModel: settings.localLlmModel,
         };
@@ -1841,7 +1849,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
                 role: message.role as 'user' | 'assistant',
                 content: message.content,
               }));
-            const llmSettings = useSettingsStore.getState().settings;
+            const llmSettings = helperLlmSettings();
             const result = await runConversationalRegistrationTurn(
               [
                 { role: 'system', content: systemPrompt },
@@ -2458,7 +2466,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
           // let the conversational registrar recover using all of the partial
           // deterministic work accumulated so far. The first miss deliberately
           // keeps the familiar fixed-question retry.
-          const conversationalSettings = useSettingsStore.getState().settings;
+          const conversationalSettings = helperLlmSettings();
           if (conversationalSettings.agentConversationalRegistrationEnabled && attemptCount >= 1) {
             const connectors = useSettingsStore.getState().socialConnectors ?? [];
             const allowHighRiskActions =
@@ -3296,9 +3304,9 @@ export function useAIPaneDispatch(paneIdRaw: string) {
                   },
                   30_000,
                   {
-                    cerebrasApiKey: llmFallbackSettings.cerebrasApiKey,
+                    cerebrasApiKey: helperLlmSettings().cerebrasApiKey,
                     cerebrasModel: llmFallbackSettings.cerebrasModel,
-                    groqApiKey: llmFallbackSettings.groqApiKey,
+                    groqApiKey: helperLlmSettings().groqApiKey,
                     groqModel: llmFallbackSettings.groqModel,
                   },
                 );

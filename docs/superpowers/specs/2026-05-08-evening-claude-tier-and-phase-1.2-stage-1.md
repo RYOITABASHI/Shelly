@@ -77,7 +77,7 @@ Fallback chain: Custom Tabs → `Linking.openURL` → in-app Browser Pane. Move-
 
 ## Resume instructions (for the next session)
 
-The local working tree at `C:\Users\ryoxr\Shelly\.claude\worktrees\zen-hellman-2de212` is on this branch (`docs/handoff-build-841-evening`). All implementation work is committed and pushed; no uncommitted state.
+The local working tree at `C:\Users\<user>\Shelly\.claude\worktrees\zen-hellman-2de212` is on this branch (`docs/handoff-build-841-evening`). All implementation work is committed and pushed; no uncommitted state.
 
 ### From a fresh / different environment
 

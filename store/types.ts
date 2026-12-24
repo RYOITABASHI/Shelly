@@ -291,18 +291,20 @@ export type AppSettings = {
   openrouterModel?: string;
   // ─── Companion brain routing (Fable5 quality-floor Design C, 2026-08-28) ────
   /** Where the companion thread's (agent === 'local') response GENERATION
-   *  runs. 'auto' (default) = lib/companion-brain.ts's resolveCompanionBrain
+   *  runs. 'local-only' (default) = never leave the device. 'auto' (opt-in) =
+   *  lib/companion-brain.ts's resolveCompanionBrain
    *  cascades through configured cloud keys (Cerebras → Groq → Gemini →
    *  OpenRouter) and only falls back to the on-device model when none are
    *  configured (or the cloud call itself errors — single fallback-to-local
-   *  retry, no multi-provider cascade at dispatch time). 'local-only' = never
-   *  leave the device, byte-identical to pre-Design-C behavior. This only
+   *  retry, no multi-provider cascade at dispatch time). This only
    *  changes which backend GENERATES a companion reply — the companion
    *  THREAD identity (agent === 'local'), its memory/agent-intent intercepts,
    *  and its truncated history window are unaffected, and journal digestion
    *  (lib/companion-journal.ts's digestConversationForJournal) always stays
    *  on-device regardless of this setting. */
   companionBrainMode?: 'auto' | 'local-only';
+  /** The one-time move of a stored 'auto' to the on-device default has run. */
+  companionBrainLocalDefaultApplied?: boolean;
   // ─── Nacre Bridge (Shelly → Nacre IME context sharing, feature B) ──────────
   /** While Shelly is in the foreground, share a small sanitized slice of the
    *  current terminal context (cwd path segments, repo/branch, "safe"
