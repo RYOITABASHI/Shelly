@@ -14,7 +14,7 @@ Verified on a real Galaxy Z Fold6 (N=1):
 
 - Core terminal, multi-pane layout, AI Edit, file tree and git.
 - Unattended scheduled agent firing (AlarmManager), end to end.
-- Ask AI, Teach mode, one-shot schedules, sourced multi-step briefings, hand-off narration, IME-aware layout, live theme switching.
+- Ask AI, one-shot schedules, sourced multi-step briefings, hand-off narration, IME-aware layout, live theme switching.
 - Codex remote control: pairing, and running commands from the ChatGPT app.
 - A phone-app task from ChatGPT: `shelly closepaw --wait` → approval on the phone → ClosePaw on a background virtual display → result back in ChatGPT. Long multi-step goals are still unreliable.
 

@@ -36,7 +36,6 @@ const SYNCABLE_FILES: DotfileEntry[] = [
   { filename: 'shelly-theme.json', storageKey: '@shelly/theme', description: 'Theme selection' },
   { filename: 'shelly-custom-themes.json', storageKey: '@shelly/custom_themes', description: 'Custom themes' },
   { filename: 'shelly-locale.json', storageKey: '@shelly/locale', description: 'Language preference' },
-  { filename: 'shelly-workflows.json', storageKey: '@shelly/workflows', description: 'Workflows' },
 ];
 
 // ~/.shelly/agents/*.json is NOT exclusively agent metadata — dm-pairings.json

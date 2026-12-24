@@ -55,9 +55,8 @@ https://github.com/user-attachments/assets/ac89f1a9-fecc-4e58-bb37-b33421e862d2
 
 1. Schedule an agent in plain language: *"In 3 minutes, first search the web with Perplexity for the top 3 on-device AI news stories. Then summarize them with the local LLM. Finally, write a markdown briefing."*
 2. Meanwhile, a Python `JSONDecodeError` in the terminal: long-press it → **Ask AI** quotes it into the AI pane, and the on-device model (Qwen3.5-2B) explains the fix.
-3. `shelly teach start` → fix it by hand → `shelly teach stop` saves those steps as a reusable workflow (`shelly workflow run <name>`).
-4. The agent fires on its own — Perplexity → local LLM → markdown (sped up 16x in the clip) — and narrates each hand-off in its chat thread.
-5. Open the briefing: every item carries a citation, and a `## Sources` list is appended.
+3. The agent fires on its own — Perplexity → local LLM → markdown (sped up 16x in the clip) — and narrates each hand-off in its chat thread.
+4. Open the briefing: every item carries a citation, and a `## Sources` list is appended.
 
 <sub>Captioned and partly sped up (the agent run is shown at 16x).</sub>
 
@@ -222,9 +221,7 @@ Shelly's bundled AI CLI is **Codex**. **Claude Code** is one command away (`clau
 | `shelly-codex-diagnose` | Run deeper Codex smoke/canary/edit/patch diagnostics. |
 | `shelly-update-clis codex --check-only` | Probe the active Codex runtime. Runtime installs are normally driven by the Updates UI. |
 | `shelly-update-clis claude rollback` | Go back to the previous Claude Code version. The version you left is held, so an update does not bring it straight back. |
-| `shelly teach start [name]` / `stop` / `cancel` / `status` | Record the commands you run into a reusable workflow (see [Learning loop](#learning-loop)). |
 | `shelly install <pack>` / `shelly install --list` / `shelly uninstall <pack>` | Optional tool packs (`dev-tools`: python3, sqlite3, jq, make, gh; `editor-tools`: vim, tmux, nano, less, unzip, rg). Each release build pins the sha256 of its pack archives and verifies the download before installing it. Installed tools work offline and in already-open tabs. A missing pack tool prints `<cmd> is available: shelly install <pack>`; nothing downloads unless you run the command. Today these tools also ship inside the APK, so the packs only matter if a copy is missing. |
-| `shelly workflow list` / `show <name>` / `run <name>` / `delete <name>` | List, print, replay in the current terminal, or delete saved workflows. |
 | `shelly agent add "<request>"` / `show` / `confirm` / `reject` / `list` | **Experimental.** Ask Shelly to draft a new agent from plain language (the same flow as `@agent` in the AI pane); it prints the parsed summary. Nothing is registered until it is approved: in Shelly's chat, from its notification (device unlock required), or — if allowed in Settings — with `shelly agent confirm <requestId> <hash>` after you approved the summary. `list` shows registered agents (read-only). |
 | `shelly device <battery\|info\|clipboard\|notify\|toast\|vibrate\|tts\|share>` | Phone features for scripts, agents and Codex: battery and device info as JSON, clipboard, notifications, toast, vibration, text-to-speech and the share sheet (see [Phone features from the shell](#phone-features-from-the-shell)). |
 | `shelly codex pair` / `code` / `trust` / `untrust` / `status` / `stop` / `autostart` | **Experimental.** Host Codex remote control (`codex remote-control --no-daemon`) in this tab (or detached with `pair --background`) and print a pairing code with its expiry for the ChatGPT app's Codex; `code` prints a fresh code; `trust <dir>` marks a folder as a trusted Codex project so the app can open it, `untrust <dir>` removes it; `status` / `stop` manage the background host; `autostart off\|status` controls "Keep ChatGPT connected" (it can only be turned on in Settings). Needs a ChatGPT sign-in. |
@@ -342,7 +339,6 @@ No Termux install. No proot. No ttyd. No remote bridge. No cloud runner.
 | **Agent browser automation** | An agent can click, fill, or extract text from the page already open in the Browser pane — a deliberately narrow action set (no navigation, no arbitrary script injection), gated to an explicit page-URL allowlist and a per-action approval tap; page-derived output is always treated as untrusted at the next capability boundary. |
 | **Cross-pane intelligence** | Say "fix the error." AI reads your terminal, suggests a fix, one tap to run. Zero copy-paste. |
 | **Ask AI (quote to AI)** | Long-press terminal output → **Ask AI** in the selection menu quotes it into the AI pane's composer (single line as a blockquote, multi-line as a fenced block). It is only a draft — nothing is sent until you do — and it is never quoted into a masked/secret input. *On-device verified (Galaxy Z Fold6, N=1).* |
-| **Teach mode** | `shelly teach start <name>` records the commands you run in the terminal; `shelly teach stop` turns them into a saved workflow (`~/.shelly/workflows/<name>.sh`), dropping failed commands and secret-looking lines, without running anything. Conversion uses the on-device LLM by default (cloud only if you opt in), with a rule-based fallback. Replay with `shelly workflow run <name>`. *On-device verified (Galaxy Z Fold6, N=1).* |
 | **AI → Terminal insert** | Any AI-chat reply's fenced ` ```bash ` block gets an **Insert** button next to Copy — tap it and the code lands in the focused Terminal pane's input line (no auto-Enter, review before running); opens a new terminal and queues the insert if none is open. *On-device verified 2026-08-31.* |
 | **Nacre Bridge** | While Shelly is foregrounded, it shares sanitized live terminal context (cwd, git branch, a handful of safe recent-command terms — never raw commands or secrets) with [Nacre](https://github.com/RYOITABASHI/Nacre), the author's own Android IME, so its kana-kanji conversion can lean toward what you're actually doing; the context file is deleted the moment Shelly leaves the foreground. On Nacre's own side, its Dev Mode detects focus inside Shelly specifically and suppresses auto-punctuation conversion, defaulting its symbol panel to a programming tab instead. Requires Nacre installed; toggle in Settings → Nacre Bridge (on by default). *On-device verified 2026-08-31.* |
 | **AI Edit golden path** | Tap a file in the sidebar → preview it → hit `[✨ AI]` → describe the change → accept per hunk → the file is rewritten on disk, the preview reloads automatically. |
@@ -466,7 +462,6 @@ Registering an agent isn't a fixed form. When what you asked for is ambiguous, a
 Agents also get better with use, on-device, without a server:
 
 - **Skill distillation** — after a successful run, Shelly can distill it into a reusable "skill recipe" (a markdown file, GLOBAL across agents, not tied to the one that created it) and offers to save it; a later task that matches gets the recipe recalled and reused instead of solving the same problem from scratch. Nothing saves silently — you always see what would be kept.
-- **Teach mode** — `shelly teach start fix-config`, do the task by hand in the terminal, `shelly teach stop`: Shelly turns what you ran into a saved workflow script, keeping successful commands and `cd`s, dropping failed attempts and secret-looking lines, and grounding any LLM rewrite in the programs you actually ran. Conversion stays on the on-device LLM unless you allow cloud providers. `shelly workflow run fix-config` replays it in the current terminal, with every step visible.
 - **Skills catalog** — the Sidebar's **Browse Catalog** action fetches Shelly's first-party catalog of importable skill recipes, verifies each download, and places it in the same quarantine/review flow as a local skill import; catalog availability follows the published `skills-catalog-latest` release.
 - **Persistent memory** — agents can write and recall small facts across runs ("remember that…"). Per-agent writes now use the encrypted MEMORY-001 store by default, with the older markdown/Obsidian path retained as a fallback; shared `_global` writes still use that older path. See [Privacy](#privacy) for the current storage limits.
 
@@ -531,7 +526,6 @@ Full verification log with dates, devices, and evidence for every area: **[docs/
 | Nacre Bridge — live terminal context shared with the author's own Nacre IME, plus Nacre-side Dev Mode | ✅ on-device verified 2026-08-31 |
 | Agent social-post connectors — Bluesky, Discord, Slack, Telegram, Mastodon, Misskey, WordPress, X | ✅ Bluesky verified live end-to-end |
 | Ask AI — quote a terminal selection into the AI pane composer | ✅ verified on device (Galaxy Z Fold6, N=1) |
-| Teach mode — `shelly teach start/stop` → saved workflow → `shelly workflow run` | ✅ verified on device (Galaxy Z Fold6, N=1) |
 | Multi-step agent with a sourced briefing — Perplexity citations carried through, uncited claims dropped, `## Sources` appended | ✅ verified on device (Galaxy Z Fold6, N=1) |
 | One-shot schedules — "in 5 minutes", "at 14:55", 「5分後に」 | ✅ verified on device (Galaxy Z Fold6, N=1) |
 | Hand-off narration lines in the agent's chat thread | ✅ verified on device (Galaxy Z Fold6, N=1) |

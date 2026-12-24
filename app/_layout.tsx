@@ -79,7 +79,6 @@ import { startMcpApprovalForegrounding } from '@/lib/mcp-approval-foregrounding'
 import TerminalEmulator from '@/modules/terminal-emulator/src/TerminalEmulatorModule';
 import { getOptionalPack } from '@/lib/optional-packs';
 import { installOptionalPack } from '@/lib/optional-pack-installer';
-import { handleTeachQueueLine, sweepOrphanedTeachLog } from '@/lib/teach-controller';
 import {
   closePawReviewLine,
   fireReviewedAgentIntent,
@@ -2008,9 +2007,8 @@ export default function RootLayout() {
     // `scouter` subcommand. Same shell->RN bridge shape as the deep-link queue above:
     // the shim now appends "config" to this file, drained here.
     // 2026-08-25 on-device QA finding (docs/superpowers/DEFERRED.md): `shelly
-    // install <pack>` (lib/optional-packs.ts's on-demand tool packs) has the
-    // exact gap `config`'s own comment above already named as unsolved for
-    // `workflow` -- it needs a real RESULT printed back to the
+    // install <pack>` (lib/optional-packs.ts's on-demand tool packs)
+    // needs a real RESULT printed back to the
     // terminal, not just a one-shot UI toggle. Same file-queue bridge as
     // `config`, but round-trip: the native $HOME/bin/shelly shim
     // (HomeInitializer.kt) appends `install:<reqId>:<packId>`, blocks
@@ -2101,10 +2099,6 @@ export default function RootLayout() {
             } else {
               logError('CommandQueue', `malformed install command queue line: ${line.slice(0, 64)}`);
             }
-          } else if (line.startsWith('teach:')) {
-            // `shelly teach <start|stop|cancel|status>` — same round-trip
-            // shape as install above; see lib/teach-controller.ts.
-            void handleTeachQueueLine(line);
           } else if (line.startsWith(CLOSEPAW_QUEUE_PREFIX)) {
             // `shelly closepaw "<goal>"` is owned by NATIVE ClosePawHandoff.kt
             // (shim v9 writes $HOME/.shelly-closepaw-queue, drained even when
@@ -2212,7 +2206,6 @@ export default function RootLayout() {
     const agentAddAppStateSub = AppState.addEventListener('change', (next) => {
       if (next === 'active') void drainAgentAdd();
     });
-    void sweepOrphanedTeachLog().catch(() => {});
 
     // X OAuth pending-token-update drain: dispatch_social_post's x) case
     // (lib/agent-executor.ts) rotates the refresh token on every dispatch and

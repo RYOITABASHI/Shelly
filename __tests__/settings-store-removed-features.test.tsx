@@ -41,3 +41,14 @@ it('drops the voice settings and keeps the rest', async () => {
   }
   expect(saved.fontSize).toBe(17);
 });
+
+it('drops the teach mode setting and keeps the rest', async () => {
+  await AsyncStorage.setItem(KEY, JSON.stringify({ teachAllowCloudLlm: true, fontSize: 18 }));
+
+  await useSettingsStore.getState().loadSettings();
+
+  const saved = JSON.parse((await AsyncStorage.getItem(KEY))!);
+  expect(saved).not.toHaveProperty('teachAllowCloudLlm');
+  expect(useSettingsStore.getState().settings).not.toHaveProperty('teachAllowCloudLlm');
+  expect(saved.fontSize).toBe(18);
+});
