@@ -268,12 +268,12 @@ const codes = (outcome: ActivityOutcome, list: string) => {
   for (const code of list.split(' ')) CODE_OUTCOMES[code] = outcome;
 };
 codes('asked', 'approval_requested');
-codes('approved', 'approved_on_lock_screen always_allowed always_allow_saved auto_approved approve_all');
+codes('approved', 'approved_by_user approved_on_lock_screen always_allowed always_allow_saved auto_approved approve_all');
 codes('denied', 'denied denied_by_user policy_denied tainted not_attended not_approved revoked disabled target_changed '
   + 'registration_changed digest_changed binding_changed policy_changed invalid_params invalid_config invalid_current '
   + 'invalid_digest invalid_path invalid_rebuild invalid_size invalid_feed bad_request bad_mac unauthorized replay '
   + 'replay_capacity gate path agent_not_enabled agent_not_found unknown_agent unknown_handle unknown_pipeline untrusted '
-  + 'timeout approval_timeout approval_expired presentation_unavailable not_opted_in not_configured too_large');
+  + 'timeout audit_failed approval_timeout approval_expired presentation_unavailable not_opted_in not_configured too_large');
 codes('skipped', 'busy duplicate backoff_active expired stale run_ticket_expired no_run_today run_active delivered '
   + 'daily_limit not_recoverable already_running reconcile_skipped');
 codes('stopped', 'halted stop_all_active cancelled restart_limit reconcile_halted reconcile_restart_limit');

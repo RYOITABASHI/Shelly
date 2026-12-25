@@ -196,6 +196,17 @@ describe('the dialog and the "always allow" tap', () => {
     expect(h.addCalls).toBe(0);
   });
 
+  it.each([['once', 'mcp_typed_op_approved', 'approved_by_user'], ['deny', 'mcp_typed_op_refused', 'denied_by_user']] as const)(
+    'the answer %s is recorded', async (answer, kind, code) => {
+      addAgent('a1');
+      const { pending, request } = await startWithDialog({ agentId: 'a1' });
+      useMcpApprovalStore.getState().respond(request.id, answer);
+      await pending;
+      expect(h.audits.filter((a) => a.json.code === code)).toEqual([
+        { agentId: 'a1', json: expect.objectContaining({ kind, event: 'mcp_run_agent', agentId: 'a1' }) },
+      ]);
+    });
+
   it('deny → denied_by_user, nothing launched or written', async () => {
     addAgent('a1');
     const { pending, request } = await startWithDialog({ agentId: 'a1' });

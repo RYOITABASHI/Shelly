@@ -524,6 +524,22 @@ class IngressAuditWriterTest {
     }
 
     @Test
+    fun appRawToolLinesCarryFixedFieldsOnly() {
+        val base = JSONObject().put("kind", "mcp_raw_tool_refused").put("event", "mcp_run_command")
+            .put("principal", "a".repeat(32)).put("callId", "call-1").put("code", "gate")
+        val o = JSONObject(IngressAuditWriter.buildRnRawToolLine(ts, JSONObject(base.toString()).put("signals", org.json.JSONArray(listOf("secret-read"))).toString())!!)
+        assertEquals("gate", o.getString("code"))
+        assertEquals("secret-read", o.getJSONArray("signals").getString(0))
+        assertNotNull(IngressAuditWriter.buildRnRawToolLine(ts, base.toString()))
+        assertNull(IngressAuditWriter.buildRnRawToolLine(ts, JSONObject(base.toString()).put("command", "ls").toString()))
+        assertNull(IngressAuditWriter.buildRnRawToolLine(ts, JSONObject(base.toString()).put("signals", org.json.JSONArray(listOf("rm -rf"))).toString()))
+        assertNull(IngressAuditWriter.buildRnRawToolLine(ts, JSONObject(base.toString()).put("kind", "mcp_raw_tool_handed_off").toString()))
+        assertNull(IngressAuditWriter.buildRnRawToolLine(ts, JSONObject(base.toString()).put("event", "mcp_run_agent").toString()))
+        assertNull(IngressAuditWriter.buildRnRawToolLine(ts, JSONObject(base.toString()).put("principal", "x").toString()))
+        assertNull(IngressAuditWriter.buildRnRawToolLine(ts, "{}"))
+    }
+
+    @Test
     fun continuousLinesAreAClosedSet() {
         val o = JSONObject(IngressAuditWriter.buildContinuousLine(ts, "daily", "stop", "max_iterations", 50)!!)
         assertEquals("continuous_loop", o.getString("kind"))

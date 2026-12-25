@@ -43,6 +43,7 @@ jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
   default: {
     getTranscriptText: (...a: unknown[]) => (mockTranscript as any)(...a),
     ingressHalted: () => mockHalted(),
+    appendMcpIngressAudit: (...a: unknown[]) => (mockAudit as any)(...a),
     execMcpCommand: (...a: unknown[]) => (mockExecMcp as any)(...a),
   },
 }));
@@ -64,6 +65,7 @@ const mockExecCommand = jest.fn(async (cmd: string) => {
   if (cmd.includes('RP_ANCESTOR')) return { stdout: mockResolve(cmd), stderr: '', exitCode: 0 };
   return { stdout: 'ran', stderr: '', exitCode: 0 };
 });
+const mockAudit = jest.fn(async (_agentId: string | null, _json: string): Promise<boolean> => true);
 // STOP-ALL as native reports it, and the native runner for an approved command.
 const mockHalted = jest.fn(async (): Promise<boolean> => false);
 const mockExecMcp = jest.fn(async (cmd: string) => ({ ...(await mockExecCommand(cmd)), started: true, halted: false }));
@@ -462,5 +464,44 @@ describe('the real Android home (contains "dev.shelly.terminal")', () => {
     expect(evaluateMcpCommand(gateWriteCommand(`${DATA_HOME}/.shelly/agents/x.json`, ANDROID_HOME), ANDROID_HOME, null).refused).toBe(true);
     expect(evaluateMcpCommand(gateCommandWithCwd('echo {} > policy.json', `${ANDROID_HOME}/.shelly/agents`, ANDROID_HOME), ANDROID_HOME, null).refused).toBe(true);
     expect(evaluateMcpCommand(gateCommandWithCwd('cp a x.json', `${ANDROID_HOME}/.shelly/agents`, ANDROID_HOME), ANDROID_HOME, null).refused).toBe(true);
+  });
+});
+
+describe('audit trail of the raw tools handled in the app', () => {
+  const lines = () => mockAudit.mock.calls.map(([agentId, json]) => {
+    expect(agentId).toBeNull();
+    const { kind, event, code, signals } = JSON.parse(json);
+    return [kind, event, code, ...(signals ? [signals] : [])];
+  });
+  beforeEach(() => {
+    mockResolve = plainResolve;
+    mockAudit.mockReset().mockResolvedValue(true);
+    mockExecMcp.mockClear();
+  });
+
+  it('records a gate refusal with its signals, never the command', async () => {
+    await call('run_command', { command: 'echo {} > ~/.shelly/agents/x.json' }, { approve: true });
+    expect(lines()).toEqual([['mcp_raw_tool_refused', 'mcp_run_command', 'gate', expect.arrayContaining(['policy-write'])]]);
+    expect(JSON.stringify(mockAudit.mock.calls)).not.toContain('x.json');
+  });
+
+  it('records the owner refusing, and allowing then the result', async () => {
+    await call('run_command', { command: 'ls -la' }, { approve: false });
+    await call('write_file', { path: `${HOME}/audit-note.txt`, content: 'private words' }, { approve: true });
+    expect(lines()).toEqual([
+      ['mcp_raw_tool_refused', 'mcp_run_command', 'denied_by_user'],
+      ['mcp_raw_tool_executing', 'mcp_write_file', 'approved_by_user'],
+      ['mcp_raw_tool_done', 'mcp_write_file', 'ok'],
+    ]);
+    expect(JSON.stringify(mockAudit.mock.calls)).not.toMatch(/audit-note|private words/);
+  });
+
+  it('does not run what it could not record', async () => {
+    mockAudit.mockResolvedValue(false);
+    const run = await call('run_command', { command: 'ls -la' }, { approve: true });
+    const write = await call('write_file', { path: `${HOME}/unrecorded.txt`, content: 'x' }, { approve: true });
+    expect([run.result.ok, write.result.ok]).toEqual([false, false]);
+    expect(mockExecMcp).not.toHaveBeenCalled();
+    expect(mockFiles.has(`file://${HOME}/unrecorded.txt`)).toBe(false);
   });
 });

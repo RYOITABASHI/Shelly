@@ -194,8 +194,40 @@ function execEnabled(): boolean {
 async function approveRawTool(
   request: Omit<ApprovalRequestInput, 'alwaysAllowable'>,
   _callId: string,
-): Promise<McpApprovalDecision> {
-  return requestApproval(request);
+): Promise<{ decision: McpApprovalDecision; timedOut: boolean }> {
+  return requestApprovalDetailed(request);
+}
+
+const RAW_AUDIT_FAILED_ERROR = 'not run: the audit line could not be written';
+
+/**
+ * The audit trail of one run_command / write_file handled here, in the shape
+ * McpRawToolConsumer.kt writes when it runs them headless. Never the command,
+ * path or content: only which tool, the outcome code and the gate's signals.
+ */
+function rawToolAudit(event: 'mcp_run_command' | 'mcp_write_file', ingress: McpIngress, callId: string) {
+  const write = async (kind: string, code: string, signals?: readonly string[]): Promise<boolean> => {
+    let ok = false;
+    try {
+      ok = (await TerminalEmulator.appendMcpIngressAudit?.(null, JSON.stringify({
+        kind, event, principal: ingress.principal, callId, code, ...(signals?.length ? { signals } : {}),
+      }))) === true;
+    } catch { /* reported below */ }
+    if (!ok) logError('MCPBridge', `audit line not written: ${kind} ${event} ${code}`);
+    return ok;
+  };
+  return {
+    refuse: async (code: string, result: ToolResult, signals?: readonly string[]): Promise<ToolResult> => {
+      await write('mcp_raw_tool_refused', code, signals);
+      return result;
+    },
+    /** Written before the call runs: false means it must not run. */
+    executing: () => write('mcp_raw_tool_executing', 'approved_by_user'),
+    done: async (code: 'ok' | 'failed' | 'halted', result: ToolResult): Promise<ToolResult> => {
+      await write('mcp_raw_tool_done', code);
+      return result;
+    },
+  };
 }
 
 /**
@@ -748,13 +780,9 @@ type ApprovalRequestInput = {
 
 /** Surfaces a McpApprovalModal request and waits for a tap or a timeout
  *  (auto-denied — fail closed, matching every other unattended-action gate
- *  in this codebase). See store/mcp-approval-store.ts for the queueing. */
-async function requestApproval(request: Omit<ApprovalRequestInput, 'alwaysAllowable'>): Promise<McpApprovalDecision> {
-  return (await requestApprovalDetailed(request)).decision;
-}
-
-/** requestApproval plus whether the answer was the timeout (exactly one
- *  resolution wins: a tap after the timeout is a no-op). */
+ *  in this codebase), and says whether the answer was the timeout (exactly one
+ *  resolution wins: a tap after the timeout is a no-op). See
+ *  store/mcp-approval-store.ts for the queueing. */
 async function requestApprovalDetailed(
   request: ApprovalRequestInput,
   timeoutMs: number = approvalTimeoutMs,
@@ -1020,57 +1048,61 @@ async function callTool(
       return readArticleHistoryTool(args);
     }
     case 'run_command': {
+      const trail = rawToolAudit('mcp_run_command', ingress, callId);
       if (!execEnabled()) {
-        return { ok: false, error: EXEC_DISABLED_ERROR };
+        return trail.refuse('disabled', { ok: false, error: EXEC_DISABLED_ERROR });
       }
       const stopped = await stopAllRefusal();
-      if (stopped) return stopped;
+      if (stopped) return trail.refuse('halted', stopped);
       const command = typeof args.command === 'string' ? args.command : '';
       if (!command.trim()) {
-        return { ok: false, error: 'command is required' };
+        return trail.refuse('invalid_params', { ok: false, error: 'command is required' });
       }
       const cwd = typeof args.cwd === 'string' && args.cwd ? args.cwd : undefined;
       // Judge the command together with its `cd`, so a cwd of ~/.shelly/agents
       // counts (the home prefix is shown to the gate as GATE_HOME).
       const full = cwd ? `cd ${shellQuote(cwd)} && ${command}` : command;
       const gate = evaluateMcpCommand(gateCommandWithCwd(command, cwd, homeDir()), homeDir(), await userPolicy());
-      if (epoch !== queueEpoch) return { ok: false, error: REVOKED_ERROR };
+      if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
       if (gate.refused) {
         logInfo('MCPBridge', `run_command refused by the gate (${gate.summary})`);
-        return { ok: false, error: `refused by Shelly's agent gate — ${gate.summary}` };
+        return trail.refuse('gate', { ok: false, error: `refused by Shelly's agent gate — ${gate.summary}` }, gate.outcome?.verdict.signals);
       }
-      const decision = await approveRawTool({
+      const { decision, timedOut } = await approveRawTool({
         kind: 'run_command',
         summary: `Run a command via MCP${cwd ? ` in ${cwd}` : ''}?`,
         detail: `${command}\n\nGate: ${gate.summary}`,
         riskLevel: gate.outcome?.verdict.dangerLevel,
         origin: ingress,
       }, callId);
-      if (epoch !== queueEpoch) return { ok: false, error: REVOKED_ERROR };
+      if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
       // Raw tools never offer "always allow" (no alwaysAllowable); a stray
       // 'always' is treated as 'once'. Rule writing is not done here.
       if (decision === 'deny') {
-        return { ok: false, error: 'denied by user (or timed out waiting for a response)' };
+        return trail.refuse(timedOut ? 'approval_timeout' : 'denied_by_user', { ok: false, error: 'denied by user (or timed out waiting for a response)' });
       }
       // The setting or STOP-ALL may have changed while the modal was open.
-      if (!execEnabled()) return { ok: false, error: EXEC_DISABLED_ERROR };
+      if (!execEnabled()) return trail.refuse('disabled', { ok: false, error: EXEC_DISABLED_ERROR });
       const stoppedMeanwhile = await stopAllRefusal();
-      if (stoppedMeanwhile) return stoppedMeanwhile;
+      if (stoppedMeanwhile) return trail.refuse('halted', stoppedMeanwhile);
+      if (!(await trail.executing())) return trail.refuse('audit_failed', { ok: false, error: RAW_AUDIT_FAILED_ERROR });
+      if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
       try {
         const timeoutMs = typeof args.timeoutMs === 'number' ? args.timeoutMs : 30_000;
         const result = await runMcpCommand(full, timeoutMs, callId, ingress);
-        if (result.halted) return { ok: false, error: result.started ? STOP_ALL_KILLED_ERROR : STOP_ALL_ERROR, code: 'halted' };
-        return { ok: true, data: { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode } };
+        if (result.halted) return trail.done('halted', { ok: false, error: result.started ? STOP_ALL_KILLED_ERROR : STOP_ALL_ERROR, code: 'halted' });
+        return trail.done(result.exitCode === 0 ? 'ok' : 'failed', { ok: true, data: { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode } });
       } catch (e) {
-        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+        return trail.done('failed', { ok: false, error: e instanceof Error ? e.message : String(e) });
       }
     }
     case 'write_file': {
+      const trail = rawToolAudit('mcp_write_file', ingress, callId);
       if (!execEnabled()) {
-        return { ok: false, error: EXEC_DISABLED_ERROR };
+        return trail.refuse('disabled', { ok: false, error: EXEC_DISABLED_ERROR });
       }
       const stopped = await stopAllRefusal();
-      if (stopped) return stopped;
+      if (stopped) return trail.refuse('halted', stopped);
       const targetPath = typeof args.path === 'string' ? args.path : '';
       const content = typeof args.content === 'string' ? args.content : '';
       // repoPaths (from list_repos) are bare filesystem paths, never
@@ -1079,10 +1111,10 @@ async function callTool(
       const home = homeDir();
       const allowedRoots = [home, ...useSidebarStore.getState().repoPaths];
       const resolved = await resolveWriteTarget(targetPath, allowedRoots, shellRunner);
-      if (epoch !== queueEpoch) return { ok: false, error: REVOKED_ERROR };
+      if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
       if ('error' in resolved) {
         logInfo('MCPBridge', `write_file refused (${resolved.error})`);
-        return { ok: false, error: resolved.error };
+        return trail.refuse('path', { ok: false, error: resolved.error });
       }
       const realPath = resolved.realPath;
       // Judged as the gate judges a worker's `tee -- <path>`, on both the
@@ -1091,43 +1123,49 @@ async function callTool(
       const gates = [evaluateMcpCommand(gateWriteCommand(realPath, home), home, policy)];
       if (realPath !== targetPath) gates.push(evaluateMcpCommand(gateWriteCommand(targetPath, home), home, policy));
       const denied = gates.find((g) => g.refused);
-      if (epoch !== queueEpoch) return { ok: false, error: REVOKED_ERROR };
+      if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
       if (denied) {
         logInfo('MCPBridge', `write_file refused by the gate (${denied.summary})`);
-        return { ok: false, error: `refused by Shelly's agent gate — ${denied.summary}` };
+        return trail.refuse('gate', { ok: false, error: `refused by Shelly's agent gate — ${denied.summary}` }, denied.outcome?.verdict.signals);
       }
       const preview = content.length > 400 ? `${content.slice(0, 400)}\n… (${content.length} bytes total)` : content;
       const shownPath = realPath === targetPath ? realPath : `${targetPath}\n→ ${realPath}`;
-      const decision = await approveRawTool({
+      const { decision, timedOut } = await approveRawTool({
         kind: 'write_file',
         summary: `Write ${content.length} bytes to a file via MCP?`,
         detail: `${shownPath}\n\nGate: ${gates[0].summary}\n\n${preview}`,
         origin: ingress,
       }, callId);
-      if (epoch !== queueEpoch) return { ok: false, error: REVOKED_ERROR };
+      if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
       // Raw tools never offer "always allow" (no alwaysAllowable); a stray
       // 'always' is treated as 'once'. Rule writing is not done here.
       if (decision === 'deny') {
-        return { ok: false, error: 'denied by user (or timed out waiting for a response)' };
+        return trail.refuse(timedOut ? 'approval_timeout' : 'denied_by_user', { ok: false, error: 'denied by user (or timed out waiting for a response)' });
       }
-      if (!execEnabled()) return { ok: false, error: EXEC_DISABLED_ERROR };
+      if (!execEnabled()) return trail.refuse('disabled', { ok: false, error: EXEC_DISABLED_ERROR });
       // A symlink swapped in while the modal was open must not redirect the
       // approved write: resolve again and require the same real path.
       const again = await resolveWriteTarget(targetPath, allowedRoots, shellRunner);
-      if (epoch !== queueEpoch) return { ok: false, error: REVOKED_ERROR };
+      if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
       if (!again.ok || again.realPath !== realPath) {
-        return { ok: false, error: `refused: the target changed while waiting for approval${'error' in again ? ` (${again.error})` : ''}` };
+        return trail.refuse('target_changed', { ok: false, error: `refused: the target changed while waiting for approval${'error' in again ? ` (${again.error})` : ''}` });
       }
       const stoppedMeanwhile = await stopAllRefusal();
-      if (stoppedMeanwhile) return stoppedMeanwhile;
+      if (stoppedMeanwhile) return trail.refuse('halted', stoppedMeanwhile);
+      if (!(await trail.executing())) return trail.refuse('audit_failed', { ok: false, error: RAW_AUDIT_FAILED_ERROR });
+      // The audit write took time: a revoke or STOP-ALL that landed meanwhile still
+      // wins (native checks STOP-ALL itself for run_command).
+      if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
+      const stoppedLate = await stopAllRefusal();
+      if (stoppedLate) return trail.refuse('halted', stoppedLate);
       try {
         // On-device found 2026-09-17: writeAsStringAsync needs a file://
         // URI — a bare path (what every MCP client naturally sends, and
         // what list_repos/git_status use elsewhere) throws "isn't writable".
         await FileSystem.writeAsStringAsync(`file://${realPath}`, content);
-        return { ok: true, data: { path: realPath, bytes: content.length } };
+        return trail.done('ok', { ok: true, data: { path: realPath, bytes: content.length } });
       } catch (e) {
-        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+        return trail.done('failed', { ok: false, error: e instanceof Error ? e.message : String(e) });
       }
     }
     case 'stage_install':
@@ -3037,7 +3075,7 @@ function policyPinFor(policy: LoadedUserPolicy | null): string | null {
 /** Writes one fixed, short audit line through native (IngressAuditWriter.kt). Best effort. */
 async function appendTypedOpAudit(
   agentId: string | null,
-  line: { kind: 'ingress_tainted_refused' | 'mcp_typed_op_refused'; event: 'mcp_run_agent'; agentId?: string; principal: string; code: TypedOpErrorCode },
+  line: { kind: 'ingress_tainted_refused' | 'mcp_typed_op_refused' | 'mcp_typed_op_approved'; event: 'mcp_run_agent'; agentId?: string; principal: string; code: TypedOpErrorCode | 'approved_by_user' | 'auto_approved' },
 ): Promise<void> {
   if (typeof TerminalEmulator.appendMcpIngressAudit !== 'function') {
     logError('MCPBridge', `audit line not written (no native writer): ${line.kind} ${line.code}`);
@@ -3335,6 +3373,7 @@ async function runAgentTool(
   // binding check. The run stays marked as external input (writes, sends
   // and actions refused), exactly as after a tap.
   if (await isApproveAllWithoutAskingOn()) {
+    await appendTypedOpAudit(agentId, { kind: 'mcp_typed_op_approved', event: 'mcp_run_agent', agentId, principal: ingress.principal, code: 'auto_approved' });
     logInfo('MCPBridge', `run_agent ${agentId} auto-approved once (approveAllWithoutAsking, principal=${ingress.principal.slice(0, 8)})`);
     return launchRunAgent(agentId, requestId, epoch, ingress, bind, deadlineMs, { via: 'dialog' }, callId);
   }
@@ -3357,6 +3396,10 @@ async function runAgentTool(
     alwaysAllowable: deny.ruleEligible && deny.policyPin !== null ? { op: 'run_agent', targetLabel: ruleLabel(agent.name) } : undefined,
   }, dialogBudgetMs, approvalTimeoutMs, callId);
   if (epoch !== queueEpoch) return refuse(REVOKED);
+  await appendTypedOpAudit(agentId, {
+    kind: decision === 'deny' ? 'mcp_typed_op_refused' : 'mcp_typed_op_approved', event: 'mcp_run_agent', agentId, principal: ingress.principal,
+    code: decision !== 'deny' ? 'approved_by_user' : timedOut ? 'approval_timeout' : 'denied_by_user',
+  });
   if (decision === 'deny') {
     return timedOut
       ? refuse({ code: 'approval_timeout', message: 'nobody answered the approval on the phone in time' })
