@@ -289,7 +289,6 @@ function TerminalBlockComponent({ block, fontSize, lineHeight, onRerun, onCancel
     setFeedbackMsg(msg);
     feedbackOpacity.value = withSpring(1, SPRING_CONFIGS.quick);
     feedbackTranslateY.value = withSpring(0, SPRING_CONFIGS.snappy);
-    playSound('copy');
     setTimeout(() => {
       feedbackOpacity.value = withTiming(0, TIMING_CONFIGS.exit);
       feedbackTranslateY.value = withTiming(8, TIMING_CONFIGS.exit);
@@ -376,7 +375,6 @@ function TerminalBlockComponent({ block, fontSize, lineHeight, onRerun, onCancel
     if (hapticFeedback) {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     }
-    playSound('ctrl_c');
     onCancel?.(block.id);
   }, [block.id, onCancel, hapticFeedback]);
 
@@ -842,9 +840,6 @@ const styles = createThemedStyles(() => ({
   prompt: {
     fontFamily: F.family,
     fontWeight: '700',
-    textShadowColor: withAlpha(C.accent, 0.95),
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 10,
   },
   command: {
     fontFamily: F.family,

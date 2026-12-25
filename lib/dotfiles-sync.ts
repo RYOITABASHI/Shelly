@@ -33,8 +33,6 @@ const SYNCABLE_FILES: DotfileEntry[] = [
   { filename: 'shelly-settings.json', storageKey: 'shelly_settings', description: 'Terminal settings' },
   { filename: 'shelly-snippets.json', storageKey: '@shelly/snippets', description: 'Saved snippets' },
   { filename: 'shelly-keybindings.json', storageKey: '@shelly/keybindings', description: 'Custom keybindings' },
-  { filename: 'shelly-theme.json', storageKey: '@shelly/theme', description: 'Theme selection' },
-  { filename: 'shelly-custom-themes.json', storageKey: '@shelly/custom_themes', description: 'Custom themes' },
   { filename: 'shelly-locale.json', storageKey: '@shelly/locale', description: 'Language preference' },
 ];
 

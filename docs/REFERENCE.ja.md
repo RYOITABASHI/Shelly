@@ -351,7 +351,7 @@ Termux のインストールなし。proot なし。ttyd なし。リモート�
 | **ローカル LLM（端末上、llama.cpp）** | Qwen3.5 系モデルを同梱の llama.cpp / llama-server フローで端末上で動かします。実際のデフォルトはQwen3.5-0.8B(バックグラウンド/自律実行でも常駐できる軽さ)、RAM・バッテリーに余裕があるオンデマンド用途にはQwen3.5-2Bへのアップグレードを推奨、Qwen3 1.7Bはその中間、4B以上は短時間の品質確認に限定しています。llama.cpp のダウンロードはリリース b11433 に固定し、sha256 で検証します。MiniCPM5-2B は **Experimental** として載せているだけで、Fold6 で評価したうえで不採用としました（[ステータス](#ステータス)参照）。 |
 | **Android 上の Codex** | 上流を盲信せずに Codex を「管理された最新」に保ちます。各 APK は固定ランタイムを同梱し、Updates UI は検証済みランタイムリリースへ昇格でき、Reset で同梱ランタイムに戻せます。Codex は Shelly 自前のデバイスコードログインラッパーとともに、ネイティブ PTY 上で動きます。proot も root も不要です。 |
 | **Scouter ホームウィジェット** | ホーム画面のエージェント起動パッド兼ヘルス一覧です。アプリを開かずに、直近実行予定のエージェント最大3件をそれぞれのステータスグリフ（前回実行の成功 / 失敗 / スキップ）と次回発火時刻つきで表示します。しかも操作可能で、**RUN** は登録済みエージェントを無人実行のゲートを通して起動し、**ASK** は新規エージェントの登録にも使えます——`@agent ...` と打つ（または話す）と、AI ペインに直接打ったときと同じ確認フローに合流します。 |
-| **カラーテーマ** | **Case File**（新規インストール時の既定。クリーム色の紙と黒インクのレトロ端末風パレット。専用の DotGothic16 ビットマップフォント〈任意〉、タイプライター風に一文字ずつ現れる AI 返信、ブート風の切り替え演出付き）と Blue / Red / Purple / Green――5 つのプリセットは既存のプリセット ID の上で動くので、実行中に切り替えても設定のマイグレーションなしでシェルが生き残ります。切り替えはライブで、ペイン・設定・モーダル・サイドバー・ターミナル自身の ANSI パレットまで、再起動なしで新しいプリセットに追従します。アプリのフォントはカラープリセットとは別のピッカーになったので、どのテーマでもどちらのフォントでも使えます。この README のスクリーンショットは Case File です。 |
+| **カラーテーマ** | **Case File**（新規インストール時の既定。クリーム色の紙と黒インクのレトロ端末風パレット。専用の DotGothic16 ビットマップフォント〈任意〉、タイプライター風に一文字ずつ現れる AI 返信付き）と **Blue**（標準のダークテーマ）。削除したテーマを保存していた端末は Blue になります。切り替えはライブで、ペイン・設定・モーダル・サイドバー・ターミナル自身の ANSI パレットまで、再起動なしで新しいプリセットに追従します。アプリのフォントはカラープリセットとは別のピッカーになったので、どのテーマでもどちらのフォントでも使えます。この README のスクリーンショットは Case File です。 |
 | **MCP サーバー** | オプトインのローカル [Model Context Protocol](https://modelcontextprotocol.io/) サーバー（Settings → MCP Server、既定 OFF、bearer トークン認証）。読み取り専用ツール――`device_status`・`list_agents`・`list_repos`・`git_status`・`read_agent_audit`、さらにそれぞれ専用のスイッチの背後にある `read_terminal_output`・`read_logs`・`get_settings`――で、任意の MCP クライアントからスマホ上で動いているものを覗けます。型付き操作 `run_agent` / `get_run_result`（Settings → Agents →「MCP: Allow typed operations (run agents)」）は、Shelly の同意ルールの下で登録済みエージェントを起動します。`run_command` と `write_file` は「MCP: Allow exec/write」をオンにしない限り無効で、オンにしても呼び出しのたびにスマホでの承認タップが必要です（Settings の持ち主専用スイッチ 2 つのどちらかを入れた場合を除く。[外部エージェントと MCP](#外部エージェントと-mcp) 参照）。旧来の仕様リビジョン（セッションのハンドシェイク）と、ステートレスな 2026-07-28 リビジョンの両方を話します。詳細: [外部エージェントと MCP](#外部エージェントと-mcp)。 |
 | **エージェントの安全ルール（ベータ、既定 OFF）** | POLICY-001: 普通の言葉でルールを伝えられます（「お金が絡む操作は必ず聞いて」「Xへの投稿は下書きまで」）。復唱されたうえで、あなたが確認したときだけ保存され、一覧表示や取り消しも同じく言葉で行えます。あなたが起動したのではない実行（スケジュール・ウィジェット・通知・起動時）は読み取り / 下書き / 通知に限定され、同じ種類のアクションを何度も問題なく承認すると、以後は聞かずに実行するかを提案することがあります（支払い・投稿・ネットワーク送信・高リスクのコマンドには決して提案しません）。既定 OFF（Settings → Agent Safety Rules (beta)）。 |
 | **実行中の常駐通知** | スケジュールまたは手動で起動したエージェントは、実行結果の通知だけでなく、実行中ずっと「▶ 実行中」の常駐通知を出します。実行中の状態が、終わってから初めて分かるのではなく通知シェードから見えます。 |
@@ -524,7 +524,7 @@ Scouter は Shelly のホーム画面エージェント起動パッド兼ヘル�
 | 1 回きりのスケジュール — "in 5 minutes"、"at 14:55"、「5分後に」 | ✅ 実機検証済み（Galaxy Z Fold6、N=1） |
 | エージェントのチャットスレッドへの受け渡しナレーション行 | ✅ 実機検証済み（Galaxy Z Fold6、N=1） |
 | キーボード / IME を考慮したペインレイアウト — 実際の IME の重なり分だけを確保 | ✅ 実機検証済み（Galaxy Z Fold6、N=1） |
-| テーマのライブ切り替え — Case File ほかのプリセットを再起動なしで適用、ターミナルの配色も含む | ✅ 実機検証済み（Galaxy Z Fold6、N=1） |
+| テーマのライブ切り替え — Case File と Blue を再起動なしで適用、ターミナルの配色も含む | ✅ 実機検証済み（Galaxy Z Fold6、N=1） |
 | エージェントのロール — 再利用できるロール（「Claude Codeで…レビュー役を作って」）、`@agent` の依頼を自動で割り当て、実装 → レビュー → 修正（最大 2 往復）、審査役つきの「競わせて」、確認文の `[ロール · エンジン]` 行をチャットで OK、「ロールなしで」で無効化 | ✅ 実機検証済み（Galaxy Z Fold6、N=1、2026-11-02）: チャットでのロール作成、ツール指定なしの依頼が実装役（Codex）→ レビュー役（Claude Code）に割り当てられ REVISE → 修正 → PASS の 1 往復、`cli=2` の競わせる実行をローカル LLM の審査役が両候補のファイルを読んで判定（`WINNER: B`）、枝ごとに別フォルダ（`a/`、`b/`） |
 | CLI ステップの並列実行 — 1 回の有人実行の中で Codex と Claude Code のステップを同時に実行（CLI ワーカーは最大 2、エンジンごとに 1） | ✅ 実機検証済み（Galaxy Z Fold6、N=1、2026-11-01）: `cli=2`、実行後にワーカーのプロセスが残らない |
 | エージェントのワーカーとしての Claude Code — 公式の linux-arm64 glibc バイナリを `~/.shelly-runtime/claude-glibc/` に配置、ツール呼び出しはすべて Codex と同じゲートを通る | ✅ 並列ワーカーとして実機で動作（Galaxy Z Fold6、N=1） |
@@ -676,7 +676,7 @@ AI がターミナルを読む。ターミナルが AI を実行する。ユー�
 | 状態管理 | Zustand |
 | ナビゲーション | expo-router v6 |
 | ターミナル | ネイティブエミュレータ（Kotlin、Termux 派生）+ JNI forkpty（C、アプリ所有の PTY） |
-| フォント | アプリ / ターミナルの可読性のための JetBrains Mono。互換性のためレガシーのピクセルフォントも同梱 |
+| フォント | ターミナルとアプリの既定は JetBrains Mono。アプリのフォントには DotGothic16 も選べる |
 | i18n | expo-localization + Zustand（900 キー超、EN / JA） |
 
 ---
@@ -739,7 +739,6 @@ Shelly はリリース前の Android ソフトウェアです。まだ完璧で�
 - **同梱セット以外のツール** — Shelly には bash、Node.js、Python 3、git、curl、ssh、sqlite3、tmux、vim、less、jq、make、および GNU coreutils 一式が入っています。**入っていない**主なものは `busybox`、`watch`（procps-ng）、`htop`、そしてほとんどのネットワークデーモンです。`watch`が必要な場合は回避策`while true; do clear; <cmd>; sleep 1; done`を使う(bug #34として追跡中)か、Termuxを併用してください。それ以外が必要なら、`modules/terminal-emulator/android/src/main/jniLibs/` にバイナリを追加する PR を送ってください。
 - **`busybox` は同梱していません** — `busybox httpd`、`busybox nc` などの applet は `command not found` になります。使える範囲で単体版（`curl`、同梱の `nc`、`python3 -m http.server`）を使うか、自分で `busybox-static` を同梱してください。bug #35 として追跡中です。
 - **一部編集済みのファイルに対する複数 hunk の Accept** — hunk 単位の Accept はファジー再アンカーを使うので後続の hunk も着地しますが、AI の diff がすでに別内容へ編集済みのコンテキストを参照している場合、その hunk は拒否され、再生成を促すトーストが出ます。
-- **ターミナルフォントの不一致** — アップグレード後に保存済みのレガシーテーマの表示が崩れる場合は、Settings → Display → Theme で 5 つのカラープリセット（Case File、Blue、Red、Purple、Green）のいずれかに切り替えてください。
 - **Codex CLI は Shelly が管理するランタイムルーティングを通ります** — エージェントのワーカーは APK 同梱版で動き、その版はレビューを経た変更でしか動きません。ターミナルの Codex は、まず `~/.shelly-runtime/codex/current` の健全なアプリデータ側ランタイムを優先し、次に APK 同梱ランタイムにフォールバックします。`codex --version` が失敗する場合は `shelly-doctor`、`shelly-update-clis codex --check-only` を実行するか、**Settings → Updates → Repair Codex / Reset** を使ってください。
 - **Codex のログインはアプリ内デバイスコード OAuth フローです** — 任意のターミナルペインで素の `codex` か `codex-login --open` を実行します。Shelly は `~/.codex/auth.json` を検証し、無い / 無効なら OpenAI の検証ページをアプリ内ブラウザペインで開き、成功したら `~/.codex/auth.json` をパーミッション `0600` で書き込んでから、通常の Codex TUI を起動します。OpenAI API キーは不要で、ChatGPT の Plus / Pro / Business / Enterprise サブスクリプションに乗ります。デバイスコードには 15 分のタイムアウトがあるので、切れたら再実行してください。確認は `shelly-doctor` で行えます（`~/.codex/auth.json` の有無を報告します）。
 - **`/sdcard` へのアクセスには MANAGE_EXTERNAL_STORAGE が必要です** — Android 11 以降の Scoped Storage は、この権限なしでは `/sdcard` 配下への直接の `open(2)` をブロックします。Shelly は初回起動時に要求しますが、拒否すると `source /sdcard/Download/foo.sh` は `Permission denied` で失敗します。あとから付与する場合はシステムの 設定 → アプリ → Shelly → 権限 → ファイルとメディア → すべてのファイルの管理を許可 から。

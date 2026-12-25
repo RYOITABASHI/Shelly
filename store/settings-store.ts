@@ -28,6 +28,7 @@ import {
   socialConnectorMetaEnvValue,
 } from '@/lib/social-connectors';
 import { useSoundStore } from '@/lib/sounds';
+import { normalizeThemePresetId } from '@/lib/theme-preset-id';
 import { useAgentStore } from '@/store/agent-store';
 import { logInfo, logError } from '@/lib/debug-logger';
 import { normalizeWebhookHostAllowlist } from '@/lib/webhook-host-allowlist';
@@ -174,6 +175,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoScroll: true,
   soundEffects: true,
   soundVolume: 0.6,
+  soundProfileMigrated: false,
   snippetRunMode: 'insertAndRun',
   snippetAutoReturn: true,
   highContrastOutput: true,
@@ -374,6 +376,15 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
   return { settings: next, changed };
 }
 
+/** True when the cosmetics blob holds the removed sound profile 'silent'. */
+function hasSilentSoundProfile(cosmeticsRaw: string | null): boolean {
+  try {
+    return JSON.parse(cosmeticsRaw ?? 'null')?.soundProfile === 'silent';
+  } catch {
+    return false;
+  }
+}
+
 // ─── Store ───────────────────────────────────────────────────────────────────
 
 interface SettingsState {
@@ -440,9 +451,11 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       return {};
     });
     try {
-      const [settingsRaw, socialConnectorsRaw] = await Promise.all([
+      const [settingsRaw, socialConnectorsRaw, cosmeticsRaw] = await Promise.all([
         AsyncStorage.getItem('shelly_settings'),
         AsyncStorage.getItem(SOCIAL_CONNECTORS_STORAGE_KEY),
+        // Only for the sound profile migration below.
+        AsyncStorage.getItem('shelly_cosmetics').catch(() => null),
       ]);
       let socialConnectors: SocialConnectorMeta[] = [];
       try {
@@ -535,6 +548,24 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       if (!settings.nacreBridgeDefaultOffApplied) {
         settings.nacreBridgeEnabled = false;
         settings.nacreBridgeDefaultOffApplied = true;
+        shouldPersist = true;
+      }
+      // Migration, once: the sound profiles are gone. 'silent' was kept in the
+      // cosmetics blob, so an install that chose it gets sounds switched off;
+      // turning them on again sticks.
+      if (!settings.soundProfileMigrated) {
+        if (hasSilentSoundProfile(cosmeticsRaw)) settings.soundEffects = false;
+        settings.soundProfileMigrated = true;
+        shouldPersist = true;
+      }
+      // Themes: only 'case-file' and 'blue' remain. The terminal palette
+      // follows the app theme, or it could end up unreadable on its background.
+      const themeId = normalizeThemePresetId(settings.uiFont);
+      const appFontFamily = settings.appFontFamily === 'dotgothic16' ? 'dotgothic16' : 'default';
+      if (settings.uiFont !== themeId || settings.terminalTheme !== themeId || settings.appFontFamily !== appFontFamily) {
+        settings.uiFont = themeId;
+        settings.terminalTheme = themeId;
+        settings.appFontFamily = appFontFamily;
         shouldPersist = true;
       }
       // Front agent: a value outside the known options (hand-edited / future

@@ -131,15 +131,6 @@ public final class TerminalRenderer {
         mTextPaint.setAntiAlias(true);
         mTextPaint.setTextSize(textSize);
 
-        // NOTE: the previous narrow-font stretch path (setTextScaleX(1.6)
-        // for Silkscreen to fix CJK aspect ratio) is disabled now that
-        // the terminal no longer defaults to Silkscreen. JetBrains Mono
-        // draws real lowercase glyphs and already has a balanced cell
-        // aspect ratio; stretching it would make the terminal look
-        // rubber-banded for no gain. If a user ever opts back into a
-        // narrow pixel font for the terminal, reintroduce this at the
-        // call site that picks the typeface, not here.
-
         mFontLineSpacing = (int) Math.ceil(mTextPaint.getFontSpacing());
         mFontAscent = (int) Math.ceil(mTextPaint.ascent());
         mFontLineSpacingAndAscent = mFontLineSpacing + mFontAscent;

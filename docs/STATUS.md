@@ -14,7 +14,7 @@ Every area of [Shelly](../README.md), with dates, devices, and what was actually
 | FileTree CRUD (create / rename / delete / copy path) | ✅ shipping |
 | Command Palette — settings, terminal, git, panes, layouts, theme | ✅ shipping |
 | Browser fullscreen, desktop UA toggle, link capture, bookmarks | ✅ shipping |
-| Theme presets — Blue / Red / Purple / Green, with legacy preset IDs accepted for saved settings (runtime swap, Text monkey-patch) | ✅ shipping |
+| Themes — Case File / Blue (runtime swap, Text monkey-patch; saved removed themes move to Blue) | ✅ shipping |
 | Sidebar Add Repository existence check + Alert on ghost path | ✅ fixed and on-device verified 2026-08-17 (`tryAddRepo` now falls back to probing the target directly instead of failing open on a parent-read error, and requires an actual `.git` entry — directory or file, to cover worktrees/submodules), 7 unit tests plus 3 real-device cases confirmed: a missing-parent path correctly rejected (`not_found`), an existing non-git folder correctly rejected (`not_git`), and a real git repo still adds cleanly with no over-rejection |
 | AI pane Local LLM routing (URL-driven, no enable toggle) | ✅ shipping (bug #68) |
 | Immortal sessions (tmux keep-alive) | ✅ confirmed on-device 2026-07-27 — a `vim` session's interactive state (insert mode, unsaved buffer, cursor position) survived a full background/foreground cycle intact, not just a transcript replay |

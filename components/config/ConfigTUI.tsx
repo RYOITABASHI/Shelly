@@ -29,9 +29,6 @@ import {
 import Animated, { SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useSettingsStore } from '@/store/settings-store';
-import { useCosmeticStore, SoundProfile, FontFamily } from '@/store/cosmetic-store';
-import { getAllThemes, useThemeStore } from '@/lib/theme-engine';
-import { TERMINAL_THEME_NAMES } from '@/lib/terminal-theme';
 import { useI18n, useTranslation, AVAILABLE_LOCALES } from '@/lib/i18n';
 import { useDotfilesStore } from '@/lib/dotfiles-sync';
 import { saveCustomContext, loadCustomContext } from '@/lib/shelly-system-prompt';
@@ -65,7 +62,7 @@ interface SettingDef {
   type: SettingType;
   options?: string[];          // for enum
   min?: number; max?: number;  // for number
-  source: 'settings' | 'cosmetic' | 'custom';
+  source: 'settings' | 'custom';
   description?: string;
   descriptionKey?: string;
   actionLabel?: string;        // for 'action' type
@@ -74,8 +71,6 @@ interface SettingDef {
 }
 
 // ─── Section definitions ──────────────────────────────────────────────────────
-
-const ALL_THEMES = getAllThemes().map((t) => t.id);
 
 const SECTIONS: { title: string; titleKey?: string; icon: string; items: SettingDef[] }[] = [
   {
@@ -88,16 +83,6 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
       { key: 'cursorShape',    label: 'Cursor Shape', labelKey: 'settings.cursor_shape',     type: 'enum',   options: ['block', 'underline', 'bar'], source: 'settings' },
       { key: 'autoScroll',     label: 'Auto Scroll', labelKey: 'settings.auto_scroll',      type: 'boolean', source: 'settings' },
       { key: 'syntaxHighlight',label: 'Syntax Highlight', labelKey: 'settings.syntax_highlight_label', type: 'boolean', source: 'settings' },
-    ],
-  },
-  {
-    title: 'Display',
-    titleKey: 'settings.section_display',
-    icon: 'palette',
-    items: [
-      { key: 'themeEngine',    label: 'Color Theme', labelKey: 'settings.color_theme_label',      type: 'enum', options: ALL_THEMES, source: 'custom', description: 'WezTerm-style themes' },
-      { key: 'terminalTheme',  label: 'Terminal Theme', labelKey: 'settings.terminal_theme_ansi_label',   type: 'enum', options: TERMINAL_THEME_NAMES, source: 'settings' },
-      { key: 'fontFamily',     label: 'Font Family', labelKey: 'settings.font_family_label',      type: 'enum', options: ['jetbrains-mono', 'fira-code', 'source-code-pro', 'ibm-plex-mono', 'pixel-mplus', 'press-start-2p', 'silkscreen', 'dotgothic16'], source: 'cosmetic' },
     ],
   },
   {
@@ -201,7 +186,6 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
     items: [
       { key: 'soundEffects',  label: 'Sound Effects', labelKey: 'settings.sound_effects_label', type: 'boolean', source: 'settings' },
       { key: 'soundVolume',   label: 'Volume', labelKey: 'settings.volume_label',        type: 'number', min: 0, max: 1.0, source: 'settings', description: '0.0 – 1.0' },
-      { key: 'soundProfile',  label: 'Sound Profile', labelKey: 'settings.sound_profile_label', type: 'enum', options: ['modern', 'retro', 'silent'], source: 'cosmetic' },
       { key: 'hapticFeedback', label: 'Haptic Feedback', labelKey: 'settings.haptic', type: 'boolean', source: 'settings' },
     ],
   },
@@ -290,15 +274,11 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
 
 function getValue(
   key: string,
-  source: 'settings' | 'cosmetic' | 'custom',
+  source: 'settings' | 'custom',
   settings: ReturnType<typeof useSettingsStore.getState>['settings'],
-  cosmetics: ReturnType<typeof useCosmeticStore.getState>,
   customValues: Record<string, unknown>,
 ): unknown {
   if (source === 'custom') return customValues[key];
-  if (source === 'cosmetic') {
-    return (cosmetics as unknown as Record<string, unknown>)[key];
-  }
   // Handle nested keys like 'teamMembers.local'
   if (key.includes('.')) {
     const [parent, child] = key.split('.');
@@ -597,15 +577,13 @@ interface ConfigTUIProps {
 export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
   const { settings, updateSettings } = useSettingsStore();
   const { t } = useTranslation();
-  const cosmetics = useCosmeticStore();
   const dotfiles = useDotfilesStore();
-  const themeStore = useThemeStore();
   const i18n = useI18n();
 
   // Perf: these stores are read whole-store (SECTIONS references ~40
   // dynamic setting keys by string, so a tight per-field selector isn't
   // practical here). That means THIS component still re-renders on every
-  // settings/cosmetic/theme/dotfiles/i18n mutation anywhere in the app —
+  // settings/dotfiles/i18n mutation anywhere in the app —
   // but the ~40 SettingRow children below don't have to, as long as the
   // callbacks handed to them never change identity. Refs let getVal/
   // applyValue/handleAction stay referentially stable across renders while
@@ -614,12 +592,8 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
   // already current).
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
-  const cosmeticsRef = useRef(cosmetics);
-  cosmeticsRef.current = cosmetics;
   const dotfilesRef = useRef(dotfiles);
   dotfilesRef.current = dotfiles;
-  const themeStoreRef = useRef(themeStore);
-  themeStoreRef.current = themeStore;
   const i18nRef = useRef(i18n);
   i18nRef.current = i18n;
 
@@ -666,7 +640,6 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
 
   // Build custom values map for 'custom' source items
   const customValues: Record<string, unknown> = useMemo(() => ({
-    themeEngine: themeStore.currentThemeId,
     locale: i18n.locale,
     'teamMembers.gemini': settings.teamMembers?.gemini,
     'teamMembers.cerebras': settings.teamMembers?.cerebras,
@@ -690,7 +663,6 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
     settings.teamMembers?.groq,
     settings.teamMembers?.local,
     settings.teamMembers?.perplexity,
-    themeStore.currentThemeId,
   ]);
   const customValuesRef = useRef(customValues);
   customValuesRef.current = customValues;
@@ -699,15 +671,13 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
   // it never goes stale. This is what lets React.memo(SettingRow) actually
   // skip re-rendering rows whose value hasn't changed.
   const getVal = useCallback(
-    (def: SettingDef) => getValue(def.key, def.source, settingsRef.current, cosmeticsRef.current, customValuesRef.current),
+    (def: SettingDef) => getValue(def.key, def.source, settingsRef.current, customValuesRef.current),
     [],
   );
 
   const applyValue = useCallback(
     async (def: SettingDef, rawValue: unknown) => {
       const settings = settingsRef.current;
-      const cosmetics = cosmeticsRef.current;
-      const themeStore = themeStoreRef.current;
       const i18n = i18nRef.current;
       const dotfiles = dotfilesRef.current;
       const isCloudSyncSetting =
@@ -794,9 +764,6 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
       // Custom source handling
       if (def.source === 'custom') {
         switch (def.key) {
-          case 'themeEngine':
-            themeStore.setTheme(String(rawValue));
-            break;
           case 'locale':
             i18n.setLocale(String(rawValue) as any);
             break;
@@ -885,16 +852,6 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
           } else if (def.key === 'localLlmUrl' || def.key === 'localLlmModel') {
             await flushPendingAgentEnvSync(def.label, 'setting');
           }
-        }
-      } else {
-        // cosmetic store
-        switch (def.key) {
-          case 'crtEnabled':    cosmetics.setCrt(Boolean(rawValue)); break;
-          case 'crtIntensity':  cosmetics.setCrtIntensity(Number(rawValue)); break;
-          case 'soundProfile':  cosmetics.setSoundProfile(rawValue as SoundProfile); break;
-          case 'fontFamily':    cosmetics.setFontFamily(rawValue as FontFamily); break;
-          case 'hapticEnabled': cosmetics.setHapticEnabled(Boolean(rawValue)); break;
-          default: break;
         }
       }
       } catch (e) {

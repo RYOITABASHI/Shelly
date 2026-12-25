@@ -174,8 +174,7 @@ Currently registered:
 - **Git** — Status / Diff / Log / Add all / Commit / Push / Pull --rebase *(routed through the active terminal pane's `pendingCommand` channel)*
 - **Panes** — Add Terminal / AI / Browser / Markdown / Preview
 - **Layouts** — Single Terminal / Terminal + AI / Terminal + Browser / 3-Way Triple
-- **Theme presets** — Blue / Red / Purple / Green / Case File
-- **Font presets** — Default / DotGothic16 (independent of the color preset), plus Silk / 8bit / Mono and legacy editor palettes
+- **Themes** — Blue / Case File
 - **Snippets** — first 20 entries from your snippet store, each dispatches to the terminal
 - **Package Manager** — bundled tools status
 
@@ -184,15 +183,14 @@ Currently registered:
 <details>
 <summary><strong>Theme &amp; Fonts</strong></summary>
 
-- **Color presets** — Blue is the default cool palette, Red is red-orange chrome, Purple is purple with neon green accents, Green is the classic phosphor-terminal look, and **Case File** is a cream-paper/black-hairline "old database terminal" palette — contrast-checked against the light background (muted/warning/inactive tones and ANSI yellow/green/white were all darkened or corrected specifically because they're unreadable on a light theme the way they aren't on a dark one).
-- **Visible presets** — Settings (via `lib/theme-presets.ts` / `SettingsDropdown`'s `ThemeRow`) and the Command Palette expose all five color themes. Legacy and editor palette IDs (`lib/theme-engine.ts`'s older `BUILTIN_THEMES`, reachable via `shelly config`) remain accepted for old saved settings but are no longer the primary UI surface.
-- **Runtime swap** — presets are swapped by mutating the live `colors` object in place (identity preserved) and bumping a theme-version store that key-remounts the shell layout. PTY sessions survive the switch — your vim stays open. Switching *into* Case File also suspends any active wallpaper for the duration (restored on switching away) and, if enabled, flashes a brief pseudo-boot overlay.
+- **Two themes** — **Case File**, the default for new installs, is a cream-paper/black-hairline "old database terminal" palette, contrast-checked against the light background. **Blue** is the plain dark theme. Settings and the Command Palette offer both, and the terminal's ANSI palette follows the theme. An older install that saved a removed theme gets Blue.
+- **Runtime swap** — presets are swapped by mutating the live `colors` object in place (identity preserved) and bumping a theme-version store that key-remounts the shell layout. PTY sessions survive the switch — your vim stays open. Switching *into* Case File also suspends any active wallpaper for the duration (restored on switching away).
 - **Independent font picker** — the app-chrome font (`SettingsDropdown`'s `FontRow`, `applyUiFont()`) is now decoupled from the color preset: **Default** (JetBrains Mono) or **DotGothic16**, a bitmap-style Japanese/Latin font, selectable regardless of which color theme is active. `appFontFamily` persists in `settings-store.ts`.
 - **Single-family rendering** — every Text is forced through the selected `fontFamily` regardless of its `fontWeight`, keeping UI and terminal typography consistent.
 - **Text.render monkey-patch** — `Text.defaultProps.style` is replaced (not merged) when a child passes its own `style`, which would otherwise let 100+ call sites escape the theme font. The patch prepends `{ fontFamily }` to every Text's style array so the preset font reaches every call site without touching them.
-- **Neon glow** — eight per-color `textShadow` styles (teal / blue / sky / purple / pink / green / red / amber) for the mock's "reading terminal" vibe
-- **Case File retro polish** — gated behind `isCaseFile` throughout the app rather than living in the theme palette alone: hard-shadow (offset, no blur) card borders in the AI pane, a blinking LED dot on the Save badge, a `SHELLY-CF98` fake model-number footer line in Settings, a breathing connection-status dot, char-by-char typewriter reveal for streaming AI replies (`TypewriterText.tsx`), and a distinct "stamp" confirm sound.
+- **Case File retro polish** — gated behind `isCaseFile` throughout the app rather than living in the theme palette alone: hard-shadow (offset, no blur) card borders in the AI pane, a blinking LED dot on the Save badge, a `SHELLY-CF98` fake model-number footer line in Settings, a breathing connection-status dot, and char-by-char typewriter reveal for streaming AI replies (`TypewriterText.tsx`).
 - **Haptic toggle** — per-interaction feedback on/off
+- **Sounds** — one on/off toggle and volume; a sound plays only when a reply finishes or a command succeeds or fails
 
 </details>
 

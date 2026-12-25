@@ -2,7 +2,7 @@
 import { requireNativeViewManager } from 'expo-modules-core';
 import { ViewProps } from 'react-native';
 
-export type FontFamily = 'jetbrains-mono' | 'fira-code' | 'pixel-mplus';
+export type FontFamily = 'jetbrains-mono';
 
 export type CursorShape = 'block' | 'underline' | 'bar';
 

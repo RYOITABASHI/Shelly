@@ -20,7 +20,6 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { getStagedEdit, acceptStagedDiff } from '@/lib/ai-edit';
-import { playSound } from '@/lib/sounds';
 import { colors as C } from '@/theme.config';
 import { withAlpha } from '@/lib/theme-utils';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
@@ -176,17 +175,8 @@ const getLineColors = (): Record<DiffLine['type'], { bg: string; fg: string }> =
 
 // ─── DiffLineRow ──────────────────────────────────────────────────────────────
 
-// Per-type text glow so + / - lines read as neon in the mock.
-const getLineGlows = (): Record<DiffLine['type'], { textShadowColor: string; textShadowRadius: number }> => ({
-  add:     { textShadowColor: withAlpha(C.addText, 0.55),    textShadowRadius: 5 },
-  remove:  { textShadowColor: withAlpha(C.errorText, 0.55),  textShadowRadius: 5 },
-  header:  { textShadowColor: withAlpha(C.accentBlue, 0.5),  textShadowRadius: 4 },
-  context: { textShadowColor: 'transparent',                 textShadowRadius: 0 },
-});
-
 const DiffLineRow = React.memo(function DiffLineRow({ line }: { line: DiffLine }) {
   const { bg, fg } = getLineColors()[line.type];
-  const glow = getLineGlows()[line.type];
   const gutterNum = line.lineNum != null ? String(line.lineNum).padStart(3, ' ') : '   ';
 
   return (
@@ -197,12 +187,7 @@ const DiffLineRow = React.memo(function DiffLineRow({ line }: { line: DiffLine }
       <Text
         style={[
           rowStyles.code,
-          {
-            color: fg,
-            textShadowColor: glow.textShadowColor,
-            textShadowOffset: { width: 0, height: 0 },
-            textShadowRadius: glow.textShadowRadius,
-          },
+          { color: fg },
         ]}
         selectable
       >
@@ -398,7 +383,6 @@ function DiffBlock({ initialHunks, rawBlock }: DiffBlockProps) {
       const singleHunkDiff = hunkToDiffBlock(hunk);
       const err = await acceptStagedDiff(singleHunkDiff);
       if (err === null) {
-        try { playSound('success'); } catch {}
         ToastAndroid.show('Hunk applied to file', ToastAndroid.SHORT);
         setHunks((prev) =>
           prev.map((h, i) => (i === index ? { ...h, status: 'accepted' } : h)),
@@ -418,7 +402,6 @@ function DiffBlock({ initialHunks, rawBlock }: DiffBlockProps) {
   }, [hunks]);
 
   const handleReject = useCallback((index: number) => {
-    try { playSound('mode_switch'); } catch {}
     ToastAndroid.show('Rejected', ToastAndroid.SHORT);
     setHunks((prev) =>
       prev.map((h, i) => (i === index ? { ...h, status: 'rejected' } : h)),
@@ -433,7 +416,6 @@ function DiffBlock({ initialHunks, rawBlock }: DiffBlockProps) {
     if (getStagedEdit()) {
       const err = await acceptStagedDiff(rawBlock);
       if (err === null) {
-        try { playSound('success'); } catch {}
         ToastAndroid.show('Applied to file', ToastAndroid.SHORT);
         setHunks((prev) =>
           prev.map((h) => (h.status === 'pending' ? { ...h, status: 'accepted' } : h)),

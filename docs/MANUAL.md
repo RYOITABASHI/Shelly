@@ -179,9 +179,9 @@ Something will eventually not work the way you expect. Here's the order to check
 
 ## 9. Retro theme and reaching Shelly from your PC
 
-A few newer features are worth a short walkthrough of their own. Both are opt-in and off by default.
+Two features are worth a short walkthrough of their own. The MCP server is opt-in and off by default.
 
-**Case File theme.** `Settings → Theme` now offers a fifth color preset, **Case File** — a cream-paper, black-hairline look modeled on old database-terminal UIs, distinct from the four neon presets. It pairs with an independent font picker (`Settings → Font`): **Default** or **DotGothic16**, a bitmap-style font, selectable no matter which color theme is active. Switching into Case File briefly flashes a pseudo-boot overlay and suspends any wallpaper you have set for as long as it's active.
+**Case File theme.** `Settings → Theme` offers two themes: **Case File**, the default for new installs — a cream-paper, black-hairline look modeled on old database-terminal UIs — and **Blue**, a plain dark theme. Both work with an independent font picker (`Settings → Font`): **Default** or **DotGothic16**, a bitmap-style font, selectable no matter which color theme is active. Switching into Case File suspends any wallpaper you have set for as long as it's active.
 
 **Reaching Shelly from your PC (MCP).** A toggle under `Settings → Developer` starts a small local server on the phone that a tool on the same network can talk to:
 

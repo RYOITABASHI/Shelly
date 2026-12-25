@@ -34,6 +34,7 @@ import { withAlpha } from '@/lib/theme-utils';
 import { LlamaCppSectionWrapper } from '@/components/settings/LlamaCppSectionWrapper';
 import { ModalHeader } from '@/components/settings/ModalHeader';
 import { applyThemePreset, applyUiFont, themePresets } from '@/lib/theme-presets';
+import type { ThemePresetId } from '@/lib/theme-preset-id';
 import { logInfo, logError } from '@/lib/debug-logger';
 import { execCommand } from '@/hooks/use-native-exec';
 import {
@@ -705,10 +706,6 @@ const WallpaperSection = React.memo(function WallpaperSection() {
   const updateSettings = useSettingsStore((s) => s.updateSettings);
   const setWallpaperOpacity = useCosmeticStore((s) => s.setWallpaperOpacity);
   const setPanelOpacity = useCosmeticStore((s) => s.setPanelOpacity);
-  // Note: blurEnabled / blurIntensity still live in cosmetic-store but no
-  // UI toggle renders today — there is no chrome BlurView consumer yet,
-  // so exposing a toggle would be a dead switch. Store fields stay so the
-  // consumer can land later without a persisted-state migration.
 
   const pick = async () => {
     try {
@@ -958,50 +955,16 @@ const DisplaySection = React.memo(function DisplaySection() {
   );
 });
 
-type UiFontId =
-  | 'blue'
-  | 'orange'
-  | 'purple'
-  | 'scouter-green'
-  | 'case-file'
-  | 'shelly'
-  | 'blackline'
-  | 'modal'
-  | 'silkscreen'
-  | 'pixel'
-  | 'mono'
-  | 'dracula'
-  | 'nord'
-  | 'gruvbox'
-  | 'tokyo-night'
-  | 'catppuccin-mocha'
-  | 'rose-pine'
-  | 'kanagawa'
-  | 'everforest'
-  | 'one-dark';
-
 function ThemeRow() {
   const { t } = useTranslation();
-  const rawUiFont = useSettingsStore((s) => s.settings.uiFont ?? 'blue');
-  const uiFont: UiFontId =
-    rawUiFont === 'shelly' || rawUiFont === 'modal' ? 'purple'
-      : rawUiFont === 'blackline' ? 'blue'
-        : rawUiFont;
+  const uiFont = useSettingsStore((s) => s.settings.uiFont ?? 'blue');
   const updateSettings = useSettingsStore((s) => s.updateSettings);
-  const options: { value: UiFontId; label: string; swatch: string }[] = [
+  const options: { value: ThemePresetId; label: string; swatch: string }[] = [
     { value: 'blue',   label: t('theme.blue'), swatch: themePresets.blue.colors.accent },
-    { value: 'orange', label: t('theme.red'), swatch: themePresets.orange.colors.accent },
-    { value: 'purple', label: t('theme.purple'), swatch: themePresets.purple.colors.accent },
-    { value: 'scouter-green', label: t('theme.scouter_green'), swatch: themePresets['scouter-green'].colors.accent },
     { value: 'case-file', label: t('theme.case_file'), swatch: themePresets['case-file'].colors.accent },
   ];
-  // 2026-09-16: a horizontal ScrollView here first seemed like the fix for
-  // 5 presets (was 4) no longer fitting the shared `Row` layout's value
-  // column, but on-device testing showed swipes starting on it kept
-  // dismissing the whole dropdown instead of scrolling (the panel's own
-  // outside-tap-to-close handling was winning the gesture over such a
-  // narrow/short-throw ScrollView). Wrapping to a second line needs no
-  // gesture at all, so every preset is simply always visible.
+  // Wraps instead of scrolling: a horizontal ScrollView here made swipes
+  // dismiss the whole dropdown (on-device, 2026-09-16).
   return (
     <View style={styles.themeRowWrap}>
       <Text style={[styles.rowLabel, { color: C.text1, marginBottom: 6 }]}>
@@ -1030,7 +993,6 @@ function ThemeRow() {
                   styles.themeSwatch,
                   { backgroundColor: opt.swatch },
                   active && styles.themeSwatchActive,
-                  active && { shadowColor: opt.swatch, shadowOpacity: 0.45, shadowRadius: 5 },
                 ]}
               />
               <Text style={[styles.segLabel, { color: active ? C.accent : C.text2 }]}>
@@ -1044,11 +1006,8 @@ function ThemeRow() {
   );
 }
 
-// App-chrome font, independent of the color preset above (`uiFont`). Every
-// preset used to hard-lock the font to whatever `ThemePreset.font` said
-// (always JetBrains Mono in practice); this row lets the two be mixed
-// freely — e.g. Case File's colors with Silkscreen kept, or any preset with
-// DotGothic16. 'default' means "whatever the active preset declares".
+// App-chrome font, independent of the color preset above (`uiFont`).
+// 'default' means "whatever the active preset declares".
 type AppFontId = 'default' | 'dotgothic16';
 
 function FontRow() {
@@ -1076,7 +1035,7 @@ function FontRow() {
                   applyUiFont('DotGothic16_400Regular');
                 } else {
                   // Reapply the active preset to restore its own font.
-                  applyThemePreset(useSettingsStore.getState().settings.uiFont as any ?? 'blue');
+                  applyThemePreset(useSettingsStore.getState().settings.uiFont ?? 'blue');
                 }
                 updateSettings({ appFontFamily: opt.value });
               }}

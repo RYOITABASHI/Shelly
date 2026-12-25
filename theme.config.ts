@@ -1,7 +1,7 @@
 // theme.config.ts — Single source of truth for all design tokens
 // Extracted from mock screenshots. Every component imports from here.
 //
-// `colors` is now a MUTABLE object seeded from the Shelly preset. At
+// `colors` is now a MUTABLE object seeded from the Blue preset. At
 // runtime, applyThemePreset() (lib/theme-presets.ts) calls
 // Object.assign(colors, newPalette) to swap values in place. Consumers
 // keep the same object reference so the 100+ `import { colors as C }`
@@ -15,7 +15,7 @@
 // of theme.config.ts (column 8 parse error, regardless of `import
 // type` vs `import {}`). So keep this file import-free. Mutable
 // palette object is seeded inline here; lib/theme-presets.ts holds the
-// matching Unit-00 bluePalette for runtime preset swaps via Object.assign.
+// matching bluePalette for runtime preset swaps via Object.assign.
 export const colors = {
   bgDeep:     '#000000',
   bgSurface:  '#000000',
@@ -62,10 +62,6 @@ export const colors = {
   layoutInactiveBg:   '#000000',
   layoutInactiveText: '#3E5A70',
 
-  // CRT badge
-  crtBadgeBg:   '#000000',
-  crtBadgeText: '#1CA9E0',
-
   // Auto-save
   autoSaveBg: '#000000',
 
@@ -78,14 +74,10 @@ export const colors = {
 
 export const fonts = {
   // Default UI font — JetBrains Mono for real lowercase glyphs and a
-  // shared aesthetic with the terminal. Silkscreen used to be the default
-  // but renders lowercase as uppercase by design (bug #28). Users can
-  // override via Settings → Display → Font.
+  // shared aesthetic with the terminal. Users can override via
+  // Settings → Font.
   family: 'JetBrainsMono_400Regular',
 
-  // PressStart2P is an 8x8 pixel font, so each unit reads about 1.4× a normal
-  // monospace pixel. These sizes were tuned down from 10/9/8 because the
-  // mock-1 ratios were drowning the actual content.
   agentTab:       { size: 8, weight: '700' as const },
   paneHeader:     { size: 8, weight: '700' as const },
   sidebarSection: { size: 8, weight: '700' as const, letterSpacing: 0.4 },

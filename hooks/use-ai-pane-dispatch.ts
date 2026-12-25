@@ -3618,11 +3618,6 @@ export function useAIPaneDispatch(paneIdRaw: string) {
       store.addMessage(paneId, assistantPlaceholder);
       store.setStreaming(paneId, true);
 
-      // Superset-style lifecycle chime: fire as the assistant bubble
-      // flips to streaming so the user gets the "the agent heard you"
-      // feedback even before the first token arrives.
-      try { playSound('ai_start'); } catch {}
-
       // Abort any previous in-flight request
       abortRef.current?.abort();
       abortRef.current = new AbortController();
@@ -5152,13 +5147,6 @@ export function useAIPaneDispatch(paneIdRaw: string) {
         turnSettled = true;
         const created = useAgentStore.getState().agents.filter((a) => !agentIdsBefore.has(a.id));
         createdAgentId = created.length === 1 ? created[0].id : null;
-        // Case File only: a rubber-stamp "thunk" on the registration
-        // actually completing, covering every confirm path uniformly (this
-        // wrapper is the single choke point all of them go through) rather
-        // than chasing each internal branch's own success line.
-        if (useSettingsStore.getState().settings.uiFont === 'case-file') {
-          try { playSound('confirm_stamp'); } catch {}
-        }
       } finally {
         if (inFlightConfirmDrafts.get(messageId) === turn) {
           inFlightConfirmDrafts.delete(messageId);

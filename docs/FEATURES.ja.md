@@ -174,8 +174,7 @@
 - **Git** — Status / Diff / Log / Add all / Commit / Push / Pull --rebase *（アクティブなターミナルペインの `pendingCommand` チャンネル経由）*
 - **Panes** — Terminal / AI / Browser / Markdown / Preview の追加
 - **Layouts** — Single Terminal / Terminal + AI / Terminal + Browser / 3-Way Triple
-- **Theme presets** — Blue / Red / Purple / Green
-- **Font presets** — Silk / 8bit / Mono とレガシーのエディタパレット
+- **テーマ** — Blue / Case File
 - **Snippets** — スニペットストアの先頭 20 件。それぞれターミナルにディスパッチされます
 - **Package Manager** — 同梱ツールの状態
 
@@ -184,13 +183,13 @@
 <details>
 <summary><strong>テーマとフォント</strong></summary>
 
-- **カラープリセット** — Blue がデフォルトのクールなパレット、Red は赤〜オレンジ系のクローム、Purple は紫にネオングリーンのアクセント。
-- **表に出ているプリセット** — 設定とコマンドパレットに出すのは 4 つのカラーテーマです。レガシーやエディタ系のパレット ID は古い保存設定のために受け付け続けますが、UI の主役ではありません。
-- **実行中の切り替え** — プリセットの切り替えは、ライブの `colors` オブジェクトを（同一性を保ったまま）その場で書き換え、シェルレイアウトを key-remount させる theme-version ストアを進めることで行います。PTY セッションは切り替えを生き延びます――開いている vim はそのままです。
-- **単一ファミリでの描画** — すべての Text は `fontWeight` に関係なく JetBrains Mono を通るので、UI とターミナルのタイポグラフィが揃います。
+- **テーマは 2 つ** — 新規インストールの既定は **Case File**（クリーム色の紙に黒い罫線の「古いデータベース端末」風、明るい背景でのコントラストを確認済み）、もう 1 つは標準のダークテーマ **Blue** です。設定とコマンドパレットのどちらからも選べ、ターミナルの ANSI 配色もテーマに連動します。削除したテーマを保存していた端末は Blue になります。
+- **実行中の切り替え** — プリセットの切り替えは、ライブの `colors` オブジェクトを（同一性を保ったまま）その場で書き換え、シェルレイアウトを key-remount させる theme-version ストアを進めることで行います。PTY セッションは切り替えを生き延びます――開いている vim はそのままです。Case File の間は壁紙を一時的に止め、別のテーマに戻すと元に戻します。
+- **独立したフォント選択** — アプリのフォントはテーマとは別に、**Default**（JetBrains Mono）か **DotGothic16** を選べます。
+- **単一ファミリでの描画** — すべての Text は `fontWeight` に関係なく選んだフォントを通るので、UI とターミナルのタイポグラフィが揃います。
 - **Text.render のモンキーパッチ** — 子が独自の `style` を渡した場合、`Text.defaultProps.style` はマージではなく置換されます。そのままだと 100 箇所以上の呼び出し元がテーマフォントから外れてしまいます。パッチはすべての Text の style 配列の先頭に `{ fontFamily }` を挿し込むので、呼び出し元を触らずにプリセットのフォントが行き渡ります。
-- **ネオングロー** — 色ごとに 8 種類の `textShadow` スタイル（teal / blue / sky / purple / pink / green / red / amber）で、モックの「読めるターミナル」感を再現
 - **ハプティクスのトグル** — 操作ごとのフィードバックの ON / OFF
+- **サウンド** — ON / OFF と音量だけ。返答の完了と、コマンドの成功・失敗のときだけ鳴ります
 
 </details>
 
