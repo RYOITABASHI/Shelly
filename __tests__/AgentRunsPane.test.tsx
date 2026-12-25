@@ -96,6 +96,11 @@ jest.mock('@/hooks/use-skill-save-offer', () => {
   };
 });
 
+jest.mock('@/components/panes/AgentActivityView', () => {
+  const { Text } = jest.requireActual('react-native');
+  return { __esModule: true, default: (p: { reloadKey: number }) => <Text>{`activity ${p.reloadKey}`}</Text> };
+});
+
 import AgentRunsPane from '@/components/panes/AgentRunsPane';
 import { useAgentStore } from '@/store/agent-store';
 import { selectRunAgent } from '@/lib/agent-runs-selection';
@@ -154,6 +159,17 @@ describe('AgentRunsPane', () => {
   afterEach(() => {
     jest.restoreAllMocks();
     act(() => selectRunAgent(null));
+  });
+
+  it('opens on Runs; Activity is the second tab and shares the refresh button', async () => {
+    seed([]);
+    const { getByText, queryByText, getByTestId, getByLabelText } = await renderPane();
+    expect(getByText('agent_runs.empty_title')).toBeTruthy();
+    fireEvent.press(getByTestId('agent-runs-tab-activity'));
+    expect(queryByText('agent_runs.empty_title')).toBeNull();
+    expect(getByText('activity 0')).toBeTruthy();
+    await act(async () => { fireEvent.press(getByLabelText('agent_runs.refresh')); });
+    expect(getByText('activity 1')).toBeTruthy();
   });
 
   it('shows the empty state when no agent has any retained runs', async () => {

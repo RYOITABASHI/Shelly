@@ -17,6 +17,7 @@ internal object IngressHaltCoordinator {
     val lock = Any()
     const val STOP_ALL = "stop_all_active"
     const val UNAVAILABLE = "presentation_unavailable"
+    private const val HALT_SENTINEL = "halt sentinel"
     internal class StartRefused(val code: String) : RuntimeException(code)
     internal enum class State { PENDING, HANDOFF, TICKETED, STARTED }
     internal data class Record(
@@ -497,10 +498,10 @@ internal object IngressHaltCoordinator {
     fun halt(context: Context, agentIds: List<String>): List<String> {
         var runHome: File? = null
         var runIds: Set<String> = emptySet()
-        return haltBoundary(
+        val failures = haltBoundary(
             finalize = { attempt ->
                 attempt("MCP commands") { ShellyJNI.stopHaltableExecs(); true }
-                attempt("halt sentinel") {
+                attempt(HALT_SENTINEL) {
                     val file = StopAllSwitches.haltedSentinel(context)
                     check(file.parentFile!!.let { it.isDirectory || it.mkdirs() })
                     durableWrite(file, "halted\n")
@@ -558,6 +559,15 @@ internal object IngressHaltCoordinator {
                 attempt("Codex host wake") { CodexRemoteHost.wake(); true }
             },
         )
+        // After the stop is applied; a line that is not written changes nothing.
+        runCatching { IngressAuditWriter.appendStopAllLine(context, haltAuditCode(failures), failures.size) }
+        return failures
+    }
+
+    internal fun haltAuditCode(failures: List<String>): String = when {
+        failures.isEmpty() -> "on"
+        HALT_SENTINEL in failures -> "on_failed"
+        else -> "on_incomplete"
     }
 
     /** What a raw MCP command returned. [halted]: STOP-ALL refused it ([started] false) or killed it. */
@@ -607,6 +617,7 @@ internal object IngressHaltCoordinator {
             if (e.errno != OsConstants.ENOENT) throw e
             return@synchronized
         }
+        runCatching { IngressAuditWriter.appendStopAllLine(context, "off", 0) }
         sync(checkNotNull(file.parentFile))
     }
 }

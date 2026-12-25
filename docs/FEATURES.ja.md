@@ -30,7 +30,7 @@
 <summary><strong>レイアウトシステム</strong></summary>
 
 - **単一画面レイアウト** — AgentBar（上）+ Sidebar（左、折りたたみ可）+ PaneContainer（中央）+ ContextBar（下）
-- **9 種類のペイン** — Terminal（ネイティブ PTY）、Agent Chat（Codex セッションのコンパニオン）、AI（ストリーミング + コンテキスト注入）、Browser（WebView + ブックマーク + バックグラウンド再生）、Markdown（ビューア）、Preview（Code / Image / PDF / CSV / Markdown のレンダラ）、Agent Runs（エージェント別の実行履歴・ログ・ルーティング・ステップ/アクション詳細を閲覧）、Memory Workbench（エージェント自身のメモ、共有`_global`メモ、以前のバージョンが会話から保存した`_companion`ノートを検索・閲覧・編集・削除――登録済みエージェントがゼロでも Settings → Memory から到達可能）、Monitor（エージェントの状態一覧）
+- **9 種類のペイン** — Terminal（ネイティブ PTY）、Agent Chat（Codex セッションのコンパニオン）、AI（ストリーミング + コンテキスト注入）、Browser（WebView + ブックマーク + バックグラウンド再生）、Markdown（ビューア）、Preview（Code / Image / PDF / CSV / Markdown のレンダラ）、Agent Runs（エージェント別の実行履歴・ログ・ルーティング・ステップ/アクション詳細を閲覧。「アクティビティ」タブでは、全エージェントと MCP クライアントの動き、許可・拒否とその理由、STOP-ALL を 1 つの読み取り専用の一覧で確認）、Memory Workbench（エージェント自身のメモ、共有`_global`メモ、以前のバージョンが会話から保存した`_companion`ノートを検索・閲覧・編集・削除――登録済みエージェントがゼロでも Settings → Memory から到達可能）、Monitor（エージェントの状態一覧）
 - **プリセットのスロットレイアウト** — single / 2 カラム / 3 ペイン / 4 ペインのプリセットで最大 4 つのライブペイン。アクセントグリーンのグリップをドラッグしてリサイズ、ダブルタップで 50/50 に戻ります
 - **レイアウトプリセット** — Single Terminal / Terminal + AI / Terminal + Browser / 3-Way Triple。すべてコマンドパレットから呼べます
 - **ペインタイプのピル** — ヘッダー左に `[TERMINAL ▾]` / `[AI ▾]` などが出ます。タップするとその場でペインタイプを変更できます

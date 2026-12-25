@@ -546,6 +546,50 @@ object IngressAuditWriter {
         return append(context, null, MCP_AGENTLESS_FILE, line)
     }
 
+    // ---- Continuous mode (ContinuousLoop) and STOP-ALL (IngressHaltCoordinator) ----
+
+    const val CONTINUOUS_KIND = "continuous_loop"
+    private const val CONTINUOUS_MAX_ITERATION = 1_000_000
+
+    /** One line of a continuous loop: `start`, `pass` (ok / failed, as its breaker counted it) or `stop` (the reason). */
+    fun buildContinuousLine(ts: Long, agentId: String, event: String, code: String?, iteration: Int): String? {
+        if (!AGENT_ID_RE.matches(agentId) || iteration !in 0..CONTINUOUS_MAX_ITERATION) return null
+        val known = when (event) {
+            "start" -> code == null
+            "pass" -> code == "ok" || code == "failed"
+            "stop" -> ContinuousStopReason.fromCode(code) != null
+            else -> false
+        }
+        if (!known) return null
+        val out = JSONObject().put("ts", isoUtc(ts)).put("kind", CONTINUOUS_KIND).put("event", event)
+            .put("agentId", agentId).put("iteration", iteration)
+        if (code != null) out.put("code", code)
+        return out.toString()
+    }
+
+    /** Appends a [buildContinuousLine] line to the agent's own audit file. */
+    fun appendContinuousLine(context: Context, agentId: String, event: String, code: String?, iteration: Int): Boolean {
+        val line = buildContinuousLine(System.currentTimeMillis(), agentId, event, code, iteration) ?: return false
+        return append(context, agentId, MCP_AGENTLESS_FILE, line)
+    }
+
+    const val STOP_ALL_KIND = "stop_all"
+    private val STOP_ALL_CODES = setOf("on", "on_incomplete", "on_failed", "off")
+
+    /** The owner turned STOP-ALL on or off. [failures]: how many parts of the stop failed. */
+    fun buildStopAllLine(ts: Long, code: String, failures: Int): String? {
+        if (code !in STOP_ALL_CODES || failures !in 0..10_000) return null
+        val out = JSONObject().put("ts", isoUtc(ts)).put("kind", STOP_ALL_KIND).put("event", STOP_ALL_KIND).put("code", code)
+        if (failures > 0) out.put("failures", failures)
+        return out.toString()
+    }
+
+    /** Appends a [buildStopAllLine] line to `audits/mcp-ingress-audit.jsonl`. */
+    fun appendStopAllLine(context: Context, code: String, failures: Int): Boolean {
+        val line = buildStopAllLine(System.currentTimeMillis(), code, failures) ?: return false
+        return append(context, null, MCP_AGENTLESS_FILE, line)
+    }
+
     /** Reason-coded expiry of an accepted run. The line contains no grant facts or run output. */
     internal fun buildRunTicketExpiryLine(ts: Long, ticket: McpRunTickets.Ticket): String? {
         if (!McpRunTickets.isValidTicket(ticket) || ticket.state != McpRunTickets.STATE_ACCEPTED) return null
