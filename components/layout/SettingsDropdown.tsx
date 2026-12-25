@@ -523,31 +523,12 @@ const IntegrationsSection = React.memo(function IntegrationsSection({
   );
 });
 
-// 2026-08-25 (Fable5 design review of the companion journal, "一人の相棒"
-// Gap②): MemoryWorkbenchPane previously had exactly one entry point — a
-// specific registered agent's "Memory" button in the Sidebar (Sidebar.tsx's
-// openMemoryWorkbench). A companion-only user with zero registered agents
-// could never reach it, and therefore had NO way to see, correct, or
-// delete a `_companion` journal note the local LLM wrote automatically —
-// the review's stated precondition for shipping auto-write-with-no-confirm
-// ("editable/deletable later") was false until this existed. Opens the
-// SAME pane with memoryWorkbenchAgentId explicitly cleared, so it shows
-// only the shared `_global` and `_companion` sections (own-agent notes are
-// naturally empty for a null agentId — MemoryWorkbenchPane already handles
-// that case).
+// Entry point to MemoryWorkbenchPane that works with zero registered agents.
+// It clears memoryWorkbenchAgentId, so the pane shows only the shared
+// `_global` notes and the `_companion` notes an older build saved from chats.
 const CompanionMemorySection = React.memo(function CompanionMemorySection({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   const addPane = useAddPane();
-  // Fable5 product-review Gap A (2026-08-25): persistent (not one-time)
-  // banner — lib/companion-journal.ts's digestConversationForJournal skips
-  // every journal write while this is unset, so the banner should always
-  // reflect current dormancy state rather than being dismissible and going
-  // stale. The separate one-time plain-chat notice (companionJournalDormancy
-  // NoticeShown, posted from components/panes/AIPane.tsx) is independent of
-  // this — this banner is the always-current status, that notice is a
-  // single heads-up.
-  const localLlmConfigured = useSettingsStore((s) => !!s.settings.localLlmUrl);
-
   const open = React.useCallback(() => {
     useAgentStore.getState().setMemoryWorkbenchAgentId(null);
     const result = addPane('memory-workbench');
@@ -560,15 +541,6 @@ const CompanionMemorySection = React.memo(function CompanionMemorySection({ onCl
       <Text style={[styles.credentialHint, { color: C.text2 }]}>
         {t('companion_memory.description')}
       </Text>
-      {!localLlmConfigured && (
-        <View style={[styles.integrationRow, borderedChromeStyle(), { borderColor: C.errorText, marginBottom: 6 }]}>
-          <MaterialIcons name="warning" size={13} color={C.errorText} />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.integrationLabel, { color: C.text1 }]}>{t('companion_memory.dormant_title')}</Text>
-            <Text style={[styles.apiKeyHint, { color: C.text3 }]}>{t('companion_memory.dormant_hint')}</Text>
-          </View>
-        </View>
-      )}
       <Pressable
         style={[styles.integrationRow, borderedChromeStyle()]}
         onPress={open}
@@ -1248,15 +1220,10 @@ const AgentsSection = React.memo(function AgentsSection({ visible }: { visible: 
   const cloudExhaustion = useSettingsStore((s) => s.settings.autonomousCloudOnExhaustion ?? 'escalate');
   const optimisticWrites = useSettingsStore((s) => s.settings.agentOptimisticWorkspaceWrites === true);
   const widgetNoConfirm = useSettingsStore((s) => s.settings.widgetAgentRegistrationNoConfirm === true);
-  // Fable5 quality-floor Design C (2026-08-28): which backend generates the
-  // companion (default Shelly persona) thread's replies — see
-  // lib/companion-brain.ts's resolveCompanionBrain. OFF (default) =
-  // 'local-only': the companion never leaves the device. ON = 'auto':
-  // cascades to a configured Cerebras/Groq/Gemini/OpenRouter key when one
-  // exists, falling back to the on-device model otherwise. This only changes
-  // which backend ANSWERS the companion thread —
-  // journal digestion (lib/companion-journal.ts) always stays on-device
-  // regardless of this setting.
+  // Which backend answers the shared Local chat (lib/companion-brain.ts).
+  // OFF (default) = 'local-only': the chat never leaves the device. ON =
+  // 'auto': the first configured Cerebras/Groq/Gemini/OpenRouter key, falling
+  // back to the on-device model.
   const companionBrainAuto = useSettingsStore((s) => s.settings.companionBrainMode === 'auto');
   const outputTarget = useSettingsStore((s) => s.settings.agentOutputTarget ?? 'local');
   const vaultPath = useSettingsStore((s) => s.settings.agentVaultPath ?? '');
@@ -3276,7 +3243,7 @@ const ResetSettingsSection = React.memo(function ResetSettingsSection() {
   }, [t]);
 
   // Fable5 review item #4 (2026-08-28, "verification debt"): every one-shot
-  // chat nudge (onboarding, schedule-readiness, companion-journal-dormancy)
+  // chat nudge (onboarding, schedule-readiness)
   // has no other reset path — once shown, the persisted flag blocks it
   // forever, which made on-device re-testing after each build a one-way
   // door. Non-destructive (no user data touched), so no confirm dialog.
@@ -3284,7 +3251,6 @@ const ResetSettingsSection = React.memo(function ResetSettingsSection() {
     useSettingsStore.getState().updateSettings({
       agentOnboardingNudgeShown: false,
       scheduleReadinessNudgeShown: false,
-      companionJournalDormancyNoticeShown: false,
     });
     ToastAndroid.show(t('settings.reset_hints_done_toast'), ToastAndroid.SHORT);
   }, [t]);

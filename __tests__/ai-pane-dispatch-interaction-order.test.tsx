@@ -3044,14 +3044,12 @@ describe('cancelAgentDraft fallback when the target bubble is already gone (2026
 });
 
 describe('createThrottledUpdate', () => {
-  // 2026-08-25: found while curating a companion-journal README screenshot
-  // -- a chunk update still sitting in the throttle's `pending` slot when a
+  // 2026-08-25: found on device -- a chunk update still sitting in the throttle's `pending` slot when a
   // RAW (non-throttled) completion write landed could fire its own 50ms
   // timer AFTER completion and stomp `isStreaming` back to `true`
   // permanently (nothing writes to that message again), silently
-  // disqualifying it from isDigestEligible (lib/companion-journal.ts) and
-  // isCarryForwardEligible (store/ai-pane-store.ts), both of which gate on
-  // `!m.isStreaming`. Fix: every completion-time write in
+  // disqualifying it from isCarryForwardEligible (store/ai-pane-store.ts),
+  // which gates on `!m.isStreaming`. Fix: every completion-time write in
   // use-ai-pane-dispatch.ts now goes through this SAME throttled instance
   // instead of a raw store call, so `updates.isStreaming === false` always
   // clears the pending entry/timer before writing.

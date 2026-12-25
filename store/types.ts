@@ -267,19 +267,15 @@ export type AppSettings = {
   openrouterApiKey?: string;
   /** OpenRouter model (default: openrouter/auto) */
   openrouterModel?: string;
-  // ─── Companion brain routing (Fable5 quality-floor Design C, 2026-08-28) ────
-  /** Where the companion thread's (agent === 'local') response GENERATION
-   *  runs. 'local-only' (default) = never leave the device. 'auto' (opt-in) =
-   *  lib/companion-brain.ts's resolveCompanionBrain
-   *  cascades through configured cloud keys (Cerebras → Groq → Gemini →
-   *  OpenRouter) and only falls back to the on-device model when none are
-   *  configured (or the cloud call itself errors — single fallback-to-local
-   *  retry, no multi-provider cascade at dispatch time). This only
-   *  changes which backend GENERATES a companion reply — the companion
-   *  THREAD identity (agent === 'local'), its memory/agent-intent intercepts,
-   *  and its truncated history window are unaffected, and journal digestion
-   *  (lib/companion-journal.ts's digestConversationForJournal) always stays
-   *  on-device regardless of this setting. */
+  // ─── Local chat routing (Fable5 quality-floor Design C, 2026-08-28) ─────────
+  /** Which backend answers the shared Local chat (agent === 'local').
+   *  'local-only' (default) = never leave the device. 'auto' (opt-in) =
+   *  lib/companion-brain.ts's resolveCompanionBrain picks the first configured
+   *  cloud key (Cerebras → Groq → Gemini → OpenRouter); the on-device model
+   *  answers when none is configured or the cloud call errors (one
+   *  fallback-to-local retry, no multi-provider cascade). Only the backend
+   *  changes: the thread identity (agent === 'local'), its memory/agent-intent
+   *  intercepts, and its truncated history window are unaffected. */
   companionBrainMode?: 'auto' | 'local-only';
   /** The one-time move of a stored 'auto' to the on-device default has run. */
   companionBrainLocalDefaultApplied?: boolean;
@@ -566,8 +562,8 @@ export type AppSettings = {
    *  = not yet shown. This is a dismissible nudge, never a registration gate:
    *  the agent is always created first, the card is a best-effort follow-up. */
   scheduleReadinessNudgeShown?: boolean;
-  /** Fable5 review item #7 (2026-08-25): true once the companion has shown the
-   *  one-time first-agent onboarding nudge in the AI Pane — a plain chat
+  /** Fable5 review item #7 (2026-08-25): true once the AI Pane has shown the
+   *  one-time first-agent onboarding nudge — a plain chat
    *  message explaining what an agent is plus ONE parser-verified example
    *  utterance ("毎日8時にニュースをまとめて" / "every day at 8am, summarize
    *  the news" — see __tests__/agent-onboarding-nudge.test.ts for the
@@ -579,22 +575,6 @@ export type AppSettings = {
    *  see CLAUDE.md's "旧 AuthWizard / WelcomeWizard は廃止" and this
    *  session's no-confirm-card standing rule: plain NL chat text only. */
   agentOnboardingNudgeShown?: boolean;
-  /** Fable5 product-review Gap A (2026-08-25): true once the companion has
-   *  shown the one-time plain-chat notice explaining that its journal
-   *  (lib/companion-journal.ts's digestConversationForJournal) is dormant
-   *  because no local LLM is configured — see lib/agent-companion-notice.ts's
-   *  postCompanionJournalDormancyNotice, called from
-   *  components/panes/AIPane.tsx's digestConversationForJournal `onDormant`
-   *  callback. Device-scoped, not per-conversation, mirroring
-   *  scheduleReadinessNudgeShown's / agentOnboardingNudgeShown's shape
-   *  exactly, so it never nags again once seen. Default false/absent = not
-   *  yet shown. Purely informational, never a feature gate: the companion
-   *  conversation itself works identically either way — only the journal
-   *  note is skipped until a local LLM is set up. The Companion Memory view
-   *  (components/layout/SettingsDropdown.tsx's CompanionMemorySection) also
-   *  shows a persistent (not one-time) banner for the same condition,
-   *  independent of this flag. */
-  companionJournalDormancyNoticeShown?: boolean;
   /** The one-time line saying sample agents from an older build were turned
    *  off was shown (app/_layout.tsx). Default false/absent = not yet shown. */
   seededAgentsNoticeShown?: boolean;
@@ -1750,7 +1730,7 @@ export type ChatMessage = {
   /** G1-P2 (2026-08-25): present on a message that was copied into a
    *  DIFFERENT pane's conversation by store/ai-pane-store.ts's
    *  carryForwardOnThreadSwitch, when the user switches a pane's bound
-   *  provider (companion↔explicit-provider). Always the id of the ORIGINAL
+   *  provider (shared chat↔explicit-provider). Always the id of the ORIGINAL
    *  message (never another copy's id — the chain collapses to one hop so
    *  a copy-of-a-copy still dedupes correctly against the true original).
    *  Used only for idempotency (has this exact message already been
@@ -1801,14 +1781,12 @@ export type ChatMessage = {
    *  part of the app-driven confirmation-flow UI itself (the confirmation
    *  prompt, its cancelled/saving/saved/failed/confirm_unclear result
    *  bubbles, AND the user's own reply that resolved it) — currently only
-   *  the pendingGlobalMemory flow. Excluded from BOTH the prompt history
+   *  the pendingGlobalMemory flow. Excluded from the prompt history
    *  sent back to the model (store/ai-pane-store.ts's
    *  isPromptHistoryEligible, applied in hooks/use-ai-pane-dispatch.ts's
-   *  toOpenAIHistory) and journal digestion (lib/companion-journal.ts's
-   *  isDigestEligible), so the local model can never imitate its own past
+   *  toOpenAIHistory), so the local model can never imitate its own past
    *  save-confirmation phrasing ("Reply OK to save") — the bug that made it
    *  self-generate fake confirmation flows outside the real one-time
-   *  question. Not rendered any differently — purely a history/digest
-   *  filter marker. */
+   *  question. Not rendered any differently — purely a history filter. */
   flowTurn?: boolean;
 };

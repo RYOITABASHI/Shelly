@@ -42,6 +42,21 @@ it('drops the voice settings and keeps the rest', async () => {
   expect(saved.fontSize).toBe(17);
 });
 
+it('drops the chat-journal notice flag, keeps the Local chat routing choice', async () => {
+  await AsyncStorage.setItem(KEY, JSON.stringify({
+    companionJournalDormancyNoticeShown: true,
+    companionBrainMode: 'auto',
+    companionBrainLocalDefaultApplied: true,
+  }));
+
+  await useSettingsStore.getState().loadSettings();
+
+  const saved = JSON.parse((await AsyncStorage.getItem(KEY))!);
+  expect(saved).not.toHaveProperty('companionJournalDormancyNoticeShown');
+  expect(useSettingsStore.getState().settings).not.toHaveProperty('companionJournalDormancyNoticeShown');
+  expect(saved.companionBrainMode).toBe('auto');
+});
+
 it('drops the teach mode setting and keeps the rest', async () => {
   await AsyncStorage.setItem(KEY, JSON.stringify({ teachAllowCloudLlm: true, fontSize: 18 }));
 

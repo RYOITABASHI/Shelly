@@ -940,7 +940,7 @@ export function Sidebar() {
     }
     setPendingAgentIds((prev) => new Set(prev).add(agentId));
     try {
-      postAgentRunStartedNotice(agentId, agentName);
+      postAgentRunStartedNotice(agentId, agentName, t('agentplan.run_now_running'));
       await runAgentNow(agentId, runCommandForAgentSync);
       postLatestAgentRunToCompanion(agentId, agentName, t(runResultFallbackKey(useAgentStore.getState().getRunHistory(agentId).at(-1)?.status)));
       offerSkillSave(agentId);

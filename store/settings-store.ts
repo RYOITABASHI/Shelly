@@ -294,7 +294,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentOptimisticWorkspaceWrites: false,
   scheduleReadinessNudgeShown: false,
   agentOnboardingNudgeShown: false,
-  companionJournalDormancyNoticeShown: false,
   seededAgentsNoticeShown: false,
   // 'local-only' = a "Local" AI pane never leaves the phone. 'auto' (opt-in)
   // answers with a saved cloud key first — see lib/companion-brain.ts.
@@ -317,6 +316,8 @@ type LegacySettings = Omit<AppSettings, 'defaultAgent' | 'teamMembers'> & {
   /** Settings of the removed voice features. */
   realtimeVoiceEnabled?: unknown;
   sttProvider?: unknown;
+  /** One-time notice flag of the removed chat journal. */
+  companionJournalDormancyNoticeShown?: unknown;
   /** Setting of the removed `shelly teach`. */
   teachAllowCloudLlm?: unknown;
   claudeAuthToken?: unknown;
@@ -335,6 +336,7 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
     telegramAuthorizedChatId: oldTelegramChatId,
     realtimeVoiceEnabled: oldRealtimeVoiceEnabled,
     sttProvider: oldSttProvider,
+    companionJournalDormancyNoticeShown: oldJournalNoticeShown,
     teachAllowCloudLlm: oldTeachAllowCloudLlm,
     ...cleanedSettings
   } = legacy;
@@ -345,6 +347,9 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
     changed = true;
   }
   if (oldRealtimeVoiceEnabled !== undefined || oldSttProvider !== undefined || oldTeachAllowCloudLlm !== undefined) {
+    changed = true;
+  }
+  if (oldJournalNoticeShown !== undefined) {
     changed = true;
   }
   const defaultAgent =

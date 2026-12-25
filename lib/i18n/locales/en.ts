@@ -854,6 +854,7 @@ const en: Record<string, string> = {
   // comment. The recurring schedule is left untouched; this is an ADDITIONAL
   // one-off run, not a schedule replacement.
   'agentplan.run_now_started': 'Running "{{name}}" right now — its recurring schedule stays unchanged.',
+  'agentplan.run_now_running': 'Running',
   'agentplan.run_now_done': 'Done.',
   'agentplan.run_now_error': 'Failed. The run log has no reason.',
   'agentplan.run_now_skipped': 'Stopped before it finished.',
@@ -903,7 +904,7 @@ const en: Record<string, string> = {
   // comes up, it does NOT poll or actively monitor anything — so the
   // acknowledgment must never let that be assumed. Points at agent
   // registration, which IS the active-monitoring mechanism.
-  'globalmemory.watch_hint': "Just so you know, this is a passive note — I'll only bring it up again if it comes up in conversation. If you need it actively checked on a schedule, you can register an agent for that instead.",
+  'globalmemory.watch_hint': 'This is a passive note: it is used only when the topic comes up in a conversation. To have it checked on a schedule, register an agent.',
   // POLICY-001 (lib/agent-policy-chat.ts) — plain chat turns, never a card.
   'policy.rule_confirm': 'I understood this as a safety rule: "{{rule}}". Save it? Reply "OK" to save or "cancel" to discard.',
   'policy.rule_confirm_unclear': 'Reply "OK" to save this rule, or "cancel" to discard it: "{{rule}}"',
@@ -1038,18 +1039,11 @@ const en: Record<string, string> = {
   // for the free-text entry point instead of ever guessing which one.
   'agentdelete.ambiguous':
     'More than one agent matches that: {{names}}. Could you be more specific, or use "@agent delete <name>" with the exact name?',
-  // G2-P3 follow-up (2026-08-25): companion-only entry point into
-  // MemoryWorkbenchPane, so a user with no registered agents can still
-  // see/edit/delete what the companion journal auto-wrote.
-  'companion_memory.title': 'Companion Memory',
-  'companion_memory.description': 'What Shelly remembers about your conversations, and standing preferences shared with every agent.',
-  'companion_memory.open': 'View companion memory',
-  'companion_memory.open_a11y': 'Open companion memory notes',
-  // Fable5 review Gap A (2026-08-25): persistent banner (not a one-time
-  // dismiss) shown whenever settings.localLlmUrl is unset, since
-  // digestConversationForJournal skips every write without it.
-  'companion_memory.dormant_title': 'Dormant — no local LLM configured',
-  'companion_memory.dormant_hint': 'The journal only writes when a local LLM is set up, so nothing from your conversations is being saved yet. Configure one in Local LLM settings to turn this on.',
+  // Entry point into MemoryWorkbenchPane that needs no registered agent.
+  'companion_memory.title': 'Memory',
+  'companion_memory.description': 'Notes shared with every agent, and notes an earlier version saved from chats.',
+  'companion_memory.open': 'View notes',
+  'companion_memory.open_a11y': 'Open saved notes',
   'api_keys.title': 'API Keys',
   'api_keys.paste_placeholder': 'Paste {{name}} API key',
   'webhook_allowlist.title': 'Webhook trusted hosts',
@@ -1495,34 +1489,24 @@ const en: Record<string, string> = {
   'chat.empty_title': 'Shelly',
   'chat.companion_label': 'Shelly',
   'chat.open_saved_file': 'Open {{name}}',
-  // 2026-08-24 (Fable5 design consult, "一人の相棒" Phase 3): dropped the
-  // internal "thread" vocabulary — a user was never told what a "thread"
-  // is, so both variants read as an app-internals leak rather than
-  // something a companion would actually say. Reworded as the same
-  // persona picking up (or setting down) a different tool, without
-  // naming which specific provider (that's shown in the pane header/
-  // border color instead — see PaneSlot.tsx's provider badge) so this
-  // stays accurate for a plain-key comparison this function already does
-  // (it can't distinguish "gemini -> cerebras" from "gemini -> gemini"
-  // without a provider param it doesn't currently take).
-  'chat.switched_to_companion_thread': "I'll take it from here.",
-  'chat.switched_to_pane_thread': "I'll think this one through with a different model.",
+  // Plain switch notices, used when the destination provider is unknown.
+  'chat.switched_to_companion_thread': 'Switched to the shared chat.',
+  'chat.switched_to_pane_thread': 'Switched to a different model.',
   // G1-P2 (2026-08-25): used instead of the two keys above when
   // carryForwardOnThreadSwitch actually found continuity to bring along —
   // see store/ai-pane-store.ts's addAiPaneThreadSwitchNotice.
-  'chat.carried_forward_to_companion': "I brought our conversation with me — I'll take it from here.",
-  'chat.carried_forward_to_pane': "I brought our conversation along — I'll think this one through with a different model.",
+  'chat.carried_forward_to_companion': 'Switched to the shared chat. Recent messages were copied here.',
+  'chat.carried_forward_to_pane': 'Switched to a different model. Recent messages were copied here.',
   // 2026-10-09: preferred over the four generic keys above whenever the
   // destination provider is known (store/ai-pane-store.ts threadProviderLabel)
   // -- short, and always names where you landed.
   'chat.switched_to_provider': 'Switched to {{provider}}.',
-  'chat.carried_forward_to_provider': 'Switched to {{provider}} — I brought our conversation along.',
-  // "Grok Bot"-style named-teammate threads (2026-09-20): used instead of
+  'chat.carried_forward_to_provider': 'Switched to {{provider}}. Recent messages were copied here.',
+  // Agent chat threads (2026-09-20): used instead of
   // the *_to_pane keys above when the destination is a background agent's
-  // own chat thread (store/ai-pane-store.ts's AGENT_THREAD_KEY_PREFIX) —
-  // named so it reads as "you're now talking to Research Bot", not a model swap.
-  'chat.switched_to_agent_thread': "You're now talking to {{agentName}}.",
-  'chat.carried_forward_to_agent_thread': "I brought our conversation along — you're now talking to {{agentName}}.",
+  // own chat thread (store/ai-pane-store.ts's AGENT_THREAD_KEY_PREFIX).
+  'chat.switched_to_agent_thread': 'Switched to the chat for {{agentName}}.',
+  'chat.carried_forward_to_agent_thread': 'Switched to the chat for {{agentName}}. Recent messages were copied here.',
   // Agent hand-off narration (lib/agent-handoff.ts)
   'handoff.role.researcher': 'Researcher',
   'handoff.role.summarizer': 'Summarizer',
@@ -1547,33 +1531,13 @@ const en: Record<string, string> = {
   'handoff.digest_header': '📋 {{agentName}} — background run hand-offs:',
   'chat.empty_subtitle': 'Ask anything. I can see your terminal output.',
   // Fable5 review item #7 (2026-08-25): one-time first-agent onboarding
-  // nudge, shown as a plain companion chat message (never a modal/wizard —
+  // nudge, shown as a plain chat message (never a modal/wizard —
   // see CLAUDE.md's "旧 AuthWizard / WelcomeWizard は廃止") when the device
   // has no registered agents yet. The example utterance is parser-verified
   // against lib/agent-nl-parser.ts's parseAgentNL — see
   // __tests__/agent-onboarding-nudge.test.ts.
-  'chat.agent_onboarding_nudge': "I can also run things for you in the background — that's an **agent**. Describe a task once in plain English and I'll keep doing it on a schedule (or right now).\n\nTry telling me:\n`every day at 8am, summarize the news`\n\nI'll show you exactly what I'm about to set up before anything runs.",
-  // Fable5 product-review Gap A (2026-08-25): one-time plain-chat notice —
-  // never a modal/card, same standing rule as chat.agent_onboarding_nudge —
-  // posted by lib/agent-companion-notice.ts's
-  // postCompanionJournalDormancyNotice the first time
-  // lib/companion-journal.ts's digestConversationForJournal detects it had
-  // something worth journaling but no local LLM configured to write it
-  // with. See AppSettings.companionJournalDormancyNoticeShown.
+  'chat.agent_onboarding_nudge': 'An **agent** runs a task in the background, on a schedule or right away. Describe the task once in plain English.\n\nExample:\n`every day at 8am, summarize the news`\n\nThe plan is shown for you to confirm before anything runs.',
   'chat.seeded_agents_turned_off': 'Some sample agents added by an older version of Shelly were turned off. You can turn them back on or delete them in your agent list.',
-  'chat.companion_journal_dormant': "By the way, I can't save notes from our chats yet — no local LLM is set up. Add one in Settings → Local LLM if you'd like me to start remembering things between conversations.",
-  // Design 2-a ("welcome back" session-start greeting, 2026-08-28): a plain
-  // companion chat message — never a modal/card, same standing rule as the
-  // onboarding nudge above — appended once per app-process-lifetime when
-  // there's a recent companion-journal note to reference. Deliberately
-  // TEMPLATE-based, never handed to the local model to freeform-generate —
-  // see lib/companion-greeting.ts's module doc for why (quality-floor risk:
-  // self-generated fake confirmations / refusal-flavored non-answers).
-  'chat.companion_greeting': 'Welcome back. Last time we were talking about "{{topic}}" — happy to pick that back up, or start something new.',
-  // Design 2-b: used instead of the plain greeting above when the note being
-  // referenced came from an explicit "keep an eye on X" watch-phrase rather
-  // than an ordinary journal note — see lib/companion-greeting.ts.
-  'chat.companion_greeting_watch': 'By the way, you asked me to keep an eye on "{{topic}}" — how\'s that going?',
   'chat.sample_list_files': 'List files',
   'chat.sample_ask_claude': 'Ask Codex',
   'chat.sample_ask_gemini': 'Ask Gemini',
@@ -2351,10 +2315,10 @@ const en: Record<string, string> = {
   'pane.memory_workbench.search_placeholder': 'Search notes by text or tag...',
   'pane.memory_workbench.section_agent': 'Agent notes — {{name}} ({{count}})',
   'pane.memory_workbench.section_global': 'Shared notes — all agents ({{count}})',
-  'pane.memory_workbench.section_companion': 'Companion journal ({{count}})',
+  'pane.memory_workbench.section_companion': 'Notes from earlier chats ({{count}})',
   'pane.memory_workbench.empty_agent': 'No saved notes for this agent',
   'pane.memory_workbench.empty_global': 'No shared notes',
-  'pane.memory_workbench.empty_companion': 'No journal notes yet. Switching providers automatically records what your conversation established.',
+  'pane.memory_workbench.empty_companion': 'No notes from earlier chats',
   'pane.memory_workbench.no_results': 'No notes match the search',
   'pane.memory_workbench.tags_label': 'Tags (comma-separated)',
   'pane.memory_workbench.save': 'Save',

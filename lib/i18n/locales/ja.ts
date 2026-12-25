@@ -834,6 +834,7 @@ const ja: Record<string, string> = {
   // え」ではなく追加の単発実行——lib/agent-draft-patch.ts の
   // applyCorrectionToJustRegisteredAgent のコメント参照。
   'agentplan.run_now_started': '「{{name}}」を今すぐ実行します（定期スケジュールはそのまま維持されます）。',
+  'agentplan.run_now_running': '実行中',
   'agentplan.run_now_done': '完了しました。',
   'agentplan.run_now_error': '失敗しました。実行ログに理由が残っていません。',
   'agentplan.run_now_skipped': '途中で止まりました。',
@@ -882,7 +883,7 @@ const ja: Record<string, string> = {
   // 出たときに思い出すだけ——ため、能動的に見張っていると誤解させない
   // 文言にすること。常時監視が必要な場合の実際の手段（エージェント登録）
   // へ誘導する。
-  'globalmemory.watch_hint': 'なお、これは受動的なメモなので、会話でまた話題に出たときに思い出す形になります。常時監視が必要な場合は、エージェント登録もできます。',
+  'globalmemory.watch_hint': 'これは受動的なメモで、会話でその話題が出たときだけ使われます。定期的に確認させるには、エージェントを登録してください。',
   // POLICY-001 (lib/agent-policy-chat.ts) — カードではなく普通のチャット文。
   'policy.rule_confirm': '安全ルールとしてこう理解しました：「{{rule}}」。このルールで登録していい？（「OK」で保存、「キャンセル」で破棄）',
   'policy.rule_confirm_unclear': 'このルールを保存するなら「OK」、やめるなら「キャンセル」と返信してください：「{{rule}}」',
@@ -1017,18 +1018,11 @@ const ja: Record<string, string> = {
   // 自由文の入口向けに表示する。
   'agentdelete.ambiguous':
     '一致するエージェントが複数見つかりました: {{names}}。もう少し具体的に教えていただくか、「@agent delete <name>」で正確な名前を指定してください。',
-  // G2-P3フォローアップ(2026-08-25): 登録済みエージェントが無いユーザーでも
-  // コンパニオンジャーナルの自動記録を閲覧・編集・削除できるよう、
-  // MemoryWorkbenchPaneへのcompanion専用入口を追加。
-  'companion_memory.title': 'コンパニオンの記憶',
-  'companion_memory.description': 'Shellyがあなたとの会話から覚えていること、全エージェント共通の標準設定。',
-  'companion_memory.open': 'コンパニオンの記憶を見る',
-  'companion_memory.open_a11y': 'コンパニオンの記憶メモを開く',
-  // Fable5レビュー Gap A(2026-08-25): settings.localLlmUrl 未設定の間は
-  // digestConversationForJournal が書き込みを一切行わないため、一度きりの
-  // 通知ではなく常時表示のバナーとして表示する。
-  'companion_memory.dormant_title': '休眠中 — ローカルLLM未設定',
-  'companion_memory.dormant_hint': 'ローカルLLMが設定されていないため、会話の内容はまだ記録されていません。有効にするには「ローカルLLM」設定で構成してください。',
+  // 登録済みエージェントが無くても使える MemoryWorkbenchPane への入口。
+  'companion_memory.title': 'メモリ',
+  'companion_memory.description': '全エージェント共通のメモと、以前のバージョンが会話から保存したメモ。',
+  'companion_memory.open': 'メモを見る',
+  'companion_memory.open_a11y': '保存済みのメモを開く',
   'api_keys.title': 'APIキー',
   'api_keys.paste_placeholder': '{{name}} APIキーを貼り付け',
   'webhook_allowlist.title': 'Webhook 信頼済みホスト',
@@ -1467,27 +1461,19 @@ const ja: Record<string, string> = {
   'chat.empty_title': 'Shelly',
   'chat.companion_label': 'Shelly',
   'chat.open_saved_file': '{{name}} を開く',
-  // 2026-08-24(Fable5設計コンサル、「一人の相棒」Phase 3): 内部用語「スレッド」
-  // を撤去。ユーザーは「スレッド」が何かを説明されたことがなく、実装内部の
-  // 露出にしか読めなかったため。同じ人格が道具を持ち替える表現に変更、
-  // 具体的なプロバイダ名は含めない(ペインヘッダ/枠線色で既に表示されている
-  // ため——PaneSlot.tsxのプロバイダバッジ参照。この関数はキー比較のみで
-  // 「gemini→cerebras」と「gemini→gemini」を区別できないため、プロバイダ名
-  // を含めるには別途パラメータ追加が必要)。
-  'chat.switched_to_companion_thread': 'ここからは私が対応しますね。',
-  'chat.switched_to_pane_thread': '今回は別のモデルで考えますね。',
+  // 宛先プロバイダが分からないときに使う切替通知。
+  'chat.switched_to_companion_thread': '共通の会話に切り替えました。',
+  'chat.switched_to_pane_thread': '別のモデルに切り替えました。',
   // G1-P2(2026-08-25): carryForwardOnThreadSwitchが実際に会話の継続を
   // 見つけたときだけ、上の2キーの代わりに使われる。
-  'chat.carried_forward_to_companion': 'ここまでの話を持ってきましたよ。この先は私が対応しますね。',
-  'chat.carried_forward_to_pane': 'ここまでの話を持ってきました。今回は別のモデルで考えますね。',
+  'chat.carried_forward_to_companion': '共通の会話に切り替えました。直近のメッセージもコピーしました。',
+  'chat.carried_forward_to_pane': '別のモデルに切り替えました。直近のメッセージもコピーしました。',
   // 2026-10-09: 宛先プロバイダが分かるときは上の汎用キーより優先(短く、必ず切替先を明示)。
   'chat.switched_to_provider': '{{provider}}に切り替えました。',
-  'chat.carried_forward_to_provider': '{{provider}}に切り替えました。ここまでの話も持ってきました。',
-  // Grok Bot的な「名前付きチームメイト」スレッド(2026-09-20): 宛先が
-  // 背景エージェント自身のチャットスレッドのときは上の*_to_pane系の代わりに
-  // 使う——モデルの切替ではなく「そのエージェントに繋がった」と伝える。
-  'chat.switched_to_agent_thread': '{{agentName}}に繋がりました。',
-  'chat.carried_forward_to_agent_thread': 'ここまでの話を持ってきました。{{agentName}}に繋がりました。',
+  'chat.carried_forward_to_provider': '{{provider}}に切り替えました。直近のメッセージもコピーしました。',
+  // 宛先がエージェント自身のチャットスレッドのとき、上の*_to_pane系の代わりに使う。
+  'chat.switched_to_agent_thread': '{{agentName}}のチャットに切り替えました。',
+  'chat.carried_forward_to_agent_thread': '{{agentName}}のチャットに切り替えました。直近のメッセージもコピーしました。',
   // Agent hand-off narration (lib/agent-handoff.ts)
   'handoff.role.researcher': '調査役',
   'handoff.role.summarizer': '要約役',
@@ -1512,32 +1498,13 @@ const ja: Record<string, string> = {
   'handoff.digest_header': '📋 {{agentName}} — バックグラウンド実行の引き継ぎ:',
   'chat.empty_subtitle': '何でも聞いてください。ターミナルの出力も見えています。',
   // Fable5レビュー項目#7 (2026-08-25): 初回エージェント登録前の一度きりの
-  // オンボーディング案内。モーダルやウィザードではなく、相棒からの普通の
+  // オンボーディング案内。モーダルやウィザードではなく、普通の
   // チャットメッセージとして表示する（CLAUDE.mdの「旧 AuthWizard /
   // WelcomeWizard は廃止」参照）。端末にエージェントが1件も登録されていない
   // 間だけ表示。例文はlib/agent-nl-parser.tsのparseAgentNLで実際にパース
   // できることを検証済み（__tests__/agent-onboarding-nudge.test.ts参照）。
-  'chat.agent_onboarding_nudge': '実は、頼まれたことを裏で自動的にやっておく「エージェント」も作れます。普段の言葉で1回説明するだけで、あとは決めた時間に（または今すぐ）代わりに動いてくれます。\n\n例えば、こう話しかけてみてください：\n`毎日8時にニュースをまとめて`\n\n実行する前に、何をするか必ず確認してからお知らせします。',
-  // Fable5製品レビュー Gap A(2026-08-25): モーダルやカードではなく、
-  // chat.agent_onboarding_nudgeと同じ一度きりの普通のチャットメッセージ。
-  // lib/companion-journal.tsのdigestConversationForJournalが「記録する
-  // 価値はあるがローカルLLM未設定で書き込めない」と検知した最初のタイミングで
-  // lib/agent-companion-notice.tsのpostCompanionJournalDormancyNoticeから
-  // 投稿される。AppSettings.companionJournalDormancyNoticeShown参照。
+  'chat.agent_onboarding_nudge': '**エージェント**は、決めた時間に、または今すぐ、タスクをバックグラウンドで実行します。タスクを普段の言葉で1回説明してください。\n\n例：\n`毎日8時にニュースをまとめて`\n\n実行する前に、内容を表示して確認を求めます。',
   'chat.seeded_agents_turned_off': '以前のバージョンの Shelly が追加したサンプルエージェントをオフにしました。エージェント一覧からオンに戻すことも、削除することもできます。',
-  'chat.companion_journal_dormant': 'ところで、ローカルLLMが未設定なので、まだ会話の内容を記録できていません。会話の間も覚えておいてほしければ、設定→ローカルLLM から設定してみてください。',
-  // Design 2-a（セッション開始「おかえりなさい」挨拶、2026-08-28）:
-  // 上のオンボーディング促しと同じ、普通のチャットメッセージ（モーダル/
-  // カード禁止のstanding ruleは同じ）。プロセス起動ごとに一度だけ、直近の
-  // companion journal ノートがあれば表示する。ローカル2Bモデルの品質下限
-  // 問題（自己生成の偽確認・拒否っぽい非回答）を避けるため、必ずテンプレ
-  // ート組み立てで、フリーフォームでLLM生成させない
-  // ——lib/companion-greeting.ts のモジュールコメント参照。
-  'chat.companion_greeting': 'おかえりなさい。前回は「{{topic}}」の話をしていましたね。続きでも、別の話でも。',
-  // Design 2-b: 参照するノートが通常のjournalノートではなく、明示的な
-  // 「気にかけておいて」系フレーズ由来だった場合はこちらを使う
-  // ——lib/companion-greeting.ts 参照。
-  'chat.companion_greeting_watch': 'そういえば、「{{topic}}」を気にかけておいてと言われていましたね。最近どうですか?',
   'chat.sample_list_files': 'ファイル一覧',
   'chat.sample_ask_claude': 'Codexに聞く',
   'chat.sample_ask_gemini': 'Geminiに聞く',
@@ -2311,10 +2278,10 @@ const ja: Record<string, string> = {
   'pane.memory_workbench.search_placeholder': 'テキストまたはタグで検索...',
   'pane.memory_workbench.section_agent': 'エージェントのメモ — {{name}}（{{count}}件）',
   'pane.memory_workbench.section_global': '共有メモ — 全エージェント共通（{{count}}件）',
-  'pane.memory_workbench.section_companion': 'コンパニオンジャーナル（{{count}}件）',
+  'pane.memory_workbench.section_companion': '以前の会話のメモ（{{count}}件）',
   'pane.memory_workbench.empty_agent': 'このエージェントの保存メモはありません',
   'pane.memory_workbench.empty_global': '共有メモはありません',
-  'pane.memory_workbench.empty_companion': 'ジャーナルのメモはまだありません。プロバイダを切り替えると会話の要点が自動で記録されます。',
+  'pane.memory_workbench.empty_companion': '以前の会話のメモはありません',
   'pane.memory_workbench.no_results': '検索に一致するメモはありません',
   'pane.memory_workbench.tags_label': 'タグ（カンマ区切り）',
   'pane.memory_workbench.save': '保存',

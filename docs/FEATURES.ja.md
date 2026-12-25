@@ -30,7 +30,7 @@
 <summary><strong>レイアウトシステム</strong></summary>
 
 - **単一画面レイアウト** — AgentBar（上）+ Sidebar（左、折りたたみ可）+ PaneContainer（中央）+ ContextBar（下）
-- **9 種類のペイン** — Terminal（ネイティブ PTY）、Agent Chat（Codex セッションのコンパニオン）、AI（ストリーミング + コンテキスト注入）、Browser（WebView + ブックマーク + バックグラウンド再生）、Markdown（ビューア）、Preview（Code / Image / PDF / CSV / Markdown のレンダラ）、Agent Runs（エージェント別の実行履歴・ログ・ルーティング・ステップ/アクション詳細を閲覧）、Memory Workbench（エージェント自身のメモ、共有`_global`メモ、コンパニオン自身の`_companion`ジャーナルを検索・閲覧・編集・削除――登録済みエージェントがゼロでも Settings → Companion Memory から到達可能）、Monitor（エージェントの状態一覧）
+- **9 種類のペイン** — Terminal（ネイティブ PTY）、Agent Chat（Codex セッションのコンパニオン）、AI（ストリーミング + コンテキスト注入）、Browser（WebView + ブックマーク + バックグラウンド再生）、Markdown（ビューア）、Preview（Code / Image / PDF / CSV / Markdown のレンダラ）、Agent Runs（エージェント別の実行履歴・ログ・ルーティング・ステップ/アクション詳細を閲覧）、Memory Workbench（エージェント自身のメモ、共有`_global`メモ、以前のバージョンが会話から保存した`_companion`ノートを検索・閲覧・編集・削除――登録済みエージェントがゼロでも Settings → Memory から到達可能）、Monitor（エージェントの状態一覧）
 - **プリセットのスロットレイアウト** — single / 2 カラム / 3 ペイン / 4 ペインのプリセットで最大 4 つのライブペイン。アクセントグリーンのグリップをドラッグしてリサイズ、ダブルタップで 50/50 に戻ります
 - **レイアウトプリセット** — Single Terminal / Terminal + AI / Terminal + Browser / 3-Way Triple。すべてコマンドパレットから呼べます
 - **ペインタイプのピル** — ヘッダー左に `[TERMINAL ▾]` / `[AI ▾]` などが出ます。タップするとその場でペインタイプを変更できます
@@ -101,10 +101,10 @@
 <summary><strong>AI ペイン</strong></summary>
 
 - **マルチエージェントのルーティング** — ルーターがタスクに最適な AI を選びます。`@mention` で上書きできます
-- **一つのコンパニオンスレッド、一つの声** — 既定のローカルShelly AIペインは`resolveAiPaneStoreKey`を通じて`COMPANION_CONVERSATION_KEY`へ解決されるため、ペインや分割をまたいで同じ会話が続きます。返信は常に**Shelly**として表示され――実際に応答したモデルが何であれ、バブルにプロバイダー名タグは付きません（プロバイダー名はパワーユーザー向けにペインヘッダーには表示されますが、メッセージごとには出ません）。外部プロバイダーを明示したバインド（`@gemini`など）は独立したペイン別履歴を保ちます。
-- **切り替え時のcarry-forward** — ペインをコンパニオンと明示的プロバイダーの間で切り替えると（ペインヘッダーのエージェントバッジ経由でも`@mention`経由でも、どちら向きの切り替えでも）、抜ける側のスレッドから直近の話題に沿ったメッセージ数件を、入る側のスレッドへコピーし、引き継ぎを説明する短いシステム通知を添えます。フルマージではなく継続性のための軽い橋渡しで、冪等です（行き来を繰り返してもメッセージが重複しません）。ペイン単位のコピーはアプリ再起動をまたいでは残りません（共有コンパニオンスレッドのみ残ります）。
-- **共有コンパニオンメモリ** — Shellyに「デプロイブランチはstagingだと覚えておいて」と伝えると、確認後に`_global`ノート（`GLOBAL_MEMORY_SCOPE`）へ書き込み、将来の会話とすべてのスケジュール済みエージェントが思い出します。コンパニオン経路は`detectCompanionMemoryWrite`、明示的な全エージェント向け命令は`detectGlobalMemoryWrite`を使います。
-- **コンパニオンジャーナル（自動、確認不要）** — 上記の明示的な「覚えておいて」フローとは別に、Shellyはペインがコンパニオンから切り替わるたびに、会話で分かったことをオンデバイスのローカルLLMで短いノートへ蒸留し、自分専用の`_companion`スコープへ保存します――コンパニオンだけが読み、バックグラウンドエージェントへは一切ファンアウトされません。以降のコンパニオンの返信は、いま尋ねていることに関連するノートだけを引き戻します(BM25 + 新しさスコアリング、最大5件までのキャップ)。これまで話した全てが際限なく積み上がるわけではありません。これらのノートは**Settings → Companion Memory**から閲覧・編集・削除でき、登録済みエージェントがゼロでも到達可能です。
+- **共通の Local 会話** — 既定の Local 会話に設定した AI ペインは`resolveAiPaneStoreKey`を通じて`COMPANION_CONVERSATION_KEY`へ解決されるため、ペインや分割をまたいで同じ会話が続きます。エージェントの登録・承認・結果・エラーもここに表示されます。返信の表示名は**Shelly**で、プロバイダー名はメッセージごとではなくペインヘッダーに表示されます。外部プロバイダーを明示したバインド（`@gemini`など）は独立したペイン別履歴を保ちます。
+- **切り替え時のcarry-forward** — ペインを共通の Local 会話と明示的プロバイダーの間で切り替えると（ペインヘッダーのエージェントバッジ経由でも`@mention`経由でも、どちら向きの切り替えでも）、抜ける側のスレッドから直近の話題に沿ったメッセージ数件を、入る側のスレッドへコピーし、短いシステム通知を添えます。フルマージではなく、冪等です（行き来を繰り返してもメッセージが重複しません）。ペイン単位のコピーはアプリ再起動をまたいでは残りません（共通の Local 会話のみ残ります）。
+- **共有メモリ** — Shellyに「デプロイブランチはstagingだと覚えておいて」と伝えると、確認後に`_global`ノート（`GLOBAL_MEMORY_SCOPE`）へ書き込み、将来の会話とすべてのスケジュール済みエージェントが思い出します。Local 会話の経路は`detectCompanionMemoryWrite`、明示的な全エージェント向け命令は`detectGlobalMemoryWrite`を使います。
+- **会話の自動メモはありません** — Shellyが会話からノートを自動で書くことはなくなりました。以前のバージョンが`_companion`スコープへ保存したノートはそのまま残り、共通の Local 会話は関連するものだけを引き続き参照します（BM25 + 新しさスコアリング、最大5件）。**Settings → Memory**から閲覧・編集・削除できます。
 - **エージェント結果のチャット再登場** — 手動の **Run Now** の完了結果は、既存のOS通知に加えて`lib/agent-companion-notice.ts`から共有スレッドへ追加されることを実機確認済み。スケジュール実行（AlarmManager）も同じ仕組み・コード経路で出荷されていますが、実際に発火して再登場する場面はまだ個別に観測できていません。
 - **個別メッセージの削除** — AIペインの任意のメッセージを長押しし、削除を確認すると、`deleteMessage`が解決済みの会話からそのメッセージだけを削除します。
 - **@mention** — AI ペインの直接プロバイダは `@gemini`、`@cerebras`、`@perplexity`、`@openrouter`、`@local`。ユーティリティ系ルートは `@agent` / `@edit` / `@code`(自律エージェントの確認カードフローへルーティング)のみです。`@claude` はありません――Claude Code は現在のプロバイダではないためです。Codex は `codex` によるフォアグラウンドのターミナル CLI として利用できます。（Groq はプロバイダとして設定できますが、`@groq` のメンションパターンにはまだ結線されていません。）
@@ -151,7 +151,7 @@
 <details>
 <summary><strong>サイドバー</strong></summary>
 
-- **既定でコンパニオン優先** — まっさらな新規インストールでは、TasksとSkillsが最初から展開表示され、それより下の開発者向けセクション（Repositories、File Tree、Device、Worktrees、Quick Launch、Codex Sessions）は**DEVELOPER**という区切りの下に折りたたまれた状態で始まります――ワンタップで開けますし、何も削除されるわけではなく、単に最初に目に入るものではなくなるだけです。既にインストール済みの環境では、ユーザー自身が選んだ開閉状態がこの既定値によって上書きされることはありません。
+- **既定でTasksとSkillsを優先** — まっさらな新規インストールでは、TasksとSkillsが最初から展開表示され、それより下の開発者向けセクション（Repositories、File Tree、Device、Worktrees、Quick Launch、Codex Sessions）は**DEVELOPER**という区切りの下に折りたたまれた状態で始まります――ワンタップで開けますし、何も削除されるわけではなく、単に最初に目に入るものではなくなるだけです。既にインストール済みの環境では、ユーザー自身が選んだ開閉状態がこの既定値によって上書きされることはありません。
 - **リポジトリ** — バインド済みリポジトリのパス一覧。タップで切り替え、ファイルツリーのルートもそのリポジトリに変わります
 - **ファイルツリー** — 上記参照。セクションとして埋め込まれているので、サイドバーの高さに合わせて伸縮します
 - **タスク** — 直近のバックグラウンドエージェント実行と、その所要時間・ステータス
@@ -206,8 +206,8 @@
 <details>
 <summary><strong>設定・API キー・バックグラウンドエージェント</strong></summary>
 
-- **コンパニオン / 開発者の分離** — 歯車アイコンのSettingsシートは、既定ではコンパニオン関連のセクション（Display、Wallpaper、Language、Agents、API Keys、Companion Memory、Social Connectors、DM Pairing、Updates、Codex Login、Recovery）だけを表示します。Doctor、Integrations（llama.cpp）、Webhook Allowlist、Scouter、Resetはワンタップ先の単一の**Developer**行の裏にまとまっています――上記Sidebarの分離と同じ「そこにはあるが、最初の主役ではない」という考え方です。
-- **Companion Memory** — Shellyのコンパニオンジャーナルが会話から自動記録した内容と、共有の`_global`ノートを、閲覧・編集・削除できます――登録済みエージェントがゼロでも到達可能です。
+- **一般 / 開発者の分離** — 歯車アイコンのSettingsシートは、既定では一般向けのセクション（Display、Wallpaper、Language、Agents、API Keys、Memory、Social Connectors、DM Pairing、Updates、Codex Login、Recovery）だけを表示します。Doctor、Integrations（llama.cpp）、Webhook Allowlist、Scouter、Resetはワンタップ先の単一の**Developer**行の裏にまとまっています――上記Sidebarの分離と同じ「そこにはあるが、最初の主役ではない」という考え方です。
+- **Memory** — 共有の`_global`ノートと、以前のバージョンが会話から保存したノートを、閲覧・編集・削除できます――登録済みエージェントがゼロでも到達可能です。
 - **インライン API キーエディタ** — Gemini / Cerebras / Groq / Perplexity / OpenRouter とローカル / OpenAI 互換の API キーを、設定のドロップダウン内でマスク表示と行ごとの `EDIT / CLEAR / SAVE / CANCEL` で編集できます。キーは `expo-secure-store` に保存されます。
 - **設定 TUI** — 全設定はターミナル風のテキスト UI からも触れます
 - **コマンドの安全性** — 正規表現ベースの 5 段階リスク評価（ファイアウォールではなくシートベルトです。[セキュリティ](REFERENCE.ja.md#セキュリティ)を参照）

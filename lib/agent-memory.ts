@@ -47,22 +47,15 @@ export function isGlobalMemoryScope(agentId: string): boolean {
 }
 
 /**
- * Companion-journal memory namespace (2026-08-25, "一人の相棒" Gap②). Same
- * reserved-pseudo-agentId trick as GLOBAL_MEMORY_SCOPE above — zero format
- * change, zero migration, an existing install just has an empty _companion/
- * dir. Deliberately SEPARATE from `_global`: a `_global` note is fanned out
- * to every registered agent's recall context (buildRecallContext), which is
- * why writes there go through a mandatory human confirm turn (see
- * lib/agent-global-memory-intent.ts's module doc — one bad global note
- * quietly degrades every agent run). A `_companion` note is read ONLY by
- * the AI Pane's companion conversation (see lib/companion-journal.ts and
- * its call site in hooks/use-ai-pane-dispatch.ts) — its blast radius is one
- * chat thread, not every agent, so it can be written automatically from a
- * session digest without that same confirm requirement.
+ * Namespace of the notes older builds saved from earlier chats. No new
+ * notes are created here; stored notes stay readable, editable and
+ * deletable in the Memory pane. Deliberately SEPARATE from `_global`, which is
+ * fanned out to every registered agent's recall context: a `_companion` note
+ * is read ONLY by the AI Pane's shared Local chat (hooks/use-ai-pane-dispatch.ts).
  */
 export const COMPANION_MEMORY_SCOPE = '_companion';
 
-/** True when a note belongs to the companion-journal namespace. */
+/** True when a note belongs to the saved-chat-notes namespace. */
 export function isCompanionMemoryScope(agentId: string): boolean {
   return agentId === COMPANION_MEMORY_SCOPE;
 }
@@ -326,7 +319,7 @@ export async function readGlobalMemoryNotes(): Promise<MemoryNote[]> {
   return readMemoryNotes(GLOBAL_MEMORY_SCOPE);
 }
 
-/** Read the companion-journal notes — only the AI Pane companion reads these. */
+/** Read the notes saved from earlier chats — only the shared Local chat reads these. */
 export async function readCompanionMemoryNotes(): Promise<MemoryNote[]> {
   return readMemoryNotes(COMPANION_MEMORY_SCOPE);
 }
@@ -508,20 +501,17 @@ export function buildGlobalRecallContext(notes: MemoryNote[]): string {
 }
 
 /**
- * The companion-journal section — injected ONLY into the AI Pane companion
- * conversation's system prompt (see hooks/use-ai-pane-dispatch.ts's call
- * site), never into a registered agent's run prompt. Kept as its own block
- * rather than mixed into buildRecallContext's output since it has a
- * different trust model (auto-written from session digests, see
- * lib/companion-journal.ts) and a different audience (one chat thread, not
- * every agent).
+ * The saved-chat-notes section — injected ONLY into the shared Local chat's
+ * system prompt (see hooks/use-ai-pane-dispatch.ts's call site), never into a
+ * registered agent's run prompt. Its own block because its notes were written
+ * automatically, unlike the human-confirmed `_global` ones.
  */
 export function buildCompanionRecallContext(notes: MemoryNote[]): string {
   const companion = notes.filter((n) => isCompanionMemoryScope(n.agentId));
   if (companion.length === 0) return '';
   return [
-    '# Companion journal (distilled from earlier conversations)',
-    'Bring these up naturally if the conversation makes them relevant — do not force them in.',
+    '# Notes from earlier conversations',
+    'Use a note only when it is relevant to the question.',
     ...companion.map(recallLine),
   ].join('\n');
 }
