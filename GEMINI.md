@@ -42,7 +42,7 @@ When changing Gemini support, update README, `CLAUDE.md`, `AGENTS.md`, and `docs
 | pane-store | `store/pane-store.ts` | Focused pane, agent-pane bindings |
 | sidebar-store | `store/sidebar-store.ts` | Sidebar mode, repos, sections |
 | ai-pane-store | `store/ai-pane-store.ts` | Per-pane AI conversations |
-| cosmetic-store | `store/cosmetic-store.ts` | CRT, fonts, sound profile, haptics |
+| cosmetic-store | `store/cosmetic-store.ts` | Wallpaper, panel opacity |
 
 ## Build
 

@@ -96,9 +96,6 @@ const emptyStyles = createThemedStyles(() => ({
     fontFamily: F.family,
     fontSize: 10,
     letterSpacing: 1,
-    textShadowColor: withAlpha(C.accent, 0.9),
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 8,
   },
   subtitle: {
     color: C.text2,

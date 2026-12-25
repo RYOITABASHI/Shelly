@@ -9,19 +9,10 @@ object FontManager {
     fun getTypeface(context: Context, family: String, style: Int = Typeface.NORMAL): Typeface {
         val key = "$family-$style"
         return fontCache.getOrPut(key) {
-            val assetPath = when (family) {
-                "jetbrains-mono" -> when (style) {
-                    Typeface.BOLD -> "fonts/JetBrainsMono-Bold.ttf"
-                    Typeface.ITALIC -> "fonts/JetBrainsMono-Italic.ttf"
-                    else -> "fonts/JetBrainsMono-Regular.ttf"
-                }
-                "fira-code" -> when (style) {
-                    Typeface.BOLD -> "fonts/FiraCode-Bold.ttf"
-                    else -> "fonts/FiraCode-Regular.ttf"
-                }
-                "pixel-mplus" -> "fonts/PixelMplus12-Regular.ttf"
-                "silkscreen" -> "fonts/Silkscreen-Regular.ttf"
-                "dotgothic16" -> "fonts/DotGothic16-Regular.ttf"
+            // JetBrains Mono is the only terminal font; any other name gets it too.
+            val assetPath = when (style) {
+                Typeface.BOLD -> "fonts/JetBrainsMono-Bold.ttf"
+                Typeface.ITALIC -> "fonts/JetBrainsMono-Italic.ttf"
                 else -> "fonts/JetBrainsMono-Regular.ttf"
             }
             try {

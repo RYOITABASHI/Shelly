@@ -34,7 +34,7 @@
         {"id": "native-terminal", "name": "ネイティブターミナル", "description": "PTY接続のフル機能ターミナルエミュレータ", "usage": "Terminalタブ"},
         {"id": "multi-session", "name": "マルチセッション", "description": "最大4つの独立ターミナルセッション", "usage": "ヘッダーの+ボタンで新規セッション"},
         {"id": "gpu-rendering", "name": "GPU描画", "description": "OpenGL ES 3.0によるハードウェアアクセラレーション", "usage": "設定 → GPU Rendering ON"},
-        {"id": "terminal-themes", "name": "ターミナルテーマ", "description": "6種類以上のANSIカラーテーマ（shelly, monokai, solarized等）", "usage": "設定 → ターミナルテーマ選択"},
+        {"id": "terminal-themes", "name": "テーマ", "description": "2種類のテーマ（Case File / Blue）。ターミナルの配色も連動", "usage": "設定 → テーマ選択"},
         {"id": "cursor-customization", "name": "カーソルカスタマイズ", "description": "カーソル形状（ブロック/アンダーライン/バー）とブリンク", "usage": "設定 → カーソル形状選択"},
         {"id": "font-customization", "name": "フォントカスタマイズ", "description": "フォントサイズ（10-24pt）と行間調整", "usage": "設定 → フォントサイズスライダー"},
         {"id": "high-contrast", "name": "高コントラスト出力", "description": "OLEDでも読みやすい配色保証（stdout白/stderr赤）", "usage": "設定 → 高コントラスト出力ON"},
@@ -115,7 +115,7 @@
       "features": [
         {"id": "a11y", "name": "アクセシビリティ", "description": "WCAG準拠、スクリーンリーダー対応", "usage": "自動"},
         {"id": "haptic-feedback", "name": "触覚フィードバック", "description": "操作時のバイブレーション", "usage": "設定 → 触覚フィードバックON/OFF"},
-        {"id": "sound-effects", "name": "サウンドエフェクト", "description": "イベント音声通知", "usage": "設定 → サウンドON/OFF"},
+        {"id": "sound-effects", "name": "サウンドエフェクト", "description": "完了・失敗・コマンドエラーを音で通知", "usage": "設定 → サウンドON/OFF・音量"},
         {"id": "keyboard-shortcuts", "name": "キーボードショートカット", "description": "物理キーボード対応（Ctrl+Shift+P, Ctrl+K等）", "usage": "物理キーボード接続時"},
         {"id": "text-scaling", "name": "テキストスケーリング", "description": "アクセシビリティ設定に応じたUI文字サイズ調整", "usage": "自動（OS設定連動）"}
       ]

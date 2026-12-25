@@ -6,7 +6,6 @@ import * as Clipboard from 'expo-clipboard';
 import { useTerminalStore } from '@/store/terminal-store';
 import { execCommand } from '@/hooks/use-native-exec';
 import { getHomePath } from '@/lib/home-path';
-import { neonTextGlow, neonDotGlow } from '@/lib/neon-glow';
 import { colors as C, fonts as F, sizes as S } from '@/theme.config';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
 import { usePanelBackground } from '@/hooks/use-panel-background';
@@ -78,7 +77,7 @@ export function ContextBar() {
         <View style={[styles.segment, styles.shrinkSegment, { marginLeft: 8 }]}>
           <MaterialIcons name="call-split" size={10} color={C.accent} />
           <Text
-            style={[styles.text, styles.shrinkText, { color: C.accent, ...neonTextGlow }]}
+            style={[styles.text, styles.shrinkText, { color: C.accent }]}
             numberOfLines={1}
           >
             {gitBranch}
@@ -93,7 +92,7 @@ export function ContextBar() {
       <View style={[styles.segment, styles.fixedSegment]}>
         <View style={[styles.dot, {
           backgroundColor: connectionMode === 'native' ? C.accent : C.errorText,
-        }, connectionMode === 'native' && neonDotGlow]} />
+        }]} />
         {/* No numberOfLines here on purpose: this is a fixed short label
             that must never ellipsize — see styles.statusText. */}
         <Text style={[styles.text, styles.statusText]}>

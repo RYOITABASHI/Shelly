@@ -103,7 +103,6 @@ Shelly/
 │   │   └── LinkContextMenu.tsx     # パス/URL長押しメニュー
 │   ├── config/
 │   │   └── ConfigTUI.tsx           # 設定ボトムシート（全設定移植済み）
-│   ├── CrtOverlay.tsx              # CRTエフェクト（scanlines+phosphor+flicker）
 │   └── CommandPalette.tsx          # コマンドパレット（recent+suggested+search）
 │   # 旧 AuthWizard / WelcomeWizard は廃止。API キーは Settings → API Keys の
 │   # inline editor、CLI 認証は bashrc の post-install pipeline が担当。
@@ -119,7 +118,6 @@ Shelly/
 │   ├── cli-notification.ts         # コマンド完了通知イベント
 │   ├── ai-pane-context.ts          # AIペインへのターミナルコンテキスト注入
 │   ├── feature-catalog.ts          # 167機能カタログ（AI Discovery用）
-│   ├── font-manager.ts             # フォント選択（CRT連動）
 │   ├── haptics.ts                  # ハプティクスフィードバック
 │   ├── local-llm.ts                # ローカルLLMオーケストレーション
 │   ├── groq.ts                     # Groq API (SSEストリーミング)
@@ -128,7 +126,8 @@ Shelly/
 │   ├── secure-store.ts             # APIキー暗号化（expo-secure-store）
 │   ├── command-safety.ts           # コマンド安全チェック（5段階）
 │   ├── input-router.ts             # 自然言語→コマンドルーティング
-│   ├── theme-engine.ts             # テーマエンジン（30種）
+│   ├── theme-engine.ts             # 長い色名の useTheme()（現在のテーマに追従）
+│   ├── theme-presets.ts            # テーマ 2 種（case-file / blue）と実行中の切り替え
 │   ├── debug-logger.ts             # [Shelly][Module] 形式のデバッグログ
 │   └── i18n/
 │       └── locales/ (en.ts, ja.ts)
@@ -139,7 +138,7 @@ Shelly/
 │   ├── sidebar-store.ts       # サイドバーモード・リポジトリ
 │   ├── ai-pane-store.ts       # ペインごとのAI会話
 │   ├── browser-store.ts       # ブックマーク
-│   ├── cosmetic-store.ts      # CRT・フォント・ハプティクス
+│   ├── cosmetic-store.ts      # 壁紙・パネル透過
 │   ├── agent-store.ts         # バックグラウンドエージェント
 │   └── profile-store.ts       # SSHプロファイル
 ├── hooks/
@@ -263,7 +262,7 @@ first-time contributor が最も迷うのは「状態がどこにあるか」。
 | `sidebar-store` | サイドバーモード、リポジトリパス一覧 | ✅ |
 | `ai-pane-store` | ペインごとのAI会話（メッセージ、ストリーミング状態） | ✅ |
 | `browser-store` | ブックマーク、ナビゲーションシグナル | ✅ |
-| `cosmetic-store` | CRT、フォント、ハプティクス、サウンドプロファイル | ✅ |
+| `cosmetic-store` | 壁紙、パネル透過（Case File 中の退避値を含む） | ✅ |
 | `agent-store` | バックグラウンドエージェント定義、実行履歴 | ✅ |
 | `profile-store` | SSHプロファイル | ✅ |
 | `snippet-store` | 保存済みスニペット（Command Palette 経由で実行） | ✅ |

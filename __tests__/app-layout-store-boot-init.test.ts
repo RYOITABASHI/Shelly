@@ -1,7 +1,7 @@
 /**
  * app/_layout.tsx's boot-time store-initialization block (the useEffect
- * that fires `useI18n.getState().loadLocale()`, `useThemeStore.getState()
- * .loadTheme()`, etc. right after mount) is the ONLY place a Zustand
+ * that fires `useI18n.getState().loadLocale()`, `useCosmeticStore.getState()
+ * .loadCosmetics()`, etc. right after mount) is the ONLY place a Zustand
  * store's persisted config gets loaded back from AsyncStorage/SecureStore
  * on a cold start — a store left out of this list silently starts every
  * session from its in-memory defaults, no matter what was persisted.
@@ -53,7 +53,7 @@ describe('app/_layout.tsx boot-time store initialization', () => {
     // these too means a future refactor that moves/removes the whole block
     // fails loudly here rather than only in an on-device regression.
     expect(block).toContain("useI18n.getState().loadLocale();");
-    expect(block).toContain("useThemeStore.getState().loadTheme();");
+    expect(block).toContain("useCosmeticStore.getState().loadCosmetics();");
     expect(block).toContain("useA11yStore.getState().loadConfig();");
     expect(block).toContain('useDotfilesStore.getState().loadConfig();');
     // 2026-08-06 on-device QA finding, same root cause class: BrowserPane's

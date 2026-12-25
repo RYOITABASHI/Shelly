@@ -91,7 +91,7 @@ describe('live theme palette', () => {
     expect(colorOf(screen, 'text')).toBe(themePresets.blue.colors.text1);
   });
 
-  it('lib/theme-engine useTheme() (Shelly Default) follows the app preset', () => {
+  it('lib/theme-engine useTheme() follows the app preset', () => {
     act(() => applyThemePreset('blue'));
     const screen = render(<EngineProbe />);
     expect(colorOf(screen, 'engine')).toBe(themePresets.blue.colors.text1);

@@ -28,11 +28,9 @@ import {
 } from '@/lib/agent-stale-approval';
 import { reconcileApiKeysToEnv } from "@/lib/agent-env-sync";
 import { t as translateStatic, useI18n, useTranslation } from '@/lib/i18n';
-import { useThemeStore } from '@/lib/theme-engine';
 import { useA11yStore } from '@/lib/accessibility';
 import { useCosmeticStore } from '@/store/cosmetic-store';
 import { useSettingsStore } from '@/store/settings-store';
-import { useThemeVersionStore } from '@/store/theme-version-store';
 import { isAutoResolvableActionType } from '@/lib/agent-action-types';
 import { clearRemovedDmReplyData } from '@/lib/removed-dm-reply-cleanup';
 import { useDotfilesStore } from '@/lib/dotfiles-sync';
@@ -414,9 +412,8 @@ export default function RootLayout() {
   const [fontsLoaded] = useFonts({
     'JetBrainsMono_400Regular': JetBrainsMono_400Regular,
     'JetBrainsMono_700Bold': JetBrainsMono_700Bold,
-    // Loaded from the same .ttf already bundled for the native terminal
-    // view (assets/fonts/, OFL-1.1) so the app-chrome font picker
-    // (settings.appFontFamily) has a real family name to apply.
+    // OFL-1.1 (license in modules/terminal-view/android/src/main/assets/fonts).
+    // Gives the app font picker (settings.appFontFamily) a real family name.
     'DotGothic16_400Regular': require('../assets/fonts/DotGothic16-Regular.ttf'),
   });
   const fontsLoadedRef = React.useRef(fontsLoaded);
@@ -670,12 +667,6 @@ export default function RootLayout() {
       applyPersistedTheme: () => {
         const s = useSettingsStore.getState().settings;
         applyThemeFromSettings(s.uiFont ?? 'blue', s.appFontFamily ?? 'default', fontsLoadedRef.current);
-        // The Case File pseudo-boot flash is meant for an actual visible
-        // transition INTO Case File (e903916bb). Here the persisted preset is
-        // applied behind the native splash before the tree mounts, so there
-        // is no transition to disguise — drop the one-shot flag so a cold
-        // start never shows it (2026-10-08 build 2478 stuck-overlay report).
-        useThemeVersionStore.getState().clearCaseFileBootFlash();
         logInfo('RootLayout', 'Boot theme preset applied: ' + (s.uiFont ?? 'blue'));
       },
       onReady: (reason) => {
@@ -711,8 +702,6 @@ export default function RootLayout() {
 
     useI18n.getState().loadLocale();
     logInfo('RootLayout', 'Loaded: i18n');
-    useThemeStore.getState().loadTheme();
-    logInfo('RootLayout', 'Loaded: theme');
     useA11yStore.getState().loadConfig();
     logInfo('RootLayout', 'Loaded: a11y');
     useCosmeticStore.getState().loadCosmetics();
