@@ -249,7 +249,7 @@ export default function AgentActivityView({ agentFilter, reloadKey, onRefresh }:
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  chips: { flexGrow: 0 },
+  chips: { flexGrow: 0, flexShrink: 0 },
   chipsContent: { paddingHorizontal: 12, paddingTop: 8, gap: 6 },
   chip: { borderWidth: 1, borderRadius: 4, paddingHorizontal: 8, minHeight: 32, maxWidth: 180, justifyContent: 'center' },
   chipText: { fontSize: 11, fontWeight: '600' },
