@@ -19,14 +19,15 @@ import org.json.JSONObject
  * before RN and so cannot read the zustand settings or expo-secure-store.
  *
  * One source of truth: the RN settings (mcpServerEnabled / mcpExecEnabled /
- * mcpReadTerminalEnabled / mcpDiagnosticsEnabled / mcpTypedOpsEnabled) and the SecureStore token stay the owner's UI. RN
+ * mcpReadTerminalEnabled / mcpDiagnosticsEnabled / mcpTypedOpsEnabled /
+ * mcpListenScope) and the SecureStore token stay the owner's UI. RN
  * writes this mirror together with every change (hooks/use-mcp-server-bridge.ts
  * on each settings change and app start, and the lib/mcp-token.ts create /
  * regenerate paths). Native code only ever reads it, except that turning
  * the server OFF clears it ([clear]).
  *
  * Storage: SharedPreferences holding ONE AES-256-GCM blob (IV + ciphertext)
- * of {v, enabled, exec, readTerminal, diagnostics, typedOps, token}, encrypted with a non-exportable
+ * of {v, enabled, exec, readTerminal, diagnostics, typedOps, listenScope, token}, encrypted with a non-exportable
  * Android Keystore key. The token is therefore never in plaintext prefs, and
  * the flags cannot be edited or forged without the Keystore key (GCM
  * authenticates the whole blob; a domain string is bound as AAD). Like
@@ -55,19 +56,27 @@ object McpAutostartStore {
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_TAG_BITS = 128
-    // v2 adds typedOps. Writes are always v2; a v1 blob (written before typedOps
-    // existed) still reads, with typedOps = OFF (fail closed).
-    private const val VERSION = 2
+    // v2 adds typedOps, v3 adds listenScope. Writes are always v3. A v1 blob
+    // still reads with typedOps = OFF, and a v1 / v2 blob with LEGACY_LISTEN_SCOPE,
+    // so auto-start keeps working right after the update that added the field.
+    // An older app version reads a v3 blob as OFF until it writes its own.
+    private const val VERSION = 3
+    private const val VERSION_V2 = 2
     private const val VERSION_V1 = 1
+    /** KEEP IN SYNC: lib/mcp-listen-scope.ts, scripts/shelly-mcp-server.js. */
+    const val DEFAULT_LISTEN_SCOPE = "device"
+    /** Same migration as RN's mcpListenScopeFromStored for an enabled server; never "network". */
+    private const val LEGACY_LISTEN_SCOPE = "tailscale"
+    private val LISTEN_SCOPES = setOf(DEFAULT_LISTEN_SCOPE, LEGACY_LISTEN_SCOPE, "network")
     private val AAD = "shelly-mcp-autostart-v1".toByteArray(Charsets.UTF_8)
     // Same alphabet/length bounds the RN token generator produces
     // (base64url of 32 bytes = 43 chars); a little slack, no controls/spaces.
     private val TOKEN_RE = Regex("^[A-Za-z0-9_-]{16,256}$")
 
     /** What the native auto-start path may use. Never toString()'d into logs. */
-    class Config(val exec: Boolean, val readTerminal: Boolean, val diagnostics: Boolean, val typedOps: Boolean, val token: String) {
+    class Config(val exec: Boolean, val readTerminal: Boolean, val diagnostics: Boolean, val typedOps: Boolean, val listenScope: String, val token: String) {
         override fun toString(): String =
-            "McpAutostartStore.Config(exec=$exec, readTerminal=$readTerminal, diagnostics=$diagnostics, typedOps=$typedOps)"
+            "McpAutostartStore.Config(exec=$exec, readTerminal=$readTerminal, diagnostics=$diagnostics, typedOps=$typedOps, listenScope=$listenScope)"
     }
 
     internal sealed interface TokenRead {
@@ -94,6 +103,10 @@ object McpAutostartStore {
 
     private fun existingKey(): SecretKey? = keyStore().getKey(KEY_ALIAS, null) as? SecretKey
 
+    /** Anything but an exact known value is the narrowest scope. */
+    fun normalizeListenScope(value: String?): String =
+        if (value != null && value in LISTEN_SCOPES) value else DEFAULT_LISTEN_SCOPE
+
     fun isValidToken(token: String?): Boolean = token != null && TOKEN_RE.matches(token)
 
     /**
@@ -101,7 +114,7 @@ object McpAutostartStore {
      * (TerminalEmulatorModule.setMCPAutostartMirror). Returns false on failure.
      * The old mirror is preserved if fingerprint backfill cannot be committed.
      */
-    fun writeOn(context: Context, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, token: String): Boolean = synchronized(McpTokenFingerprintStore.monitor) {
+    fun writeOn(context: Context, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, listenScope: String, token: String): Boolean = synchronized(McpTokenFingerprintStore.monitor) {
         if (!isValidToken(token)) {
             Log.w(TAG, "refusing to mirror a malformed token")
             clearLocked(context)
@@ -117,6 +130,7 @@ object McpAutostartStore {
                 .put("readTerminal", readTerminal)
                 .put("diagnostics", diagnostics)
                 .put("typedOps", typedOps)
+                .put("listenScope", normalizeListenScope(listenScope))
                 .put("token", token)
                 .toString()
                 .toByteArray(Charsets.UTF_8)
@@ -136,7 +150,7 @@ object McpAutostartStore {
                 Log.w(TAG, "mirror commit failed; clear confirmed=$cleared")
                 false
             } else {
-                Log.i(TAG, "mirror written: enabled exec=$exec readTerminal=$readTerminal diagnostics=$diagnostics typedOps=$typedOps")
+                Log.i(TAG, "mirror written: enabled exec=$exec readTerminal=$readTerminal diagnostics=$diagnostics typedOps=$typedOps listenScope=${normalizeListenScope(listenScope)}")
                 true
             }
         } catch (e: Exception) {
@@ -235,10 +249,10 @@ object McpAutostartStore {
         }
     }
 
-    /** Strict: exact version, enabled === true, booleans only, valid token. */
+    /** Strict: exact version, enabled === true, booleans only, known listen scope, valid token. */
     private fun parse(json: JSONObject): Config? {
         val version = json.optInt("v", -1)
-        if (version != VERSION && version != VERSION_V1) return null
+        if (version != VERSION && version != VERSION_V2 && version != VERSION_V1) return null
         val enabled = json.opt("enabled")
         val exec = json.opt("exec")
         val readTerminal = json.opt("readTerminal")
@@ -248,12 +262,17 @@ object McpAutostartStore {
         if (enabled != true) return null
         if (exec !is Boolean || readTerminal !is Boolean || diagnostics !is Boolean || token !is String) return null
         if (!isValidToken(token)) return null
-        // v1 has no typedOps: read as OFF. v2 requires a boolean (anything else is unreadable).
+        // v1 has no typedOps: read as OFF. v2 and later require a boolean (anything else is unreadable).
         val typedOps = if (version == VERSION_V1) false else {
             if (typedOpsRaw !is Boolean) return null
             typedOpsRaw
         }
-        return Config(exec, readTerminal, diagnostics, typedOps, token)
+        val listenScope = if (version != VERSION) LEGACY_LISTEN_SCOPE else {
+            val raw = json.opt("listenScope") as? String
+            if (raw == null || raw !in LISTEN_SCOPES) return null
+            raw
+        }
+        return Config(exec, readTerminal, diagnostics, typedOps, listenScope, token)
     }
 
     fun isOn(context: Context): Boolean = read(context) != null

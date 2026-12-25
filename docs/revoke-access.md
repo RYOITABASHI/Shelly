@@ -57,10 +57,11 @@ Look in Android Settings > Apps for ClosePaw (should be gone), and in Accessibil
 
 ## 3. MCP server
 
-What it is: an HTTP server on the phone, port 8767. MCP clients such as Claude Code on the same Wi-Fi or VPN can call its tools. It listens on all network interfaces (`0.0.0.0`) and checks a bearer token on every request.
+What it is: an HTTP server on the phone, port 8767. MCP clients such as Claude Code can call its tools. By default only the phone itself can connect (`127.0.0.1`). Settings > Agents > **MCP: Who can connect** can also allow Tailscale, or the same network without encryption. It checks a bearer token on every request.
 
 ### Stop it
 
+- Settings > Agents > **MCP: Who can connect**: choose **This device only** to keep the server but refuse every other device. The token stays the same.
 - Settings > Agents > **MCP Server**: turn it off. The server is stopped when this is off. It is off by default.
 - Settings > Agents > **MCP: Allow exec/write (dangerous)**: turn it off. It is off by default. It adds the `run_command` and `write_file` tools. Each call still needs an approval popup on the phone, and CRITICAL-risk commands are refused.
 - Settings > Agents > **MCP: Allow typed operations (run agents)**: turn it off. It is off by default. It adds the `run_agent` and `get_run_result` tools. Turning it off refuses both at once, even for agents with an always-allow rule (the rules stay until revoked).
@@ -84,7 +85,7 @@ What it is: an HTTP server on the phone, port 8767. MCP clients such as Claude C
 
 ### Check it is off
 
-With the toggle off, a connection to port 8767 from another device on the same network should be refused.
+With the toggle off, a connection to port 8767 should be refused, on the phone itself too. With **This device only**, a connection from another device should be refused while one on the phone still works.
 
 ## 3b. Launcher ingress
 

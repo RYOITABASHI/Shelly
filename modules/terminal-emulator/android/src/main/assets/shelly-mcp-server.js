@@ -2,7 +2,7 @@
 /*
  * shelly-mcp-server.js — minimal MCP (Model Context Protocol) server.
  *
- * Exposes tools so an MCP client on the same network (Claude Code, Claude
+ * Exposes tools so an MCP client the listen scope lets in (Claude Code, Claude
  * Desktop) can inspect — and, opt-in, act on — this Shelly instance:
  * read-only (always available once the server is on) — git status,
  * registered agents, configured repos, device status, an agent's audit log,
@@ -84,6 +84,13 @@
  * other API key; this script reads it from an env var at spawn time, never
  * from argv.
  *
+ * Listen scope (SHELLY_MCP_LISTEN_SCOPE from MCPBridge.kt, settings
+ * mcpListenScope): 'device' binds 127.0.0.1 only; 'tailscale' accepts loopback
+ * and Tailscale peers and drops every other connection before reading a byte;
+ * 'network' accepts everyone, over plain unencrypted HTTP. A missing or
+ * unknown value means 'device'. The scope only narrows who reaches the port:
+ * the bearer token is still required in every scope.
+ *
  * No npm dependencies — Node built-ins only, the on-device
  * node has no node_modules. (The
  * official TS SDK supports 2026-07-28 but pulls express/hono/ajv/zod — not
@@ -110,7 +117,8 @@
  *          line 1: the bearer token (required; printable ASCII, no spaces)
  *          line 2: the bridge key, 64 lowercase hex chars (signs queue requests)
  * Env:   SHELLY_MCP_EXEC / SHELLY_MCP_READ_TERMINAL / SHELLY_MCP_DIAGNOSTICS /
- *        SHELLY_MCP_TYPED_OPS ('1' = on; not secrets)
+ *        SHELLY_MCP_TYPED_OPS ('1' = on; not secrets);
+ *        SHELLY_MCP_LISTEN_SCOPE (device | tailscale | network)
  *
  * When require()d (host Jest tests) nothing starts; createMcpHandler and
  * the protocol constants are exported instead.
@@ -119,6 +127,7 @@
 'use strict';
 
 const http = require('http');
+const net = require('net');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -3894,6 +3903,83 @@ function createMcpHandler(opts) {
   return { handle, _pendingApprovalCount: () => pendingApprovals.size };
 }
 
+// ── Listen scope ─────────────────────────────────────────────────────────
+
+// KEEP IN SYNC: lib/mcp-listen-scope.ts, McpAutostartStore.kt LISTEN_SCOPES.
+const LISTEN_SCOPES = ['device', 'tailscale', 'network'];
+
+/** Exact match only: anything else is the narrowest scope. */
+function parseListenScope(value) {
+  return LISTEN_SCOPES.includes(value) ? value : 'device';
+}
+
+/**
+ * 'tailscale' binds every interface and filters per connection: binding the
+ * Tailscale address itself would need a restart each time the VPN comes up,
+ * and os.networkInterfaces() can fail on Android.
+ */
+function listenHost(scope) {
+  return scope === 'tailscale' || scope === 'network' ? '0.0.0.0' : '127.0.0.1';
+}
+
+/** 'loopback' | 'tailscale' | null (anything else, malformed or missing). */
+function addressClass(address) {
+  if (typeof address !== 'string') return null;
+  const mapped = /^::ffff:([0-9.]+)$/i.exec(address);
+  const v4 = mapped ? mapped[1] : address;
+  if (net.isIPv4(v4)) {
+    const [a, b] = v4.split('.').map(Number);
+    if (a === 127) return 'loopback';
+    return a === 100 && b >= 64 && b <= 127 ? 'tailscale' : null; // 100.64.0.0/10
+  }
+  if (!net.isIPv6(address)) return null;
+  if (address === '::1') return 'loopback';
+  return address.toLowerCase().startsWith('fd7a:115c:a1e0:') ? 'tailscale' : null; // /48
+}
+
+/**
+ * Whether [scope] lets this connection in. Outside 'network' both ends must be
+ * loopback, or both Tailscale: a Tailscale-looking peer that arrives on the
+ * Wi-Fi address is not Tailscale traffic.
+ */
+function connectionAllowed(scope, localAddress, remoteAddress) {
+  if (scope === 'network') return true;
+  const local = addressClass(localAddress);
+  if (local === null || local !== addressClass(remoteAddress)) return false;
+  return local === 'loopback' || scope === 'tailscale';
+}
+
+/**
+ * The HTTP server. A connection the scope refuses is destroyed in the
+ * 'connection' event, before any byte is parsed: no response, no handler call.
+ * [addressesOf] exists for tests (a test host has no Tailscale address).
+ */
+function createMcpHttpServer({ handler, scope, log = () => {}, addressesOf = (s) => ({ local: s.localAddress, remote: s.remoteAddress }) }) {
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 1_000_000) req.destroy();
+    });
+    req.on('end', async () => {
+      const out = await handler.handle({ method: req.method, url: req.url, headers: req.headers, body });
+      res.writeHead(out.status, out.headers);
+      res.end(out.body === null ? undefined : out.body);
+    });
+  });
+  let refusalLogged = false;
+  // Prepended: runs before http's own listener attaches the parser.
+  server.prependListener('connection', (socket) => {
+    const { local, remote } = addressesOf(socket);
+    if (connectionAllowed(scope, local, remote)) return;
+    socket.destroy();
+    if (refusalLogged) return;
+    refusalLogged = true;
+    log(`dropped a connection from outside the listen scope (scope=${scope}; later ones are not logged)`);
+  });
+  return server;
+}
+
 // ── Entrypoint ───────────────────────────────────────────────────────────
 
 // The bearer token and the bridge key arrive on stdin from MCPBridge.kt —
@@ -3963,6 +4049,7 @@ async function main() {
   const readTerminal = process.env.SHELLY_MCP_READ_TERMINAL === '1';
   const diagnostics = process.env.SHELLY_MCP_DIAGNOSTICS === '1';
   const typedOps = process.env.SHELLY_MCP_TYPED_OPS === '1';
+  const scope = parseListenScope(process.env.SHELLY_MCP_LISTEN_SCOPE);
   const handler = createMcpHandler({
     token,
     queueDir,
@@ -3982,21 +4069,11 @@ async function main() {
     typedOps,
   });
 
-  const server = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (chunk) => {
-      body += chunk;
-      if (body.length > 1_000_000) req.destroy();
-    });
-    req.on('end', async () => {
-      const out = await handler.handle({ method: req.method, url: req.url, headers: req.headers, body });
-      res.writeHead(out.status, out.headers);
-      res.end(out.body === null ? undefined : out.body);
-    });
-  });
+  const server = createMcpHttpServer({ handler, scope, log });
+  const host = listenHost(scope);
 
-  server.listen(port, '0.0.0.0', () => {
-    log(`listening on 0.0.0.0:${port} (versions: ${SUPPORTED_VERSIONS.join(', ')}; mrtr=${mrtr ? 'on' : 'off'}; exec=${exec ? 'on' : 'off'}; readTerminal=${readTerminal ? 'on' : 'off'}; diagnostics=${diagnostics ? 'on' : 'off'}; typedOps=${typedOps ? 'on' : 'off'})`);
+  server.listen(port, host, () => {
+    log(`listening on ${host}:${port} (scope=${scope}; versions: ${SUPPORTED_VERSIONS.join(', ')}; mrtr=${mrtr ? 'on' : 'off'}; exec=${exec ? 'on' : 'off'}; readTerminal=${readTerminal ? 'on' : 'off'}; diagnostics=${diagnostics ? 'on' : 'off'}; typedOps=${typedOps ? 'on' : 'off'})`);
   });
 
   server.on('error', (err) => {
@@ -4079,6 +4156,11 @@ if (require.main === module) {
     DRAFT_READ_DEFAULT_BYTES,
     DRAFT_READ_MAX_BYTES,
     parseStartupSecrets,
+    LISTEN_SCOPES,
+    parseListenScope,
+    listenHost,
+    connectionAllowed,
+    createMcpHttpServer,
     GIT_REFUSED_CONFIG,
     TOOLS,
     TYPED_OP_TOOLS,

@@ -16,7 +16,8 @@
  * mcpDiagnosticsEnabled only at start (MCPBridge.kt passes them as
  * SHELLY_MCP_EXEC / SHELLY_MCP_READ_TERMINAL / SHELLY_MCP_DIAGNOSTICS and the
  * script hides the matching tools from tools/list), so the effect below also
- * depends on all three: a change stops the old process and starts a new one,
+ * depends on all three, and on mcpTypedOpsEnabled and mcpListenScope (who may
+ * reach the port, SHELLY_MCP_LISTEN_SCOPE): a change stops the old process and starts a new one,
  * each step under withMcpServerLock.
  *
  * While the server runs, the snapshot's device section (device_status) is
@@ -94,6 +95,7 @@ import {
   type RegenerateResult,
 } from '@/lib/mcp-token';
 import { purgeMcpAlwaysAllowRulesForNewToken } from '@/lib/mcp-always-allow';
+import { normalizeMcpListenScope } from '@/lib/mcp-listen-scope';
 import type { Sha256 } from '@/lib/mcp-request-auth';
 
 const expoSha256: Sha256 = async (data) =>
@@ -141,7 +143,7 @@ const tokenDeps: McpTokenDeps = {
 /**
  * Settings persist hook (store/settings-store.ts), called in write order:
  * a write that would put narrower MCP settings on disk (server OFF, exec OFF,
- * read-terminal OFF, compared with what disk may hold now) first clears the
+ * read-terminal OFF, a narrower listen scope, compared with what disk may hold now) first clears the
  * native auto-start mirror under the server lock — ordered with every other
  * mirror write — and the write is skipped unless the clear is confirmed.
  * Clearing natively also stops the server; the bridge effect restarts it and
@@ -202,6 +204,7 @@ async function startNativeServer(token: string): Promise<boolean> {
     settings.mcpReadTerminalEnabled === true,
     settings.mcpDiagnosticsEnabled === true,
     settings.mcpTypedOpsEnabled === true,
+    normalizeMcpListenScope(settings.mcpListenScope),
     bridgeKey,
   );
 }
@@ -297,6 +300,7 @@ export function useMCPServerBridge(): void {
   const readTerminalEnabled = useSettingsStore((s) => s.settings.mcpReadTerminalEnabled === true);
   const diagnosticsEnabled = useSettingsStore((s) => s.settings.mcpDiagnosticsEnabled === true);
   const typedOpsEnabled = useSettingsStore((s) => s.settings.mcpTypedOpsEnabled === true);
+  const listenScope = useSettingsStore((s) => normalizeMcpListenScope(s.settings.mcpListenScope));
   // Before the persisted settings are applied, mcpServerEnabled is just the
   // default (false); acting on it would clear the native mirror and stop a
   // server the native side auto-started.
@@ -332,7 +336,7 @@ export function useMCPServerBridge(): void {
       return;
     }
     let cancelled = false;
-    const captured = { enabled, exec: execEnabled, readTerminal: readTerminalEnabled, diagnostics: diagnosticsEnabled, typedOps: typedOpsEnabled };
+    const captured = { enabled, exec: execEnabled, readTerminal: readTerminalEnabled, diagnostics: diagnosticsEnabled, typedOps: typedOpsEnabled, listenScope };
     // Widen the mirror only to settings already on disk: wait for the queued
     // settings writes first. Outside the lock — a queued narrowing write
     // needs the lock for its mirror clear.
@@ -371,7 +375,7 @@ export function useMCPServerBridge(): void {
         if (started) {
           startMCPPoller();
           startMCPSnapshotPublisher(token);
-          logInfo('MCPBridge', `server + poller started (exec=${execEnabled}, readTerminal=${readTerminalEnabled}, diagnostics=${diagnosticsEnabled}, typedOps=${typedOpsEnabled})`);
+          logInfo('MCPBridge', `server + poller started (exec=${execEnabled}, readTerminal=${readTerminalEnabled}, diagnostics=${diagnosticsEnabled}, typedOps=${typedOpsEnabled}, listenScope=${listenScope})`);
         } else {
           logError('MCPBridge', 'native server failed to start');
         }
@@ -392,13 +396,7 @@ export function useMCPServerBridge(): void {
       appStateSub.remove();
       clearInterval(deviceTimer);
       const { settings } = useSettingsStore.getState();
-      const action = mcpCleanupAction(captured, {
-        enabled: settings.mcpServerEnabled === true,
-        exec: settings.mcpExecEnabled === true,
-        readTerminal: settings.mcpReadTerminalEnabled === true,
-        diagnostics: settings.mcpDiagnosticsEnabled === true,
-        typedOps: settings.mcpTypedOpsEnabled === true,
-      });
+      const action = mcpCleanupAction(captured, switchesFromSettings(settings));
       stopMCPPoller();
       // 'keep': the native server keeps answering list_agents / list_repos
       // from the signed snapshot, so leave the file in place.
@@ -413,5 +411,5 @@ export function useMCPServerBridge(): void {
         logInfo('MCPBridge', 'bridge unmounted with the server still enabled; left to the native supervisor');
       }
     };
-  }, [settingsLoaded, enabled, execEnabled, readTerminalEnabled, diagnosticsEnabled, typedOpsEnabled]);
+  }, [settingsLoaded, enabled, execEnabled, readTerminalEnabled, diagnosticsEnabled, typedOpsEnabled, listenScope]);
 }

@@ -94,10 +94,11 @@ object McpServerSupervisor {
         val readTerminal: Boolean,
         val diagnostics: Boolean,
         val typedOps: Boolean,
+        val listenScope: String,
         val bridgeKey: String,
         val fromApp: Boolean,
     ) {
-        override fun toString(): String = "Desired(exec=$exec, readTerminal=$readTerminal, diagnostics=$diagnostics, typedOps=$typedOps, fromApp=$fromApp)"
+        override fun toString(): String = "Desired(exec=$exec, readTerminal=$readTerminal, diagnostics=$diagnostics, typedOps=$typedOps, listenScope=$listenScope, fromApp=$fromApp)"
     }
 
     private val lock = Object()
@@ -140,6 +141,9 @@ object McpServerSupervisor {
     fun wantedSwitches(): Triple<Boolean, Boolean, Boolean>? =
         desired?.let { Triple(it.exec, it.readTerminal, it.diagnostics) }
 
+    /** For the notification text: the wanted server's listen scope, or null. */
+    fun wantedListenScope(): String? = desired?.listenScope
+
     fun isWanted(): Boolean = desired != null
 
     /** The wanted server has typed ops on (McpTypedOpConsumer step 1, with the mirror). */
@@ -177,7 +181,7 @@ object McpServerSupervisor {
     // ── Entry points ────────────────────────────────────────────────────
 
     /** In-app start (TerminalEmulatorModule.startMCPServer). Same contract as MCPBridge.start. */
-    fun startFromApp(context: Context, token: String, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, bridgeKey: String): Boolean {
+    fun startFromApp(context: Context, token: String, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, listenScope: String, bridgeKey: String): Boolean {
         val app = context.applicationContext
         val ok = synchronized(lock) {
             prepareRuntime(app, "app start")
@@ -187,7 +191,8 @@ object McpServerSupervisor {
             // requests are cleared before the new server can write any.
             retireStaleTypedOpConsumerLocked(bridgeKey, typedOps || exec || readTerminal)
             retireStaleRawToolConsumerLocked(bridgeKey, token, exec)
-            val request = Desired(token, exec, readTerminal, diagnostics, typedOps, bridgeKey, fromApp = true)
+            val request = Desired(token, exec, readTerminal, diagnostics, typedOps,
+                McpAutostartStore.normalizeListenScope(listenScope), bridgeKey, fromApp = true)
             val started = spawnWithFingerprint(app, request) == true
             // Nothing wanted => nothing running: MCPBridge.start can refuse
             // (bad key / blank token) before touching an older process.
@@ -310,7 +315,7 @@ object McpServerSupervisor {
             val key = newBridgeKey()
             retireStaleTypedOpConsumerLocked(key, cfg.typedOps || cfg.exec || cfg.readTerminal)
             retireStaleRawToolConsumerLocked(key, cfg.token, cfg.exec)
-            val request = Desired(cfg.token, cfg.exec, cfg.readTerminal, cfg.diagnostics, cfg.typedOps, key, fromApp = false)
+            val request = Desired(cfg.token, cfg.exec, cfg.readTerminal, cfg.diagnostics, cfg.typedOps, cfg.listenScope, key, fromApp = false)
             val ok = spawnWithFingerprint(app, request) ?: return false
             // Wanted even if this attempt failed: the watchdog retries with backoff.
             desired = request
@@ -323,7 +328,7 @@ object McpServerSupervisor {
                 failures = 1
                 nextAttemptAt = System.currentTimeMillis() + MIN_BACKOFF_MS
             }
-            Log.i(TAG, "$reason: headless start ok=$ok exec=${cfg.exec} readTerminal=${cfg.readTerminal} diagnostics=${cfg.diagnostics} typedOps=${cfg.typedOps}")
+            Log.i(TAG, "$reason: headless start ok=$ok exec=${cfg.exec} readTerminal=${cfg.readTerminal} diagnostics=${cfg.diagnostics} typedOps=${cfg.typedOps} listenScope=${cfg.listenScope}")
             lock.notifyAll()
         }
         return true
@@ -341,7 +346,7 @@ object McpServerSupervisor {
                 return@synchronized null
             }
             MCPBridge.start(app, request.token, request.exec, request.readTerminal,
-                request.diagnostics, request.typedOps, request.bridgeKey)
+                request.diagnostics, request.typedOps, request.listenScope, request.bridgeKey)
         }
 
     // ── Watchdog ────────────────────────────────────────────────────────
@@ -414,7 +419,7 @@ object McpServerSupervisor {
                     Log.i(TAG, "MCP server died and the mirror is OFF/unreadable; not restarting")
                     return POLL_MS
                 }
-                use = Desired(cfg.token, cfg.exec, cfg.readTerminal, cfg.diagnostics, cfg.typedOps, d.bridgeKey, fromApp = false)
+                use = Desired(cfg.token, cfg.exec, cfg.readTerminal, cfg.diagnostics, cfg.typedOps, cfg.listenScope, d.bridgeKey, fromApp = false)
             }
             prepareRuntime(app, "watchdog restart")
             retireStaleTypedOpConsumerLocked(use.bridgeKey, use.typedOps || use.exec || use.readTerminal)
