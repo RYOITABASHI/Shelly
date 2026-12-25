@@ -15,7 +15,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const PLAN_SPEC_SCHEMA_VERSION = 1;
-// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=86
+// SHELLY_PLAN_EXECUTOR_SCRIPT_VERSION=87
 // v5 (2026-10-09, owner decision option A): unattended local-only actions
 // (draft/notify) no longer need the manual approval tap — see
 // isUnattendedLocalOnlyAction. Bumped so a stale v4 on-device copy (which
@@ -336,7 +336,9 @@ const PLAN_SPEC_SCHEMA_VERSION = 1;
 // v82: support stateless AIDB handshakes and locate failures by stage.
 // v83: retry one AIDB transport failure and reduce searches to one keyword.
 // v86: the dm-reply action was removed; a stored one is skipped, never sent.
-const EXECUTOR_SCRIPT_VERSION = 86;
+// v87: an article's research can come from a file another tool writes
+// (engines.research {type:'external'}); that run never calls Perplexity's API.
+const EXECUTOR_SCRIPT_VERSION = 87;
 // An agent saved before the removal keeps its action. It is skipped, not failed.
 const REMOVED_ACTION_TYPE = 'dm-reply';
 const REMOVED_ACTION_MESSAGE = 'Message reply was removed. Edit this agent and choose another action.';
@@ -5925,7 +5927,7 @@ function readPoolBytes(file, st, realDir, maxBytes, f) {
  * { status: 'ok', data } or { status: 'missing' | 'unreadable' | 'too-large' | 'not-json' }.
  * Never writes, never throws.
  */
-function readPoolFile(vault, outputDir, fsImpl) {
+function readPoolFile(vault, outputDir, fsImpl, name = POOL_FILE_NAME, maxBytes = POOL_MAX_BYTES) {
   const f = fsImpl || fs;
   let realVault;
   let realDir;
@@ -5936,16 +5938,16 @@ function readPoolFile(vault, outputDir, fsImpl) {
     return { status: isMissingPathError(e) ? 'missing' : 'unreadable' };
   }
   if (!pathInsideRoot(realDir, realVault)) return { status: 'unreadable' };
-  const file = path.join(realDir, POOL_FILE_NAME);
+  const file = path.join(realDir, name);
   try {
     const st = f.lstatSync(file);
     // v69 gate P1-1: a link (symbolic or hard) is never read.
     if (st.isSymbolicLink() || !st.isFile() || st.nlink !== 1) return { status: 'unreadable' };
-    if (st.size > POOL_MAX_BYTES) return { status: 'too-large' };
-    const read = readPoolBytes(file, st, realDir, POOL_MAX_BYTES, f);
+    if (st.size > maxBytes) return { status: 'too-large' };
+    const read = readPoolBytes(file, st, realDir, maxBytes, f);
     if (read.status !== 'ok') return { status: read.status };
     const bytes = read.bytes;
-    if (bytes.length > POOL_MAX_BYTES) return { status: 'too-large' };
+    if (bytes.length > maxBytes) return { status: 'too-large' };
     try {
       return { status: 'ok', data: JSON.parse(bytes.toString('utf8').replace(/^﻿/, '')) };
     } catch (_) {
@@ -5954,6 +5956,95 @@ function readPoolFile(vault, outputDir, fsImpl) {
   } catch (e) {
     return { status: isMissingPathError(e) ? 'missing' : 'unreadable' };
   }
+}
+
+// ── Article pipeline: research done elsewhere (v87) ─────────────────────────
+// `engines.research: {type:'external'}`: no model and no search runs for the
+// research step. Its notes are `<outputFolder>/_research.json`, written by
+// another tool and only read here (the _pool.json rules: a regular file, no
+// link, bounded):
+//   { "version": 1, "date": "YYYY-MM-DD", "text": "<notes>" }
+// `date` is the local day the article is for and must be today, so yesterday's
+// notes never become today's article. `text` is what a search engine would have
+// answered, ending in a `## Sources` section of `[n] Title — URL` lines, with at
+// least one web source. Anything else lands the run held
+// (external-research-missing) before the write step: there is no other engine,
+// no retry on one and no provider override behind this step, and while it is
+// configured the run refuses Perplexity's API wherever a request for it comes
+// from (externalResearchActive, checked where every request is built). The text
+// is web-derived data, like any engine's research.
+const EXTERNAL_RESEARCH_FILE_NAME = '_research.json';
+const EXTERNAL_RESEARCH_FILE_VERSION = 1;
+const EXTERNAL_RESEARCH_MAX_BYTES = 256 * 1024;
+const EXTERNAL_RESEARCH_HELD_REASON = 'external-research-missing';
+const EXTERNAL_RESEARCH_PAID_API_MESSAGE = 'This article takes its research from a file, so the paid Perplexity API is not called.';
+const EXTERNAL_RESEARCH_REFUSED_MESSAGE = 'This agent has a malformed external-research step. It is only for the research step of a long-form chain, with no Perplexity engine anywhere in the plan. Open Shelly to regenerate the plan.';
+// C0 / C1 controls except tab and newline, line separators, bidi controls.
+const EXTERNAL_RESEARCH_STRIP_RE = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+function isExternalTool(tool) {
+  return !!tool && typeof tool === 'object' && tool.type === 'external';
+}
+
+/** Exactly: the first model step of a long-form, non-digest chain, not the last
+ *  step, tool {type:'external'} and nothing else on it. Pure. */
+function isExternalResearchStep(plan, i) {
+  const steps = plan && plan.steps;
+  if (!steps || steps.longform !== true || !Array.isArray(steps.list) || isDigestPlan(plan)) return false;
+  const step = steps.list[i];
+  if (!step || !isExternalTool(step.tool) || Object.keys(step.tool).length !== 1) return false;
+  if (step.local !== undefined || step.apiCall || step.parallelGroup !== undefined || step.role !== undefined || step.handoff !== undefined || step.paidPin !== undefined) return false;
+  if (i === steps.list.length - 1) return false;
+  return steps.list.findIndex((s) => !!s && s.local === undefined) === i;
+}
+
+function planHasExternalResearch(plan) {
+  const list = plan && plan.steps && Array.isArray(plan.steps.list) ? plan.steps.list : [];
+  return list.some((_s, i) => isExternalResearchStep(plan, i));
+}
+
+/** '' or why the plan is refused: an external tool anywhere else, or a
+ *  Perplexity engine in a plan whose research is external. Pure. */
+function externalResearchPlanRefusal(plan) {
+  const list = plan && plan.steps && Array.isArray(plan.steps.list) ? plan.steps.list : [];
+  const ladder = Array.isArray(plan.toolLadder) ? plan.toolLadder : [];
+  if (isExternalTool(plan.tool) || ladder.some(isExternalTool)) return EXTERNAL_RESEARCH_REFUSED_MESSAGE;
+  if (list.some((s, i) => !!s && isExternalTool(s.tool) && !isExternalResearchStep(plan, i))) return EXTERNAL_RESEARCH_REFUSED_MESSAGE;
+  if (!planHasExternalResearch(plan)) return '';
+  const paid = (t) => !!t && typeof t === 'object' && t.type === 'perplexity';
+  const localPaid = (l) => !!l && typeof l === 'object' && (paid(l.review) || paid(l.engine) || (!!l.editor && typeof l.editor === 'object' && paid(l.editor.engine)));
+  return paid(plan.tool) || list.some((s) => !!s && (paid(s.tool) || localPaid(s.local))) ? EXTERNAL_RESEARCH_REFUSED_MESSAGE : '';
+}
+
+/** Whether this run must never reach Perplexity's API: its plan has the
+ *  external step, or the owner's file asks for it and the plan could not take
+ *  the change (a tainted run reads no tunables; an old plan). Never throws. */
+function externalResearchConfigured(plan, home) {
+  if (planHasExternalResearch(plan)) return true;
+  try {
+    const entry = articlePipelineEntryFor(plan, readArticlePipelineFileForAudit(home, fs));
+    return !!entry && articleReloadIsObject(entry.engines) && isExternalTool(entry.engines.research);
+  } catch (_) {
+    return false;
+  }
+}
+
+// Set once per run (run()), before any step.
+let externalResearchActive = false;
+
+/** { status: 'ok', text } or { status: 'missing' | 'unreadable' | 'too-large' |
+ *  'not-json' | 'invalid' | 'stale' | 'empty' | 'no-sources' }. Never throws. */
+function readExternalResearch(outputDir, today, fsImpl) {
+  if (typeof outputDir !== 'string' || !outputDir) return { status: 'unreadable' };
+  const read = readPoolFile(outputDir, outputDir, fsImpl, EXTERNAL_RESEARCH_FILE_NAME, EXTERNAL_RESEARCH_MAX_BYTES);
+  if (read.status !== 'ok') return { status: read.status };
+  const data = read.data;
+  if (!articleReloadIsObject(data) || data.version !== EXTERNAL_RESEARCH_FILE_VERSION
+    || typeof data.date !== 'string' || typeof data.text !== 'string') return { status: 'invalid' };
+  if (data.date !== today) return { status: 'stale' };
+  const text = data.text.replace(/\r\n?/g, '\n').replace(EXTERNAL_RESEARCH_STRIP_RE, '').trim();
+  if (!text || isLowQualityCompletion(previewText(text))) return { status: 'empty' };
+  return extractSourcesFromText(text).sources.length ? { status: 'ok', text } : { status: 'no-sources' };
 }
 
 // ── Article pipeline: frames, openings and closings (v70) ────────────────────
@@ -6852,6 +6943,10 @@ function articleReloadEngine(raw, phase, storedTool) {
   if (raw.model !== undefined && (typeof raw.model !== 'string' || !TEXT_ONLY_MODEL_RE.test(raw.model))) return null;
   const model = raw.model !== undefined ? { model: raw.model } : {};
   const only = (keys) => Object.keys(raw).every((k) => keys.indexOf(k) !== -1);
+  // v87: research may move to the file (it only takes a search away) and, once
+  // there, back to an engine only when the agent is re-created.
+  if (raw.type === 'external') return phase === 'research' && only(['type']) ? { type: 'external' } : null;
+  if (phase === 'research' && isExternalTool(storedTool)) return null;
   if (raw.type === 'cli') {
     if (raw.textOnly !== true || !CLI_STEP_ENGINES.has(raw.cli)) return null;
     if (phase === 'research') {
@@ -7370,7 +7465,11 @@ function webSearchStartRefusal(opts) {
 //                        one reason; the audit's `approval` says which), on a
 //                        single draft action or on the draft entry of a
 //                        multi-action plan, whatever the other actions did
-// The first four land before the write step (no draft). An MCP-ingress run
+//   external-research-missing  v87: the research is done outside Shelly and
+//                        today's _research.json is missing, old or unusable
+//                        (the audit's `detail` says which); no paid engine
+//                        takes over
+// The first four and the last land before the write step (no draft). An MCP-ingress run
 // writes no held file (its writes are refused); its line still goes out.
 // The JSONL line is the S5-0 §3 shape with reason "held" and, only on a held
 // line with lint messages (text-lint), `note`: the lint messages and nothing
@@ -7384,7 +7483,7 @@ const RECOVERY_FEEDBACK_JSONL_FILE = '.shelly/agents/recovery-feedback.jsonl';
 // Fix round 1 (item 7): a draft save's approval that timed out, was declined
 // or could not be verified is one held reason, approval-timeout; which of the
 // three it was is the article_held audit line's `approval`.
-const ARTICLE_HELD_REASONS = new Set(['web-search-refused', 'web-search-stopped', 'no-web-sources', 'fingerprint-invalid', 'text-lint', 'approval-timeout']);
+const ARTICLE_HELD_REASONS = new Set(['web-search-refused', 'web-search-stopped', 'no-web-sources', 'fingerprint-invalid', 'text-lint', 'approval-timeout', EXTERNAL_RESEARCH_HELD_REASON]);
 const ARTICLE_HELD_APPROVAL_OUTCOMES = { 'approval-timeout': 'timeout', 'approval-declined': 'declined', 'approval-unverified': 'unverified' };
 const ARTICLE_HELD_NOTE_MAX = 20;
 const ARTICLE_HELD_NOTE_MAX_CHARS = 500;
@@ -7394,6 +7493,7 @@ const ARTICLE_HELD_MESSAGES = {
   'web-search-stopped': 'the research step\'s web search was stopped, so no article was written',
   'no-web-sources': 'the research found no web source, so no article was written from the materials alone',
   'fingerprint-invalid': 'the research gave no valid main-study fingerprint (after one re-output), so no article was written',
+  [EXTERNAL_RESEARCH_HELD_REASON]: 'no usable research result for today (_research.json), so no article was written; the paid Perplexity API was not called',
   'text-lint': 'work talk or an editor\'s note was in the draft (a cut text is never saved unreviewed); the draft is in held/ as written',
   'approval-timeout': 'the draft\'s save approval did not come (timed out, declined or not verifiable); the draft is in held/',
 };
@@ -8645,6 +8745,8 @@ function textOnlyPlanRefusal(plan) {
   if (hasWebSearchMark(plan.tool) || ladder.some(hasWebSearchMark)) return TEXT_ONLY_REFUSED_MESSAGE;
   const bad = list.some((s, i) => !!s && (hasTextOnlyMark(s) || hasTextOnlyMark(s.tool) || localNamesTextOnlyCli(s)) && !isTextOnlyCliStep(plan, i));
   if (bad) return TEXT_ONLY_REFUSED_MESSAGE;
+  const external = externalResearchPlanRefusal(plan);
+  if (external) return external;
   const badSearch = list.some((s, i) => !!s && (hasWebSearchMark(s) || hasWebSearchMark(s.tool) || localNamesWebSearch(s)) && !isResearchWebSearchCliStep(plan, i));
   return badSearch ? TEXT_ONLY_REFUSED_MESSAGE : '';
 }
@@ -10117,6 +10219,11 @@ function isLoopbackUrl(urlText) {
 //    (temperature 0.2; local max_tokens 1024) — they restate sourced facts,
 //    they should not be creative.
 function modelRequest(plan, config, opts) {
+  // v87: the one place every HTTP model request is built. Ladder rungs, retries,
+  // provider overrides, reviewers and re-outputs all pass here.
+  if (plan.tool.type === 'perplexity' && (externalResearchActive || planHasExternalResearch(plan))) {
+    throw new PlanFailure(EXTERNAL_RESEARCH_PAID_API_MESSAGE, { exitCode: EXIT.TOOL_DENY, handled: true, heldReason: EXTERNAL_RESEARCH_HELD_REASON });
+  }
   return applySourcingRequestOptions(plan, config, baseModelRequest(plan, config, opts));
 }
 
@@ -13940,7 +14047,9 @@ function overrideToolKey(tool) {
 // fallback does not simply swap writer and reviewer; see longformOtherRoleTools
 // for what this does not guarantee.
 function stepToolCandidates(plan) {
-  const ladder = Array.isArray(plan.toolLadder) ? plan.toolLadder : [];
+  const all = Array.isArray(plan.toolLadder) ? plan.toolLadder : [];
+  // v87: a Perplexity rung is skipped, not refused, so the rungs after it still run.
+  const ladder = externalResearchActive || planHasExternalResearch(plan) ? all.filter((tool) => !tool || tool.type !== 'perplexity') : all;
   if (!(plan.steps && plan.steps.longform === true)) return [plan.tool].concat(ladder);
   if (plan.sourcing && plan.sourcing.mode === 'research') return [plan.tool];
   const other = Array.isArray(plan.longformOtherTools) ? plan.longformOtherTools : [];
@@ -14873,6 +14982,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
   // through dispatchCliStep, never on plan.tool.
   function effectiveStepTool(step) {
     if (isCliStep(step)) return cliStepTool(step);
+    if (isExternalTool(step.tool)) return step.tool; // v87: vetted by externalResearchPlanRefusal
     return (step.tool && STEP_TOOL_DISPATCHABLE_TYPES.indexOf(step.tool.type) !== -1) ? step.tool : plan.tool;
   }
   // Scope (review H2): the chain is "sourced" only when at least one
@@ -14891,7 +15001,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
   // v58: the Codex web-search research step of an article pipeline is research,
   // whatever its text says (isResearchWebSearchCliStep).
   const researchFlags = plan.steps.list.map((step, i) =>
-    (longform && isResearchWebSearchCliStep(plan, i)) ||
+    (longform && (isResearchWebSearchCliStep(plan, i) || isExternalResearchStep(plan, i))) ||
     (i !== plan.steps.list.length - 1 && !step.apiCall && !isCliStep(step) && step.local === undefined && !(longform && step.handoff !== undefined) && isResearchStep(step.instruction, effectiveStepTool(step).type)));
   const sourcingActive = researchFlags.some(Boolean);
   const sourcingToday = localIsoDate(new Date());
@@ -15319,7 +15429,7 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
   /** One re-output request for the fingerprint of the same notes. The answer text, or throws. */
   async function requestFingerprintReoutput(i, notes, lists, problems) {
     const step = plan.steps.list[i];
-    const tool = isCliStep(step) ? plan.tool : effectiveStepTool(step);
+    const tool = isCliStep(step) || isExternalTool(step.tool) ? plan.tool : effectiveStepTool(step);
     if (!tool || typeof tool !== 'object' || tool.type === 'cli') throw new Error('no HTTP engine');
     const prompt = fingerprintReoutputPrompt(Array.from(notes).slice(0, 20000).join(''), lists, problems, crypto.randomBytes(8).toString('hex'));
     const fpPlan = Object.assign({}, plan, {
@@ -15567,6 +15677,10 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
   function resolveStepOverride(i, rawTool) {
     const step = plan.steps.list[i];
     if (!rawTool || !step || step.apiCall || step.local !== undefined) return null;
+    if (isExternalTool(step.tool)) {
+      auditOverride(i, 'provider_override_refused', { toolType: rawTool.type, reason: 'this step takes its research from a file' });
+      return null;
+    }
     if (rawTool.type === 'auto') return { tool: plan.tool, paidPin: false };
     if (STEP_TOOL_DISPATCHABLE_TYPES.indexOf(rawTool.type) === -1) {
       auditOverride(i, 'provider_override_deferred', { toolType: rawTool.type, reason: 'not dispatchable by the PlanSpec executor; applies from the next run' });
@@ -16685,6 +16799,12 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
           reason: 'tainted web research input',
         });
         throw new PlanFailure(CLI_STEP_TAINTED_INPUT_MESSAGE, { exitCode: EXIT.TOOL_DENY });
+      } else if (isExternalResearchStep(plan, i)) {
+        // v87: no request at all. Unusable notes hold the run.
+        const external = readExternalResearch(plan.output && plan.output.outputDir, sourcingToday, fs);
+        appendJsonl(paths.planAuditFile, { ts: new Date().toISOString(), kind: 'plan.executor', event: 'external_research', agentId: plan.agent.id, stepIndex: i, status: external.status, chars: external.text ? external.text.length : 0 });
+        if (external.status !== 'ok') throw new PlanFailure(external.status, { handled: true, heldReason: EXTERNAL_RESEARCH_HELD_REASON });
+        attempt = { resultText: external.text, usedTool: stepTool, response: '' };
       } else if (cliStep) {
         // v19: never marked inModel, so a provider-override restart never
         // SIGKILLs a driver mid-turn (overrides cannot target a CLI step).
@@ -16712,11 +16832,13 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
       if (isFinal && activeContinuous) activeContinuous.control = attempt.control || null;
       if (research) {
         // v58: a CLI research answer is text; its sources are its Sources section.
-        researchCapture = { text: resultText, parsed: cliStep ? extractSourcesFromText(resultText) : parseResearchSources(attempt.response) };
+        // v87: so is a research file.
+        const textSources = cliStep || isExternalResearchStep(plan, i);
+        researchCapture = { text: resultText, parsed: textSources ? extractSourcesFromText(resultText) : parseResearchSources(attempt.response) };
         // v42: Google's own attribution and real links, without index pages.
         if (longform) researchCapture = await longformResearchCapture(paths, stepOpts, plan, attempt, resultText, researchCapture);
         // v69 fix round 3: these sources came from the text itself.
-        if (cliStep) researchCapture.parsedFromText = true;
+        if (textSources) researchCapture.parsedFromText = true;
         if (longform && attempt.usedTool?.type === 'perplexity' && config.AIDB_API_KEY) {
           researchCapture.aidbQuery = aidbResearchQuery(plan, step);
         }
@@ -17097,6 +17219,8 @@ async function runOrchestrationChain(paths, opts, plan, config, roots, args, sta
 
     const halted = () => haltedChain || isHalted(paths);
     const retrySkipReason = () => {
+      // v87: the same file would give the same notes.
+      if (isExternalResearchStep(plan, i)) return halted() ? 'halted' : 'external';
       if (isResearchWebSearchCliStep(plan, i) && webSearchStartRefusal(opts)) return 'tainted';
       // Fix round 1: an opted-in run's query budget is per run; a retry with
       // none left would only be refused.
@@ -17989,6 +18113,8 @@ async function run(args) {
       activeReviewRoundsCap = null;
     }
   }
+  // v87: read on every run, a tainted one too: it can only take a paid call away.
+  externalResearchActive = externalResearchConfigured(plan, home);
   // v64: recovery feedback (recoveryFeedbackFor): same guard as A1 and the
   // reload. Only the queue-pop topic source and the write step's data block
   // change; one receipt and one audit line. Nothing here can fail the run.
@@ -19129,6 +19255,9 @@ module.exports = {
   // Provider overrides (v16) — exported for host unit tests only.
   PROVIDER_OVERRIDES_FILE,
   readProviderOverrides,
+  readExternalResearch,
+  externalResearchPlanRefusal,
+  isExternalResearchStep,
   selectDueRestartBranches,
   emptyContinuousCheckpoint,
   sanitizeContinuousCheckpoint,

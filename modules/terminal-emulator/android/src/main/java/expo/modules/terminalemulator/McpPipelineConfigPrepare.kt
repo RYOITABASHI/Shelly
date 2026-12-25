@@ -363,6 +363,7 @@ internal object McpPipelineConfigPrepare {
                 (e.opt("cli") == "claude" || e.opt("cli") == "codex")
         }
         val type = e.opt("type") as? String ?: return false
+        if (type == "external") return role == EngineRole.RESEARCH && e.only("type")
         if (type !in setOf("gemini-api", "cerebras", "groq", "perplexity")) return false
         return if (role == EngineRole.RESEARCH) {
             e.only("type", "model", "searchMode") && e.optional("searchMode") { type == "perplexity" && it == "academic" }
@@ -399,7 +400,11 @@ internal object McpPipelineConfigPrepare {
             !validEngine(e.opt("research"), EngineRole.RESEARCH) ||
             !validEngine(e.opt("write"), EngineRole.TEXT_STEP) || !validEngine(e.opt("review"), EngineRole.TEXT_STEP) ||
             !e.optional("agent") { validEngine(it) } ||
-            (e.getJSONObject("research").opt("type") == "cli" && !e.has("agent"))) return false
+            (e.getJSONObject("research").opt("type") in setOf("cli", "external") && !e.has("agent"))) return false
+        if (e.getJSONObject("research").opt("type") == "external" &&
+            (listOf("write", "review", "agent").mapNotNull { e.optJSONObject(it) } +
+                listOfNotNull(p.optJSONObject("editor"), p.optJSONObject("voice")?.optJSONObject("review")))
+                .any { it.opt("type") == "perplexity" }) return false
         val rounds = (p.opt("reviewRounds") as? Number)?.toInt() ?: 2
         val extraSteps = listOf(queued, ins.has("topics"), p.has("voice")).count { it }
         return 3 + 2 * rounds + extraSteps <= 10 && validLint(p)

@@ -286,6 +286,7 @@ const LABELS: Record<ToolChoice['type'], string> = {
   cerebras: 'Cerebras',
   groq: 'Groq',
   openrouter: 'OpenRouter',
+  external: 'Research file',
   'ab-article-eval': 'A/B Article Eval',
   auto: 'Auto',
 };
