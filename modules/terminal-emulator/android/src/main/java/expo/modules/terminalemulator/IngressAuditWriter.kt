@@ -44,7 +44,7 @@ object IngressAuditWriter {
 
     /** Kinds an MCP typed-op refusal may write. */
     // "mcp_agent_definition": RN's outcome lines of put_agent_definition (approval_requested, always_allowed, created, updated, provenance_failed, enabled, ...); only with its own event.
-    val MCP_KINDS: Set<String> = setOf("ingress_tainted_refused", "mcp_typed_op_refused", AGENT_DEFINITION_KIND)
+    val MCP_KINDS: Set<String> = setOf("ingress_tainted_refused", "mcp_typed_op_refused", "mcp_typed_op_approved", AGENT_DEFINITION_KIND)
     /** Events (the typed op that was refused). */
     val MCP_EVENTS: Set<String> = setOf("mcp_run_agent", AGENT_DEFINITION_EVENT)
     // `reason`: only on a `foreground_failed` line (McpInstallOpDecision FG_*), same charset as `code`.
@@ -544,6 +544,51 @@ object IngressAuditWriter {
     fun appendResidencyGuardLine(context: Context, event: String, code: String, serviceId: String?): Boolean {
         val line = buildResidencyGuardLine(System.currentTimeMillis(), event, code, serviceId) ?: return false
         return append(context, null, MCP_AGENTLESS_FILE, line)
+    }
+
+    // ---- run_command / write_file handled by the app (RN bridge) --------------------
+
+    private val RN_RAW_TOOL_KINDS = setOf("mcp_raw_tool_executing", "mcp_raw_tool_done", "mcp_raw_tool_refused")
+    private val RN_RAW_TOOL_EVENTS = setOf("mcp_run_command", "mcp_write_file")
+    private val RN_RAW_TOOL_KEYS = setOf("kind", "event", "principal", "callId", "code", "signals")
+    /** KEEP IN SYNC: BoundarySignal in lib/agent-boundary-policy.ts. */
+    private val GATE_SIGNALS = setOf(
+        "destructive", "leaves-root", "network-send", "opaque-script-exec",
+        "indirect-exec", "secret-read", "policy-write", "write-or-exec",
+    )
+
+    /**
+     * The app's own run_command / write_file lines, in the shape the headless
+     * consumer writes, plus the gate's signals. Fixed fields only: never the
+     * command, the path or the content.
+     */
+    fun buildRnRawToolLine(ts: Long, json: String): String? = try {
+        if (json.length > 1024) throw IllegalArgumentException("too long")
+        val o = JSONObject(json)
+        val it = o.keys()
+        while (it.hasNext()) if (it.next() !in RN_RAW_TOOL_KEYS) throw IllegalArgumentException("invalid fields")
+        val kind = o.get("kind") as? String
+        val event = o.get("event") as? String
+        val principal = o.get("principal") as? String
+        val callId = o.get("callId") as? String
+        val code = o.get("code") as? String
+        if (kind == null || kind !in RN_RAW_TOOL_KINDS || event == null || event !in RN_RAW_TOOL_EVENTS) throw IllegalArgumentException("kind/event")
+        if (principal == null || !PRINCIPAL_RE.matches(principal)) throw IllegalArgumentException("principal")
+        if (callId == null || !MCP_CALL_ID_RE.matches(callId)) throw IllegalArgumentException("callId")
+        if (code == null || !CODE_RE.matches(code)) throw IllegalArgumentException("code")
+        val out = JSONObject().put("ts", isoUtc(ts)).put("kind", kind).put("event", event)
+            .put("principal", principal).put("code", code).put("callId", callId)
+        if (o.has("signals")) {
+            val signals = o.get("signals") as? JSONArray ?: throw IllegalArgumentException("signals")
+            if (signals.length() > GATE_SIGNALS.size) throw IllegalArgumentException("signals")
+            for (index in 0 until signals.length()) {
+                if (signals.get(index) as? String !in GATE_SIGNALS) throw IllegalArgumentException("signals")
+            }
+            out.put("signals", signals)
+        }
+        out.toString()
+    } catch (e: Exception) {
+        null
     }
 
     // ---- Continuous mode (ContinuousLoop) and STOP-ALL (IngressHaltCoordinator) ----
@@ -1142,6 +1187,7 @@ object IngressAuditWriter {
             ?: (if (agentId == null && json.contains("\"$STREAM_FEED_KIND\"")) buildStreamFeedLineFromJson(now, json) else null)
             ?: (if (agentId == null && json.contains("\"$ENV_SECRET_KIND\"")) buildEnvSecretLineFromJson(now, json) else null)
             ?: (if (agentId == null && json.contains("\"$PUT_FILE_KIND\"")) buildPutFileLineFromJson(now, json) else null)
+            ?: (if (agentId == null && json.contains("\"mcp_raw_tool_")) buildRnRawToolLine(now, json) else null)
             // Last of the kind branches: it only rebuilds kind == event == mcp_write_provenance,
             // which none of the branches above or buildMcpLine accepts, so their lines are unchanged.
             ?: (if (agentId == null && json.contains("\"$WRITE_PROVENANCE_KIND\"")) buildWriteProvenanceLineFromJson(now, json) else null)
