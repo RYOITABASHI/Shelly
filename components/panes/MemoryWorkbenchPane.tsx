@@ -332,7 +332,7 @@ export default function MemoryWorkbenchPane() {
         <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
           {/* Agent's own notes — skipped entirely (not an error state) when
               this pane was opened without a specific agent, e.g. via
-              Settings' companion-only entry point (SettingsDropdown.tsx's
+              Settings' agent-less entry point (SettingsDropdown.tsx's
               CompanionMemorySection, memoryWorkbenchAgentId=null). */}
           {agentId && (
             <>
@@ -354,13 +354,9 @@ export default function MemoryWorkbenchPane() {
             </>
           )}
 
-          {/* Companion journal (_companion) — 2026-08-25, "一人の相棒" Gap②.
-              Own distinct section, same reasoning as _global: auto-written
-              notes must be visible/correctable, but they are a DIFFERENT
-              trust scope from a registered agent's own notes or the
-              all-agents shared _global notes (see lib/agent-memory.ts's
-              COMPANION_MEMORY_SCOPE doc comment), so they never merge into
-              either list above. */}
+          {/* Notes older builds saved from chats (_companion). Own section: a
+              different trust scope from an agent's own notes and the shared
+              _global notes (see COMPANION_MEMORY_SCOPE in lib/agent-memory.ts). */}
           <Text style={[styles.sectionHeader, styles.globalSectionHeader]}>
             {t('pane.memory_workbench.section_companion', { count: filteredCompanion.length })}
           </Text>

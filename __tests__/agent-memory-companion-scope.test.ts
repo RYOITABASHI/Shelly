@@ -84,7 +84,7 @@ describe('buildCompanionRecallContext', () => {
     const companionBlock = buildCompanionRecallContext([companionNote]);
     const globalBlock = buildGlobalRecallContext([globalNote]);
     expect(companionBlock).not.toEqual(globalBlock);
-    expect(companionBlock).toContain('Companion journal');
+    expect(companionBlock).toContain('# Notes from earlier conversations');
     expect(globalBlock).toContain('Shared context');
   });
 });

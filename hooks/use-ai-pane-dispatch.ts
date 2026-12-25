@@ -545,8 +545,7 @@ export function createThrottledUpdate(updateFn: UpdateFn) {
     // `pending` from just before completion fires its 50ms timer AFTER the
     // completion write and stomps isStreaming back to true forever (nothing
     // clears it later), which silently disqualifies the message from
-    // isDigestEligible/isCarryForwardEligible. Root-caused 2026-08-25 via a
-    // companion-journal digest that only ever saw user messages.
+    // isCarryForwardEligible (root-caused 2026-08-25).
     if (updates.isStreaming === false) {
       if (timer) {
         clearTimeout(timer);
@@ -1383,9 +1382,8 @@ export function useAIPaneDispatch(paneIdRaw: string) {
         } else {
           // Design A (2026-08-28): flowTurn:true on this reply AND every
           // bubble this block posts below — none of these may leak into the
-          // prompt history sent back to the model or into journal digestion
-          // (see store/ai-pane-store.ts's isPromptHistoryEligible and
-          // lib/companion-journal.ts's isDigestEligible), or the local model
+          // prompt history sent back to the model (see
+          // store/ai-pane-store.ts's isPromptHistoryEligible), or the local model
           // would imitate its own past save-confirmation phrasing.
           store.addMessage(paneId, { id: generateId(), role: 'user', content: userText, timestamp: Date.now(), flowTurn: true });
           if (isCancelPhrase(userText)) {
@@ -1414,9 +1412,8 @@ export function useAIPaneDispatch(paneIdRaw: string) {
               flowTurn: true,
             });
             try {
-              // Design 2-b: a watch-triggered note is prefixed on disk so the
-              // greeting (lib/companion-greeting.ts) can find and prefer it —
-              // the displayed confirmation text below still shows the plain
+              // Design 2-b: a watch-triggered note is prefixed on disk — the
+              // displayed confirmation text below still shows the plain
               // fact, only the persisted body carries the marker.
               const isWatch = pendingGlobal.kind === 'watch';
               await writeGlobalMemoryNote(runAgentShellCommand, {
@@ -2870,7 +2867,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
             attempts: 0,
           },
           // Codex review (2026-08-29): app-driven confirmation-flow turn —
-          // kept out of prompt history and journal digestion (see
+          // kept out of prompt history (see
           // ChatMessage's flowTurn doc comment), matching the
           // structurally-identical pendingGlobalMemory confirm prompt above.
           flowTurn: true,
@@ -2880,7 +2877,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
       // Companion-memory write interception (Increment B): an unprefixed
       // "remember this" addressed to Shelly may propose a `_global` note.
       // Keep this narrower than provider routing: `agent === 'local'` proves
-      // the resolved destination is the default Shelly persona, while the
+      // the resolved destination is the shared Local chat, while the
       // non-mention gate excludes every explicit route (including @local).
       // The strict @agent producer below is a disjoint mention-only path, so a
       // dual-marker utterance cannot be handled by both producers in one turn.
@@ -2902,7 +2899,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
             ...(companionMemoryIntent.kind ? { kind: companionMemoryIntent.kind } : {}),
           },
           // Design A (2026-08-28): app-driven confirmation-flow turn — kept
-          // out of prompt history and journal digestion (see ChatMessage's
+          // out of prompt history (see ChatMessage's
           // flowTurn doc comment) so the local model never imitates this
           // phrasing later.
           flowTurn: true,
@@ -3639,40 +3636,31 @@ export function useAIPaneDispatch(paneIdRaw: string) {
         // behavior the README Privacy section documents.
         const userProfileSummary = await getUserProfileSummaryForPrompt();
         const globalMemoryNotesForPrompt = await readGlobalMemoryNotes();
-        // Companion journal (G1-P2's sibling, "一人の相棒" Gap②): injected ONLY
-        // into the companion conversation, never into an explicit-provider
-        // pane's prompt — see lib/agent-memory.ts's COMPANION_MEMORY_SCOPE doc
-        // comment for why this stays narrower than `_global`. Unlike `_global`
-        // (rare, explicit, human-confirmed writes), a journal note is written
-        // automatically on every switch with real content — read-time
-        // relevance scoring (recallMemoryNotes, same BM25+recency the
-        // per-agent recall path already uses) is required here, not
-        // optional, or weeks of accumulated notes would all get dumped into
-        // every companion turn's prompt unbounded. Scored against the
-        // CURRENT message so the notes surfaced are the ones actually
-        // relevant to what the user just said, not just the most recent ones.
-        const companionJournalSummary = paneId === COMPANION_CONVERSATION_KEY
+        // Notes older builds saved from earlier chats (lib/agent-memory.ts's
+        // COMPANION_MEMORY_SCOPE). Read ONLY by the shared Local chat, and
+        // relevance-scored against the CURRENT message (BM25+recency, capped)
+        // so stored notes never all land in the prompt.
+        const companionNotesSummary = paneId === COMPANION_CONVERSATION_KEY
           ? buildCompanionRecallContext(recallMemoryNotes(await readCompanionMemoryNotes(), promptText))
           : '';
         // "Grok Bot"-style named-teammate threads (2026-09-20): a pane
         // pinned to a background agent's own thread (paneId here is already
         // the RESOLVED conversation key, `agent:<id>` — see dispatch()'s
         // resolveAiPaneStoreKey call above) recalls that agent's OWN memory
-        // instead of the companion's, via the exact same reader/scorer a
-        // scheduled run already uses (lib/agent-manager.ts), and gets an
-        // identity block so replies sound like that agent, not the companion.
+        // via the exact same reader/scorer a scheduled run already uses
+        // (lib/agent-manager.ts), plus which agent this chat is about.
         let agentThreadSummary = '';
         if (paneId.startsWith(AGENT_THREAD_KEY_PREFIX)) {
           const threadAgentId = paneId.slice(AGENT_THREAD_KEY_PREFIX.length);
           const threadAgent = useAgentStore.getState().agents.find((a) => a.id === threadAgentId);
           const recall = buildRecallContext(recallMemoryNotes(await readMemoryNotes(threadAgentId), promptText));
-          const identity = threadAgent
-            ? `Identity: you are ${threadAgent.name}${threadAgent.description ? `, ${threadAgent.description}` : ''}.`
-              + (threadAgent.prompt ? ` Your usual task: ${threadAgent.prompt}` : '')
+          const aboutAgent = threadAgent
+            ? `This chat is about the registered agent "${threadAgent.name}"${threadAgent.description ? ` (${threadAgent.description})` : ''}.`
+              + (threadAgent.prompt ? ` Its usual task: ${threadAgent.prompt}` : '')
             : '';
-          agentThreadSummary = [identity, recall].filter(Boolean).join('\n\n');
+          agentThreadSummary = [aboutAgent, recall].filter(Boolean).join('\n\n');
         }
-        const globalMemorySummary = [buildGlobalRecallContext(globalMemoryNotesForPrompt), companionJournalSummary, agentThreadSummary]
+        const globalMemorySummary = [buildGlobalRecallContext(globalMemoryNotesForPrompt), companionNotesSummary, agentThreadSummary]
           .filter(Boolean)
           .join('\n\n');
         const systemPrompt = (agent === 'local'
@@ -3683,7 +3671,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
         // Exclude the streaming placeholder and the current user message;
         // the active prompt is passed separately to each provider below.
         // 2026-08-17 on-device review found one prior turn too shallow for the
-        // shared companion thread to feel continuous. Keep local at six turns
+        // shared Local chat to feel continuous. Keep local at six turns
         // (each message is capped below) to balance a 2B model's context/latency
         // budget; cloud providers retain their deeper eight-turn history.
         const history = toOpenAIHistory(

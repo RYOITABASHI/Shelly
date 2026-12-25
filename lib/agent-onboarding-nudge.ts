@@ -2,7 +2,7 @@
  * lib/agent-onboarding-nudge.ts
  *
  * Fable5 product-review item #7 (2026-08-25) — pure gating logic for the
- * one-time first-agent onboarding nudge shown in the AI Pane / companion
+ * one-time first-agent onboarding nudge shown in the AI Pane
  * conversation. Extracted from components/panes/AIPane.tsx so the dedup rule
  * itself is unit-testable without rendering the full pane (same pattern as
  * lib/agent-schedule-readiness.ts's shouldShowScheduleReadinessNudge).
@@ -24,8 +24,8 @@
  *  - the device has zero registered agents yet (once the user has ANY
  *    agent, they've already found the feature — the nudge would be noise),
  *    AND
- *  - this pane's conversation is genuinely empty (so the nudge reads as the
- *    companion's first word, not an interruption mid-conversation).
+ *  - this pane's conversation is genuinely empty (so the nudge never
+ *    interrupts a conversation).
  */
 export function shouldShowAgentOnboardingNudge(
   agentCount: number,

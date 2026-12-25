@@ -31,23 +31,10 @@ import {
   useAIPaneStore,
   AGENT_THREAD_KEY_PREFIX,
 } from '@/store/ai-pane-store';
-import { digestConversationForJournal } from '@/lib/companion-journal';
 import { subscribeThreadAgent, getThreadAgentId } from '@/lib/agent-thread-selection';
-import { postCompanionJournalDormancyNotice } from '@/lib/agent-companion-notice';
-import { execCommand } from '@/hooks/use-native-exec';
 import { usePaneStore } from '@/store/pane-store';
 import { useAgentStore } from '@/store/agent-store';
 import { shouldShowAgentOnboardingNudge } from '@/lib/agent-onboarding-nudge';
-import {
-  buildCompanionGreetingText,
-  hasShownCompanionGreetingThisProcess,
-  markCompanionGreetingShown,
-  pickGreetingNote,
-  shouldShowCompanionGreeting,
-  tryClaimCompanionGreetingAttempt,
-  WATCH_NOTE_PREFIX,
-} from '@/lib/companion-greeting';
-import { readCompanionMemoryNotes, readGlobalMemoryNotes } from '@/lib/agent-memory';
 import { parseAgentNL } from '@/lib/agent-nl-parser';
 import { formatContextBadge } from '@/lib/ai-pane-context';
 import type { ChatMessage } from '@/store/types';
@@ -84,16 +71,6 @@ const AUTO_FOLLOW_THRESHOLD_PX = 100;
 // Fable5 review (2026-08-29): caps the longer edge of an AI Pane image
 // attachment before base64 encoding — see handleAttach below.
 const MAX_IMAGE_ATTACHMENT_EDGE = 1568;
-
-// Adapter matching lib/companion-journal.ts's `(cmd) => Promise<string>`
-// runCommand shape — same small pattern used by
-// hooks/use-ai-pane-dispatch.ts's and AgentRunsPane.tsx's own
-// runAgentShellCommand.
-async function runCompanionJournalCommand(cmd: string): Promise<string> {
-  const result = await execCommand(cmd, 30_000);
-  if (result.exitCode !== 0) throw new Error(result.stderr || `exit ${result.exitCode}`);
-  return result.stdout;
-}
 
 // ─── Streaming Indicator ─────────────────────────────────────────────────────
 
@@ -744,50 +721,10 @@ export default function AIPane() {
       t,
       resolvedConversationKey.startsWith(AGENT_THREAD_KEY_PREFIX) ? (threadAgent?.name ?? undefined) : undefined,
     );
-    // Companion journal (G1-P2's sibling, "一人の相棒" Gap②): distill the
-    // thread being LEFT into a note before it's forgotten. Same trigger
-    // point as carry-forward (this is the sole switch-notice caller,
-    // trigger-source-agnostic — covers the pane-header "SWITCH AGENT" menu
-    // AND an `@mention` switch alike), but deliberately NOT awaited: it
-    // only feeds a FUTURE conversation, never the one in progress.
-    if (prev !== resolvedConversationKey) {
-      const settings = useSettingsStore.getState().settings;
-      const sourceMessages = useAIPaneStore.getState().conversations[prev]?.messages ?? [];
-      // The thread being LEFT (`prev`), not the destination, decides which
-      // agent's memory scope (if any) this digest writes into.
-      const prevThreadAgentId = prev.startsWith(AGENT_THREAD_KEY_PREFIX)
-        ? prev.slice(AGENT_THREAD_KEY_PREFIX.length)
-        : undefined;
-      void digestConversationForJournal(
-        prev,
-        sourceMessages,
-        { baseUrl: settings.localLlmUrl, model: settings.localLlmModel ?? 'default', enabled: true },
-        runCompanionJournalCommand,
-        // Fable5 review Gap A (2026-08-25): fired only when the digest had
-        // real content to save but no local LLM to save it with. Own
-        // try/catch (not the outer effect) so a failure here — settings
-        // read, message append, whatever — can never surface as a broken
-        // pane switch; same defensive shape as use-ai-pane-dispatch.ts's
-        // schedule-readiness nudge append.
-        () => {
-          try {
-            const shown = useSettingsStore.getState().settings.companionJournalDormancyNoticeShown ?? false;
-            if (shown) return;
-            const posted = postCompanionJournalDormancyNotice(t('chat.companion_journal_dormant'));
-            if (posted) {
-              useSettingsStore.getState().updateSettings({ companionJournalDormancyNoticeShown: true });
-            }
-          } catch (nudgeError) {
-            logError('AIPane', `failed to post companion journal dormancy notice: ${nudgeError instanceof Error ? nudgeError.message : String(nudgeError)}`);
-          }
-        },
-        prevThreadAgentId,
-      );
-    }
   }, [resolvedConversationKey, t, threadAgent?.name]);
 
   // Fable5 review item #7 (2026-08-25): one-time first-agent onboarding nudge.
-  // A plain companion chat message — never a modal/wizard, see CLAUDE.md's
+  // A plain chat message — never a modal/wizard, see CLAUDE.md's
   // "旧 AuthWizard / WelcomeWizard は廃止" and this codebase's standing
   // no-confirm-card rule — explaining what an agent is plus one
   // parser-verified example utterance. The gating rule itself is the pure,
@@ -816,98 +753,6 @@ export default function AIPane() {
       timestamp: Date.now(),
     });
     useSettingsStore.getState().updateSettings({ agentOnboardingNudgeShown: true });
-  }, [paneId, t]);
-
-  // Design 2-a ("welcome back" session-start greeting) + 2-b ("keep an eye
-  // on X" watch-note preference), 2026-08-28 (Fable5 minimal-slice
-  // proactivity pass). A plain companion chat message — never a modal/card,
-  // same standing rule as the onboarding nudge above — appended AT MOST ONCE
-  // PER APP PROCESS, when there's a recent (<=7 day) companion-journal note
-  // or "[watch] "-tagged shared note to reference. See
-  // lib/companion-greeting.ts's module doc for why this is assembled from a
-  // template (never handed to the local model to freeform-generate) and why
-  // the "shown" gate is a plain in-memory flag rather than new persisted
-  // storage.
-  //
-  // Mutual exclusion with the onboarding nudge effect above: never append
-  // two auto-greeting messages on the same mount. In practice the two are
-  // already disjoint by construction (onboarding requires an EMPTY
-  // conversation; this greeting requires a non-empty one), but this calls
-  // the nudge's own pure gate directly rather than depending on that always
-  // staying true — see the design brief's ordering rule.
-  useEffect(() => {
-    if (hasShownCompanionGreetingThisProcess()) return;
-    const key = resolveAiPaneStoreKey(paneId);
-    const existing = useAIPaneStore.getState().conversations[key]?.messages ?? [];
-
-    const onboardingEligible = shouldShowAgentOnboardingNudge(
-      useAgentStore.getState().agents.length,
-      useSettingsStore.getState().settings.agentOnboardingNudgeShown ?? false,
-      existing.length,
-    );
-    if (onboardingEligible) return;
-
-    void (async () => {
-      // bug #169 (2026-08-29, on-device): claim the one-shot attempt
-      // synchronously, before any await, so a second concurrent effect run
-      // (e.g. another pane mount racing this one) bails out here instead of
-      // also passing the not-yet-shown check below once its own disk reads
-      // resolve — that TOCTOU gap is what produced the identical greeting
-      // twice in a row. See lib/companion-greeting.ts's tryClaimCompanionGreetingAttempt doc.
-      if (!tryClaimCompanionGreetingAttempt()) return;
-      let journalNotes: { text: string; created: string }[] = [];
-      let watchNotes: { text: string; created: string }[] = [];
-      try {
-        journalNotes = await readCompanionMemoryNotes();
-      } catch (err) {
-        logError('AIPane', `failed to read companion journal notes for greeting: ${err instanceof Error ? err.message : String(err)}`);
-        return;
-      }
-      try {
-        watchNotes = (await readGlobalMemoryNotes()).filter((n) => n.text.startsWith(WATCH_NOTE_PREFIX));
-      } catch (err) {
-        // Watch notes are an enhancement on top of the plain greeting, not a
-        // requirement — a failed _global read must not block the ordinary
-        // journal-based greeting.
-        logError('AIPane', `failed to read shared watch notes for greeting: ${err instanceof Error ? err.message : String(err)}`);
-      }
-
-      // Re-check after the await: this pane may have unmounted, another
-      // pane may have already shown the greeting, or the onboarding nudge
-      // may have landed while the disk read was in flight.
-      if (hasShownCompanionGreetingThisProcess()) return;
-      const freshExisting = useAIPaneStore.getState().conversations[key]?.messages ?? [];
-      if (freshExisting.length !== existing.length) return;
-
-      const picked = pickGreetingNote(journalNotes, watchNotes, Date.now());
-      const eligible = shouldShowCompanionGreeting(
-        picked !== null,
-        picked?.ageMs ?? Number.POSITIVE_INFINITY,
-        freshExisting.length,
-        hasShownCompanionGreetingThisProcess(),
-      );
-      if (!eligible || !picked) return;
-
-      useAIPaneStore.getState().addMessage(key, {
-        id: `companion-greeting-${Date.now()}`,
-        role: 'assistant',
-        content: buildCompanionGreetingText(picked.text, t, picked.isWatch),
-        timestamp: Date.now(),
-        // Fable5 review (2026-08-29): flag as an app-driven turn, same as
-        // pendingGlobalMemory's confirmation-flow bubbles, so this template
-        // line never feeds companion-journal digests (lib/companion-journal.ts's
-        // isDigestEligible) or the local model's prompt history
-        // (store/ai-pane-store.ts's isPromptHistoryEligible) — otherwise a
-        // future journal note could summarize the greeting's own phrasing
-        // back to itself, or the local model could imitate "Welcome back..."
-        // as a hallucinated turn opener. Deliberately still eligible for
-        // carry-forward (isCarryForwardEligible does not check flowTurn) —
-        // the user actually saw this line, so it should stay visible after
-        // a thread switch.
-        flowTurn: true,
-      });
-      markCompanionGreetingShown();
-    })();
   }, [paneId, t]);
 
   const messages = conversation?.messages ?? [];
