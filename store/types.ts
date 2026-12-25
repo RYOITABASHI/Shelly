@@ -1,6 +1,7 @@
 // Shared TypeScript types for Shelly terminal app
 
 import type { AgentStepRole, PendingRoleChange } from '@/lib/agent-role-types';
+import type { McpListenScope } from '@/lib/mcp-listen-scope';
 import type { ThemePresetId } from '@/lib/theme-preset-id';
 
 // ─── Connection ───────────────────────────────────────────────────────────────
@@ -296,9 +297,13 @@ export type AppSettings = {
   /** MCP (Model Context Protocol) server (hooks/use-mcp-server-bridge.ts,
    *  MCPBridge.kt) — exposes read-only tools (git_status, list_agents,
    *  list_repos; read_terminal_output only with mcpReadTerminalEnabled) to
-   *  MCP clients (Claude Code, Claude Desktop) on the same network. Off by
-   *  default: opens a real HTTP listener. */
+   *  MCP clients (Claude Code, Claude Desktop) that mcpListenScope lets in.
+   *  Off by default: opens a real HTTP listener. */
   mcpServerEnabled?: boolean;
+  /** Who may reach the MCP server port (lib/mcp-listen-scope.ts). Default
+   *  'device' (127.0.0.1 only). 'network' is plain HTTP on every interface.
+   *  The server restarts on change; the token stays the same. */
+  mcpListenScope?: McpListenScope;
   /** Offers the MCP tool `read_terminal_output` (default false). Separate
    *  from the other read tools because the terminal can show tokens or
    *  pasted secrets. The server hides the tool from tools/list while this is

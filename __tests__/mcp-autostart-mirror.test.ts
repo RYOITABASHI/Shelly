@@ -22,6 +22,7 @@ import {
   writeMcpAutostartMirror,
   type McpMirrorNative,
 } from '../lib/mcp-autostart-mirror';
+import type { McpListenScope } from '../lib/mcp-listen-scope';
 import {
   MCP_TOKEN_CONNECTOR_ID,
   MCP_TOKEN_FIELD,
@@ -33,13 +34,13 @@ import {
   type McpTokenDeps,
 } from '../lib/mcp-token';
 
-type Call = [boolean, boolean, boolean, boolean, boolean, string | null];
+type Call = [boolean, boolean, boolean, boolean, boolean, string, string | null];
 
 function makeNative(results: Array<boolean | Error> = []) {
   const calls: Call[] = [];
   const native: McpMirrorNative = {
-    setMCPAutostartMirror: jest.fn(async (enabled, exec, readTerminal, diagnostics, typedOps, token) => {
-      calls.push([enabled, exec, readTerminal, diagnostics, typedOps, token]);
+    setMCPAutostartMirror: jest.fn(async (enabled, exec, readTerminal, diagnostics, typedOps, listenScope, token) => {
+      calls.push([enabled, exec, readTerminal, diagnostics, typedOps, listenScope, token]);
       const r = results.length ? results.shift()! : true;
       if (r instanceof Error) throw r;
       return r;
@@ -59,21 +60,21 @@ describe('mirrorStateFromSettings', () => {
 
   it('copies the tool switches exactly (never broader than Settings)', () => {
     expect(mirrorStateFromSettings({ mcpServerEnabled: true }, 'tok')).toEqual({
-      enabled: true, exec: false, readTerminal: false, diagnostics: false, typedOps: false, token: 'tok',
+      enabled: true, exec: false, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'device', token: 'tok',
     });
     expect(mirrorStateFromSettings({ mcpServerEnabled: true, mcpExecEnabled: true, mcpReadTerminalEnabled: false }, 'tok'))
-      .toEqual({ enabled: true, exec: true, readTerminal: false, diagnostics: false, typedOps: false, token: 'tok' });
+      .toEqual({ enabled: true, exec: true, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'device', token: 'tok' });
     expect(mirrorStateFromSettings({ mcpServerEnabled: true, mcpExecEnabled: 1 as any, mcpReadTerminalEnabled: true }, 'tok'))
-      .toEqual({ enabled: true, exec: false, readTerminal: true, diagnostics: false, typedOps: false, token: 'tok' });
+      .toEqual({ enabled: true, exec: false, readTerminal: true, diagnostics: false, typedOps: false, listenScope: 'device', token: 'tok' });
     expect(mirrorStateFromSettings({ mcpServerEnabled: true, mcpDiagnosticsEnabled: true }, 'tok'))
-      .toEqual({ enabled: true, exec: false, readTerminal: false, diagnostics: true, typedOps: false, token: 'tok' });
+      .toEqual({ enabled: true, exec: false, readTerminal: false, diagnostics: true, typedOps: false, listenScope: 'device', token: 'tok' });
     expect(mirrorStateFromSettings({ mcpServerEnabled: true, mcpDiagnosticsEnabled: 'yes' as any }, 'tok'))
-      .toEqual({ enabled: true, exec: false, readTerminal: false, diagnostics: false, typedOps: false, token: 'tok' });
+      .toEqual({ enabled: true, exec: false, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'device', token: 'tok' });
     expect(mirrorStateFromSettings({ mcpServerEnabled: true, mcpTypedOpsEnabled: true }, 'tok'))
-      .toEqual({ enabled: true, exec: false, readTerminal: false, diagnostics: false, typedOps: true, token: 'tok' });
+      .toEqual({ enabled: true, exec: false, readTerminal: false, diagnostics: false, typedOps: true, listenScope: 'device', token: 'tok' });
     // Typed ops are separate from exec: neither implies the other.
     expect(mirrorStateFromSettings({ mcpServerEnabled: true, mcpExecEnabled: true, mcpTypedOpsEnabled: 'yes' as any }, 'tok'))
-      .toEqual({ enabled: true, exec: true, readTerminal: false, diagnostics: false, typedOps: false, token: 'tok' });
+      .toEqual({ enabled: true, exec: true, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'device', token: 'tok' });
   });
 });
 
@@ -81,20 +82,20 @@ describe('writeMcpAutostartMirror', () => {
   it('writes OFF as a clear with no token', async () => {
     const { native, calls } = makeNative();
     expect(await writeMcpAutostartMirror(native, { enabled: false })).toBe(true);
-    expect(calls).toEqual([[false, false, false, false, false, null]]);
+    expect(calls).toEqual([[false, false, false, false, false, 'device', null]]);
   });
 
   it('writes ON with the switches and token', async () => {
     const { native, calls } = makeNative();
-    expect(await writeMcpAutostartMirror(native, { enabled: true, exec: true, readTerminal: false, diagnostics: true, typedOps: true, token: 't' })).toBe(true);
-    expect(calls).toEqual([[true, true, false, true, true, 't']]);
+    expect(await writeMcpAutostartMirror(native, { enabled: true, exec: true, readTerminal: false, diagnostics: true, typedOps: true, listenScope: 'device', token: 't' })).toBe(true);
+    expect(calls).toEqual([[true, true, false, true, true, 'device', 't']]);
   });
 
   it('clears the mirror when the ON write fails or throws (fail closed)', async () => {
     for (const failure of [false, new Error('keystore')]) {
       const { native, calls } = makeNative([failure]);
-      expect(await writeMcpAutostartMirror(native, { enabled: true, exec: false, readTerminal: false, diagnostics: false, typedOps: false, token: 't' })).toBe(false);
-      expect(calls).toEqual([[true, false, false, false, false, 't'], [false, false, false, false, false, null]]);
+      expect(await writeMcpAutostartMirror(native, { enabled: true, exec: false, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'device', token: 't' })).toBe(false);
+      expect(calls).toEqual([[true, false, false, false, false, 'device', 't'], [false, false, false, false, false, 'device', null]]);
     }
   });
 
@@ -114,20 +115,20 @@ describe('mirrorTokenChange', () => {
   it('writes the new token with the current switches when enabled', async () => {
     const { native, calls } = makeNative();
     await mirrorTokenChange(native, { mcpServerEnabled: true, mcpReadTerminalEnabled: true }, 'new');
-    expect(calls).toEqual([[true, false, true, false, false, 'new']]);
+    expect(calls).toEqual([[true, false, true, false, false, 'device', 'new']]);
     await mirrorTokenChange(native, { mcpServerEnabled: true, mcpTypedOpsEnabled: true }, 'new2');
-    expect(calls[calls.length - 1]).toEqual([true, false, false, false, true, 'new2']);
+    expect(calls[calls.length - 1]).toEqual([true, false, false, false, true, 'device', 'new2']);
   });
 
   it('throws (after clearing) when an enabled mirror cannot follow the token', async () => {
     const { native, calls } = makeNative([false]);
     await expect(mirrorTokenChange(native, { mcpServerEnabled: true }, 'new')).rejects.toThrow(/auto-start is now off/);
-    expect(calls[calls.length - 1]).toEqual([false, false, false, false, false, null]);
+    expect(calls[calls.length - 1]).toEqual([false, false, false, false, false, 'device', null]);
   });
 });
 
 describe('mcpCleanupAction', () => {
-  const on = { enabled: true, exec: false, readTerminal: false, diagnostics: false, typedOps: false };
+  const on = { enabled: true, exec: false, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'device' as const };
   it('keeps the server when the root unmounts with unchanged settings', () => {
     expect(mcpCleanupAction(on, { ...on })).toBe('keep');
   });
@@ -141,6 +142,8 @@ describe('mcpCleanupAction', () => {
     expect(mcpCleanupAction(on, { ...on, typedOps: true })).toBe('stop');
     expect(mcpCleanupAction({ ...on, typedOps: true }, on)).toBe('stop');
     expect(mcpCleanupAction({ ...on, typedOps: true }, { ...on, typedOps: true })).toBe('keep');
+    expect(mcpCleanupAction(on, { ...on, listenScope: 'tailscale' })).toBe('stop');
+    expect(mcpCleanupAction({ ...on, listenScope: 'tailscale' }, on)).toBe('stop');
   });
 });
 
@@ -343,13 +346,14 @@ describe('token creation vs regeneration race (finding 4: one lock for all token
 
 describe('mirror ceiling (what the durable mirror may still hold)', () => {
   beforeEach(() => resetMcpMirrorCeilingForTests());
-  const sw = (enabled: boolean, exec: boolean, readTerminal: boolean, diagnostics = false, typedOps = false) => ({ enabled, exec, readTerminal, diagnostics, typedOps });
+  const sw = (enabled: boolean, exec: boolean, readTerminal: boolean, diagnostics = false, typedOps = false, listenScope: McpListenScope = 'device') => ({ enabled, exec, readTerminal, diagnostics, typedOps, listenScope });
 
   it('is unknown at JS start: anything short of everything ON may be narrower', () => {
-    expect(mirrorMayBeBroaderThan(sw(true, true, true, true, true))).toBe(false);
-    expect(mirrorMayBeBroaderThan(sw(true, true, true, true, false))).toBe(true);
-    expect(mirrorMayBeBroaderThan(sw(true, true, true, false, true))).toBe(true);
-    expect(mirrorMayBeBroaderThan(sw(true, false, true, true, true))).toBe(true);
+    expect(mirrorMayBeBroaderThan(sw(true, true, true, true, true, 'network'))).toBe(false);
+    expect(mirrorMayBeBroaderThan(sw(true, true, true, true, true, 'tailscale'))).toBe(true);
+    expect(mirrorMayBeBroaderThan(sw(true, true, true, true, false, 'network'))).toBe(true);
+    expect(mirrorMayBeBroaderThan(sw(true, true, true, false, true, 'network'))).toBe(true);
+    expect(mirrorMayBeBroaderThan(sw(true, false, true, true, true, 'network'))).toBe(true);
     expect(mirrorMayBeBroaderThan(sw(false, false, false))).toBe(true);
   });
 
@@ -360,17 +364,17 @@ describe('mirror ceiling (what the durable mirror may still hold)', () => {
     expect(await writeMcpAutostartMirror(native, enabled)).toBe(true);
     expect(await writeMcpAutostartMirror(native, { enabled: false })).toBe(false);
     expect(mirrorMayBeBroaderThan(off)).toBe(true);
-    expect(calls[1]).toEqual([false, false, false, false, false, null]);
+    expect(calls[1]).toEqual([false, false, false, false, false, 'device', null]);
     expect(await writeMcpAutostartMirror(native, { enabled: false })).toBe(true);
     expect(mirrorMayBeBroaderThan(off)).toBe(false);
   });
 
   it('tracks successful writes exactly, and a failed ON write as possibly-either', async () => {
     const { native } = makeNative();
-    await writeMcpAutostartMirror(native, { enabled: true, exec: true, readTerminal: false, diagnostics: false, typedOps: false, token: 't' });
+    await writeMcpAutostartMirror(native, { enabled: true, exec: true, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'device', token: 't' });
     expect(mirrorMayBeBroaderThan(sw(true, true, false))).toBe(false);
     expect(mirrorMayBeBroaderThan(sw(true, false, false))).toBe(true);
-    await writeMcpAutostartMirror(native, { enabled: true, exec: false, readTerminal: false, diagnostics: true, typedOps: true, token: 't' });
+    await writeMcpAutostartMirror(native, { enabled: true, exec: false, readTerminal: false, diagnostics: true, typedOps: true, listenScope: 'device', token: 't' });
     expect(mirrorMayBeBroaderThan(sw(true, false, false, true, true))).toBe(false);
     expect(mirrorMayBeBroaderThan(sw(true, false, false, true, false))).toBe(true); // typedOps may still be ON
     expect(mirrorMayBeBroaderThan(sw(true, false, false, false, true))).toBe(true);
@@ -381,7 +385,7 @@ describe('mirror ceiling (what the durable mirror may still hold)', () => {
     // ON write fails AND the follow-up clear throws: the mirror may hold the
     // attempted (broader) value.
     const broken = makeNative([false, new Error('gone')]).native;
-    await writeMcpAutostartMirror(broken, { enabled: true, exec: false, readTerminal: true, diagnostics: false, typedOps: false, token: 't' });
+    await writeMcpAutostartMirror(broken, { enabled: true, exec: false, readTerminal: true, diagnostics: false, typedOps: false, listenScope: 'device', token: 't' });
     expect(mirrorMayBeBroaderThan(sw(true, false, false))).toBe(true);
     // A failed OFF write keeps the bound.
     await writeMcpAutostartMirror(makeNative([new Error('gone')]).native, { enabled: false });
@@ -391,14 +395,14 @@ describe('mirror ceiling (what the durable mirror may still hold)', () => {
 
 describe('disk bounds (persisted settings vs the mirror)', () => {
   beforeEach(() => resetMcpMirrorCeilingForTests());
-  const all = { mcpServerEnabled: true, mcpExecEnabled: true, mcpReadTerminalEnabled: true, mcpDiagnosticsEnabled: true, mcpTypedOpsEnabled: true };
-  const plain = { mcpServerEnabled: true, mcpExecEnabled: false, mcpReadTerminalEnabled: false, mcpDiagnosticsEnabled: false, mcpTypedOpsEnabled: false };
+  const all = { mcpServerEnabled: true, mcpExecEnabled: true, mcpReadTerminalEnabled: true, mcpDiagnosticsEnabled: true, mcpTypedOpsEnabled: true, mcpListenScope: 'network' as const };
+  const plain = { mcpServerEnabled: true, mcpExecEnabled: false, mcpReadTerminalEnabled: false, mcpDiagnosticsEnabled: false, mcpTypedOpsEnabled: false, mcpListenScope: 'device' as const };
 
   it('before load nothing is known: every write short of all-ON clears first, and nothing widens', () => {
     expect(persistNeedsMirrorClear(plain)).toBe(true);
     expect(persistNeedsMirrorClear(all)).toBe(false);
     expect(effectiveMirrorSettings(all)).toEqual({
-      mcpServerEnabled: false, mcpExecEnabled: false, mcpReadTerminalEnabled: false, mcpDiagnosticsEnabled: false, mcpTypedOpsEnabled: false,
+      mcpServerEnabled: false, mcpExecEnabled: false, mcpReadTerminalEnabled: false, mcpDiagnosticsEnabled: false, mcpTypedOpsEnabled: false, mcpListenScope: 'device',
     });
   });
 
@@ -409,6 +413,8 @@ describe('disk bounds (persisted settings vs the mirror)', () => {
     expect(persistNeedsMirrorClear({ ...all, mcpReadTerminalEnabled: false })).toBe(true);
     expect(persistNeedsMirrorClear({ ...all, mcpDiagnosticsEnabled: false })).toBe(true);
     expect(persistNeedsMirrorClear({ ...all, mcpTypedOpsEnabled: false })).toBe(true);
+    expect(persistNeedsMirrorClear({ ...all, mcpListenScope: 'tailscale' })).toBe(true);
+    expect(persistNeedsMirrorClear({ ...all, mcpListenScope: 'device' })).toBe(true);
     expect(persistNeedsMirrorClear(all)).toBe(false);
     noteSettingsWritten({ mcpServerEnabled: false }, true);
     expect(persistNeedsMirrorClear({ mcpServerEnabled: false, mcpExecEnabled: false })).toBe(false);
@@ -568,21 +574,26 @@ describe('native wiring (structural; Kotlin compiles in CI)', () => {
     expect(bridge).toMatch(/processBridgeKey == bridgeKey && processToken == token &&\s*processExec == exec && processReadTerminal == readTerminal &&\s*processDiagnostics == diagnostics && processTypedOps == typedOps/);
   });
 
-  it('the store writes v2 with typedOps and reads a v1 blob (no typedOps) as typedOps OFF', () => {
-    expect(store).toMatch(/private const val VERSION = 2/);
+  it('the store writes v3, reads a v1 blob (no typedOps) as typedOps OFF, and a v1 / v2 blob (no listenScope) as tailscale', () => {
+    expect(store).toMatch(/private const val VERSION = 3/);
+    expect(store).toMatch(/private const val VERSION_V2 = 2/);
+    expect(store).toContain('.put("listenScope", normalizeListenScope(listenScope))');
+    expect(store).toMatch(/private const val LEGACY_LISTEN_SCOPE = "tailscale"/);
+    expect(store).toMatch(/const val DEFAULT_LISTEN_SCOPE = "device"/);
+    expect(store).toMatch(/val listenScope = if \(version != VERSION\) LEGACY_LISTEN_SCOPE else \{[\s\S]*?if \(raw == null \|\| raw !in LISTEN_SCOPES\) return null/);
     expect(store).toMatch(/private const val VERSION_V1 = 1/);
     expect(store).toContain('.put("typedOps", typedOps)');
-    expect(store).toMatch(/if \(version != VERSION && version != VERSION_V1\) return null/);
+    expect(store).toMatch(/if \(version != VERSION && version != VERSION_V2 && version != VERSION_V1\) return null/);
     // v1: OFF without looking at any field; v2: a non-boolean is unreadable.
     expect(store).toMatch(/val typedOps = if \(version == VERSION_V1\) false else \{\s*if \(typedOpsRaw !is Boolean\) return null\s*typedOpsRaw\s*\}/);
   });
 
   it('the supervisor carries typedOps through Desired and every start path', () => {
-    expect(supervisor).toMatch(/val typedOps: Boolean,\s*val bridgeKey/);
-    expect(supervisor).toContain('Desired(token, exec, readTerminal, diagnostics, typedOps, bridgeKey, fromApp = true)');
-    expect(supervisor).toContain('Desired(cfg.token, cfg.exec, cfg.readTerminal, cfg.diagnostics, cfg.typedOps, key, fromApp = false)');
-    expect(supervisor).toContain('Desired(cfg.token, cfg.exec, cfg.readTerminal, cfg.diagnostics, cfg.typedOps, d.bridgeKey, fromApp = false)');
-    expect(moduleKt).toContain('McpAutostartStore.writeOn(context, exec, readTerminal, diagnostics, typedOps, token)');
+    expect(supervisor).toMatch(/val typedOps: Boolean,\s*val listenScope: String,\s*val bridgeKey/);
+    expect(supervisor).toMatch(/Desired\(token, exec, readTerminal, diagnostics, typedOps,\s*McpAutostartStore\.normalizeListenScope\(listenScope\), bridgeKey, fromApp = true\)/);
+    expect(supervisor).toContain('Desired(cfg.token, cfg.exec, cfg.readTerminal, cfg.diagnostics, cfg.typedOps, cfg.listenScope, key, fromApp = false)');
+    expect(supervisor).toContain('Desired(cfg.token, cfg.exec, cfg.readTerminal, cfg.diagnostics, cfg.typedOps, cfg.listenScope, d.bridgeKey, fromApp = false)');
+    expect(moduleKt).toContain('McpAutostartStore.writeOn(context, exec, readTerminal, diagnostics, typedOps, listenScope, token)');
   });
 
   it('"is running" includes a wanted-but-dead server, so regeneration restarts it on the new token', () => {
@@ -592,7 +603,7 @@ describe('native wiring (structural; Kotlin compiles in CI)', () => {
   });
 
   it('the module routes start/stop through the supervisor and OFF clears + stops', () => {
-    expect(moduleKt).toContain('McpServerSupervisor.startFromApp(context, token, exec, readTerminal, diagnostics, typedOps, bridgeKey)');
+    expect(moduleKt).toContain('McpServerSupervisor.startFromApp(context, token, exec, readTerminal, diagnostics, typedOps, listenScope, bridgeKey)');
     const mirror = moduleKt.slice(moduleKt.indexOf('AsyncFunction("setMCPAutostartMirror")'));
     expect(mirror.slice(0, 900)).toMatch(/if \(!enabled\) \{[\s\S]*?val cleared = McpAutostartStore\.clear\(context, "settings off"\)\s*val stopped = McpServerSupervisor\.stop\(context, "settings off"\)\s*cleared && stopped\s*\}/);
     // No API hands a bridge key to JS.

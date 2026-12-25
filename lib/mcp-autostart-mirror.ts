@@ -9,7 +9,7 @@
  * the owner edits; this module only copies them, with every change:
  *  - hooks/use-mcp-server-bridge.ts on app start and on every change of
  *    mcpServerEnabled / mcpExecEnabled / mcpReadTerminalEnabled /
- *    mcpDiagnosticsEnabled / mcpTypedOpsEnabled;
+ *    mcpDiagnosticsEnabled / mcpTypedOpsEnabled / mcpListenScope;
  *  - lib/mcp-token.ts create / regenerate (McpTokenDeps.invalidateMirror
  *    before the token is replaced, McpTokenDeps.onSaved after it is saved);
  *  - store/settings-store.ts writes narrower MCP settings to disk only after
@@ -27,6 +27,15 @@
  * Never logs the token.
  */
 
+import {
+  DEFAULT_MCP_LISTEN_SCOPE,
+  isMcpListenScopeNarrower,
+  narrowerMcpListenScope,
+  normalizeMcpListenScope,
+  widerMcpListenScope,
+  type McpListenScope,
+} from '@/lib/mcp-listen-scope';
+
 export interface McpMirrorNative {
   setMCPAutostartMirror(
     enabled: boolean,
@@ -34,6 +43,7 @@ export interface McpMirrorNative {
     readTerminal: boolean,
     diagnostics: boolean,
     typedOps: boolean,
+    listenScope: McpListenScope,
     token: string | null,
   ): Promise<boolean>;
 }
@@ -44,11 +54,12 @@ export type McpMirrorSettings = {
   mcpReadTerminalEnabled?: boolean;
   mcpDiagnosticsEnabled?: boolean;
   mcpTypedOpsEnabled?: boolean;
+  mcpListenScope?: McpListenScope;
 };
 
 export type McpMirrorState =
   | { enabled: false }
-  | { enabled: true; exec: boolean; readTerminal: boolean; diagnostics: boolean; typedOps: boolean; token: string };
+  | { enabled: true; exec: boolean; readTerminal: boolean; diagnostics: boolean; typedOps: boolean; listenScope: McpListenScope; token: string };
 
 /** Only `=== true` counts as on, matching the hook and the native parser. */
 export function mirrorStateFromSettings(settings: McpMirrorSettings, token: string | null): McpMirrorState {
@@ -59,13 +70,14 @@ export function mirrorStateFromSettings(settings: McpMirrorSettings, token: stri
     readTerminal: settings.mcpReadTerminalEnabled === true,
     diagnostics: settings.mcpDiagnosticsEnabled === true,
     typedOps: settings.mcpTypedOpsEnabled === true,
+    listenScope: normalizeMcpListenScope(settings.mcpListenScope),
     token,
   };
 }
 
-export type McpBridgeSwitches = { enabled: boolean; exec: boolean; readTerminal: boolean; diagnostics: boolean; typedOps: boolean };
+export type McpBridgeSwitches = { enabled: boolean; exec: boolean; readTerminal: boolean; diagnostics: boolean; typedOps: boolean; listenScope: McpListenScope };
 
-/** The five switches as the hook / native side read them (`=== true`). */
+/** The five switches as the hook / native side read them (`=== true`), and the listen scope. */
 export function switchesFromSettings(settings: McpMirrorSettings): McpBridgeSwitches {
   return {
     enabled: settings.mcpServerEnabled === true,
@@ -73,6 +85,7 @@ export function switchesFromSettings(settings: McpMirrorSettings): McpBridgeSwit
     readTerminal: settings.mcpReadTerminalEnabled === true,
     diagnostics: settings.mcpDiagnosticsEnabled === true,
     typedOps: settings.mcpTypedOpsEnabled === true,
+    listenScope: normalizeMcpListenScope(settings.mcpListenScope),
   };
 }
 
@@ -85,7 +98,7 @@ export function switchesFromSettings(settings: McpMirrorSettings): McpBridgeSwit
  */
 type MirrorCeiling = McpBridgeSwitches | 'unknown';
 let ceiling: MirrorCeiling = 'unknown';
-const OFF_SWITCHES: McpBridgeSwitches = { enabled: false, exec: false, readTerminal: false, diagnostics: false, typedOps: false };
+const OFF_SWITCHES: McpBridgeSwitches = { enabled: false, exec: false, readTerminal: false, diagnostics: false, typedOps: false, listenScope: DEFAULT_MCP_LISTEN_SCOPE };
 
 function unionCeiling(a: MirrorCeiling, b: McpBridgeSwitches): MirrorCeiling {
   if (a === 'unknown') return 'unknown';
@@ -97,13 +110,14 @@ function unionCeiling(a: MirrorCeiling, b: McpBridgeSwitches): MirrorCeiling {
     readTerminal: a.readTerminal || b.readTerminal,
     diagnostics: a.diagnostics || b.diagnostics,
     typedOps: a.typedOps || b.typedOps,
+    listenScope: widerMcpListenScope(a.listenScope, b.listenScope),
   };
 }
 
 /**
  * True when the mirror may allow more than `current` (server ON while
- * `current` is OFF, or exec / readTerminal / diagnostics / typedOps ON while `current`
- * has it OFF).
+ * `current` is OFF, exec / readTerminal / diagnostics / typedOps ON while `current`
+ * has it OFF, or a wider listen scope).
  * The bridge hook clears the mirror before any fallible token work when this
  * holds, so a failed token load can never leave a broader mirror behind.
  */
@@ -119,19 +133,21 @@ function intersectSwitches(a: McpBridgeSwitches, b: McpBridgeSwitches): McpBridg
     readTerminal: enabled && a.readTerminal && b.readTerminal,
     diagnostics: enabled && a.diagnostics && b.diagnostics,
     typedOps: enabled && a.typedOps && b.typedOps,
+    listenScope: enabled ? narrowerMcpListenScope(a.listenScope, b.listenScope) : DEFAULT_MCP_LISTEN_SCOPE,
   };
 }
 
-/** True when `next` allows less than `bound` (OFF, exec OFF, read-terminal OFF, diagnostics OFF, typedOps OFF). */
+/** True when `next` allows less than `bound` (OFF, exec OFF, read-terminal OFF, diagnostics OFF, typedOps OFF, or a narrower listen scope). */
 function isNarrowerThan(next: McpBridgeSwitches, bound: MirrorCeiling): boolean {
-  if (bound === 'unknown') return !(next.enabled && next.exec && next.readTerminal && next.diagnostics && next.typedOps);
+  if (bound === 'unknown') return !(next.enabled && next.exec && next.readTerminal && next.diagnostics && next.typedOps && next.listenScope === 'network');
   if (!bound.enabled) return false;
   return (
     !next.enabled ||
     (bound.exec && !next.exec) ||
     (bound.readTerminal && !next.readTerminal) ||
     (bound.diagnostics && !next.diagnostics) ||
-    (bound.typedOps && !next.typedOps)
+    (bound.typedOps && !next.typedOps) ||
+    isMcpListenScopeNarrower(next.listenScope, bound.listenScope)
   );
 }
 
@@ -207,6 +223,7 @@ export function effectiveMirrorSettings(current: McpMirrorSettings): McpMirrorSe
     mcpReadTerminalEnabled: s.readTerminal,
     mcpDiagnosticsEnabled: s.diagnostics,
     mcpTypedOpsEnabled: s.typedOps,
+    mcpListenScope: s.listenScope,
   };
 }
 
@@ -227,7 +244,7 @@ export function resetMcpMirrorCeilingForTests(): void {
 export async function writeMcpAutostartMirror(native: McpMirrorNative, state: McpMirrorState): Promise<boolean> {
   if (!state.enabled) {
     try {
-      const ok = (await native.setMCPAutostartMirror(false, false, false, false, false, null)) === true;
+      const ok = (await native.setMCPAutostartMirror(false, false, false, false, false, DEFAULT_MCP_LISTEN_SCOPE, null)) === true;
       if (ok) ceiling = OFF_SWITCHES;
       return ok;
     } catch {
@@ -240,12 +257,13 @@ export async function writeMcpAutostartMirror(native: McpMirrorNative, state: Mc
     readTerminal: state.readTerminal,
     diagnostics: state.diagnostics,
     typedOps: state.typedOps,
+    listenScope: state.listenScope,
   };
   // Until the outcome is known the mirror may hold either the old or the new value.
   ceiling = unionCeiling(ceiling, target);
   let ok = false;
   try {
-    ok = (await native.setMCPAutostartMirror(true, state.exec, state.readTerminal, state.diagnostics, state.typedOps, state.token)) === true;
+    ok = (await native.setMCPAutostartMirror(true, state.exec, state.readTerminal, state.diagnostics, state.typedOps, state.listenScope, state.token)) === true;
   } catch {
     ok = false;
   }
@@ -254,7 +272,7 @@ export async function writeMcpAutostartMirror(native: McpMirrorNative, state: Mc
     return true;
   }
   try {
-    if ((await native.setMCPAutostartMirror(false, false, false, false, false, null)) === true) ceiling = OFF_SWITCHES;
+    if ((await native.setMCPAutostartMirror(false, false, false, false, false, DEFAULT_MCP_LISTEN_SCOPE, null)) === true) ceiling = OFF_SWITCHES;
   } catch {
     // The native ON write already cleared on failure; nothing more to do.
   }
@@ -280,8 +298,8 @@ export async function mirrorTokenChange(
 
 /**
  * What the bridge hook's effect cleanup must do with the native server.
- *  - 'stop': the owner changed a switch (OFF, or exec / readTerminal / diagnostics / typedOps) —
- *    the old process must not keep serving with the old switches.
+ *  - 'stop': the owner changed a switch (OFF, or exec / readTerminal / diagnostics / typedOps)
+ *    or the listen scope — the old process must not keep serving with the old ones.
  *  - 'keep': nothing changed (the root unmounted, e.g. the activity was
  *    destroyed or JS reloaded) — the native supervisor keeps the server up;
  *    the next mount restarts it with a fresh bridge key.
@@ -293,7 +311,8 @@ export function mcpCleanupAction(captured: McpBridgeSwitches, current: McpBridge
     captured.exec !== current.exec ||
     captured.readTerminal !== current.readTerminal ||
     captured.diagnostics !== current.diagnostics ||
-    captured.typedOps !== current.typedOps
+    captured.typedOps !== current.typedOps ||
+    captured.listenScope !== current.listenScope
   ) return 'stop';
   return 'keep';
 }

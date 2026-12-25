@@ -138,7 +138,12 @@ class McpServerService : Service() {
             "Starting the MCP server…"
         } else {
             val (exec, readTerminal, diagnostics) = switches
-            "Listening on port $PORT for clients with your MCP token. " +
+            val reach = when (McpServerSupervisor.wantedListenScope()) {
+                "network" -> "from any network (not encrypted)"
+                "tailscale" -> "from this device and Tailscale"
+                else -> "from this device only"
+            }
+            "Listening on port $PORT, $reach, for clients with your MCP token. " +
                 "Exec/write: ${if (exec) "on (each call needs your approval in Shelly)" else "off"}. " +
                 "Read terminal: ${if (readTerminal) "on" else "off"}. " +
                 "Diagnostics: ${if (diagnostics) "on" else "off"}. Turn it off in Shelly's settings."

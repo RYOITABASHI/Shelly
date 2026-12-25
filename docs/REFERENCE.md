@@ -427,6 +427,16 @@ Still refused or still asked under both switches: anything the safety gate denie
 
 **Ingress taint.** Runs that arrive over MCP are marked as external-origin. A marked run is restricted: its writes, declared actions and external sends are refused unless a matching rule carries the authorization, and a marked run never receives unattended blanket approval. **STOP-ALL overrides every preapproval mechanism** — rules, the ClosePaw switch and draft preapproval below.
 
+**Who can connect.** Settings → Agents → **MCP: Who can connect** decides who can reach port 8767. The bearer token is required in every case, and the server itself always speaks plain HTTP.
+
+| Choice | Accepts | Traffic |
+|---|---|---|
+| **This device only** (default) | `127.0.0.1` only: clients on the phone, `adb forward`, SSH tunnels | Stays on the phone, or inside the tunnel |
+| **Also over Tailscale** | The above, plus connections where both ends have a Tailscale address | Encrypted by Tailscale |
+| **Also from the same network** | Anyone who can reach the phone | **Not encrypted**: others on the same Wi-Fi may read the token |
+
+A connection outside the choice is dropped without a response. The Tailscale choice recognises Tailscale by its address range (`100.64.0.0/10`), which some mobile carriers and networks also use for their own addresses, so on such a network it is weaker than "This device only". If the server was already on when Shelly was updated to a version with this setting, it is set to **Also over Tailscale**; clients on the same Wi-Fi then need Tailscale, a tunnel, or the third choice. Changing the setting restarts the server and keeps the token.
+
 **Availability.** When the MCP server is on, it starts automatically after a reboot; the app does not need to be opened first.
 
 **ClosePaw, the hands.** [ClosePaw](https://github.com/imoonkey/closepaw) is a separate app that operates other apps' screens on a background virtual display (see [ClosePaw hand-off](#autonomous-agents) above). It connects in two shapes:

@@ -192,7 +192,7 @@ describe('the Kotlin decision names the same lists and messages as the TS source
     expect(supervisor).toContain('private fun consumerWanted(d: Desired): Boolean = d.typedOps || d.exec');
     // RN mirrors mcpExecEnabled with every change and on start (lib/mcp-autostart-mirror.ts).
     const mirror = fs.readFileSync(path.join(__dirname, '..', 'lib', 'mcp-autostart-mirror.ts'), 'utf8');
-    expect(mirror).toContain('native.setMCPAutostartMirror(true, state.exec, state.readTerminal, state.diagnostics, state.typedOps, state.token)');
+    expect(mirror).toContain('native.setMCPAutostartMirror(true, state.exec, state.readTerminal, state.diagnostics, state.typedOps, state.listenScope, state.token)');
   });
 });
 

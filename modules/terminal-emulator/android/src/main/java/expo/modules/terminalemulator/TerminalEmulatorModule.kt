@@ -732,14 +732,15 @@ class TerminalEmulatorModule : Module() {
         // McpServerService foreground service).
         // exec / readTerminal / diagnostics / typedOps: settings.mcpExecEnabled /
         // mcpReadTerminalEnabled / mcpDiagnosticsEnabled / mcpTypedOpsEnabled at start time (the
-        // script hides those tools when off). bridgeKey: RN's per-start key
+        // script hides those tools when off). listenScope: settings.mcpListenScope
+        // (who may reach the port). bridgeKey: RN's per-start key
         // that signs queue requests (never logged). A server started headless
         // (boot / update) has a native key and is restarted here with RN's
         // key ("adoption" = clean restart).
-        AsyncFunction("startMCPServer") { token: String, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, bridgeKey: String ->
+        AsyncFunction("startMCPServer") { token: String, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, listenScope: String, bridgeKey: String ->
             val context = appContext.reactContext
                 ?: throw IllegalStateException("no react context")
-            McpServerSupervisor.startFromApp(context, token, exec, readTerminal, diagnostics, typedOps, bridgeKey)
+            McpServerSupervisor.startFromApp(context, token, exec, readTerminal, diagnostics, typedOps, listenScope, bridgeKey)
         }
 
         // Device status for the MCP device_status tool (snapshot section,
@@ -796,7 +797,7 @@ class TerminalEmulatorModule : Module() {
         // and its service (OFF wins). Returns true when the requested write
         // or clear is confirmed. A failed legacy fingerprint backfill leaves
         // the old mirror intact. The token is never logged.
-        AsyncFunction("setMCPAutostartMirror") { enabled: Boolean, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, token: String? ->
+        AsyncFunction("setMCPAutostartMirror") { enabled: Boolean, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, listenScope: String, token: String? ->
             val context = appContext.reactContext
                 ?: throw IllegalStateException("no react context")
             if (!enabled) {
@@ -809,7 +810,7 @@ class TerminalEmulatorModule : Module() {
                 McpAutostartStore.clear(context, "no token")
                 false
             } else {
-                McpAutostartStore.writeOn(context, exec, readTerminal, diagnostics, typedOps, token)
+                McpAutostartStore.writeOn(context, exec, readTerminal, diagnostics, typedOps, listenScope, token)
             }
         }
 

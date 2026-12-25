@@ -14,6 +14,11 @@ report a problem and what to expect.
 - **Network**: Shelly talks HTTPS to the LLM providers you configure
   (Anthropic, OpenAI, Google, Perplexity, local llama.cpp). No Shelly-operated
   server sits in the middle.
+- **MCP server** (off by default): plain HTTP with a bearer token on every
+  request. By default it accepts connections from the phone itself only.
+  *MCP: Who can connect* can also allow Tailscale peers, recognised by their
+  address range (which some carrier networks share), or the whole network.
+  The last choice is not encrypted, so others on that network may read the token.
 - **Shell execution**: Commands you type or agents you schedule run under the
   same uid as the app. They can read anything the app can read. Do not run
   untrusted commands or register agents you didn't write.

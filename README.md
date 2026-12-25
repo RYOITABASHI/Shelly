@@ -86,10 +86,13 @@ Details: [Security](docs/REFERENCE.md#security) · [Threat model](SECURITY.md) �
 
 ## Connect an agent over MCP
 
-Any MCP client on the same Wi-Fi or VPN can ask Shelly to do things. Shelly decides, and you stay in charge on the phone.
+An MCP client on the phone, or on another of your devices, can ask Shelly to do things. Shelly decides, and you stay in charge on the phone.
 
 1. In **Settings → Agents**, turn on **MCP Server** and tap **Copy MCP Token**.
-2. Point your client at `http://<phone-address>:8767/mcp` with the header `Authorization: Bearer <token>`.
+2. Choose **MCP: Who can connect** and point your client at the matching address, with the header `Authorization: Bearer <token>`:
+   - **This device only** (default): `http://127.0.0.1:8767/mcp`. A computer can use it through `adb forward` or an SSH tunnel.
+   - **Also over Tailscale**: `http://<Tailscale address of the phone>:8767/mcp`. Connections from the same Wi-Fi are dropped.
+   - **Also from the same network (not encrypted)**: `http://<phone-address>:8767/mcp`.
 3. Turn on only the groups you need:
 
 | Group | Tools | Default |
@@ -102,7 +105,7 @@ Any MCP client on the same Wi-Fi or VPN can ask Shelly to do things. Shelly deci
 
 If a request needs your answer while Shelly is not on screen, `run_agent` is refused rather than left waiting.
 
-The server listens on every network interface over plain HTTP, so the token is what protects it. Use it on a network you trust, or over a VPN. More: [MCP reference](docs/REFERENCE.md#external-agents-over-mcp).
+The server speaks plain HTTP. On the phone itself that stays inside the phone, and Tailscale encrypts its own traffic. With **Also from the same network**, the token crosses the network unencrypted and anyone on that Wi-Fi may read it. The token is required in every case. More: [MCP reference](docs/REFERENCE.md#external-agents-over-mcp).
 
 ## Status and limits
 

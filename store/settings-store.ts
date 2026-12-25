@@ -33,6 +33,7 @@ import { useAgentStore } from '@/store/agent-store';
 import { logInfo, logError } from '@/lib/debug-logger';
 import { normalizeWebhookHostAllowlist } from '@/lib/webhook-host-allowlist';
 import { GROQ_DEFAULT_MODEL } from '@/lib/groq';
+import { DEFAULT_MCP_LISTEN_SCOPE, mcpListenScopeFromStored, normalizeMcpListenScope } from '@/lib/mcp-listen-scope';
 import { DEFAULT_FRONT_AGENT, normalizeFrontAgent } from '@/lib/front-agent';
 import { buildEnvSyncCommand } from '@/lib/agent-env-sync-command';
 
@@ -79,7 +80,7 @@ function queueEnvSync(cmd: string): void {
  * full latest state and asks again.
  *
  * Used by hooks/use-mcp-server-bridge.ts: a write that would put narrower MCP
- * settings on disk (server OFF, exec OFF, read-terminal OFF) first durably
+ * settings on disk (server OFF, exec OFF, a narrower listen scope) first durably
  * clears the native auto-start mirror (McpAutostartStore), and does not
  * happen when that clear is not confirmed. The bridge widens the mirror only
  * from settings already on disk (settingsPersistIdle + afterWrite). So the
@@ -215,6 +216,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentCustomPath: '',
   terminalTheme: 'case-file',
   mcpServerEnabled: false,
+  mcpListenScope: DEFAULT_MCP_LISTEN_SCOPE,
   mcpExecEnabled: false,
   mcpSkipApproval: false,
   approveAllWithoutAsking: false,
@@ -478,15 +480,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       deleteLegacySecrets().catch((err) => {
         logError('Settings', 'Failed to delete legacy OAuth secrets', err);
       });
+      const stored = settingsRaw ? JSON.parse(settingsRaw) : {};
       const settings = {
         ...DEFAULT_SETTINGS,
-        ...(settingsRaw ? JSON.parse(settingsRaw) : {}),
+        ...stored,
       };
       settings.webhookHostAllowlist = normalizeWebhookHostAllowlist(
         Array.isArray(settings.webhookHostAllowlist) ? settings.webhookHostAllowlist : [],
       );
       settings.hayatoChatSlugs = sanitizeSlugTable(settings.hayatoChatSlugs);
       let shouldPersist = false;
+      // Decided from the raw blob: the defaults above would hide that settings
+      // saved before the scope existed (or an old backup) do not have it.
+      settings.mcpListenScope = mcpListenScopeFromStored(stored);
+      if (settingsRaw && stored?.mcpListenScope !== settings.mcpListenScope) shouldPersist = true;
       if (LEGACY_LOCAL_LLM_MODELS.has(settings.localLlmModel)) {
         settings.localLlmModel = DEFAULT_LOCAL_LLM_MODEL;
         settings.localLlmModelPath = '';
@@ -588,7 +595,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       useSoundStore.getState().setEnabled(sanitized.settings.soundEffects ?? true);
       useSoundStore.getState().setVolume(sanitized.settings.soundVolume ?? 0.6);
       logInfo('Settings', 'Base settings loaded');
-      // What is on disk (migrations above do not touch the MCP switches).
+      // What is on disk (the only MCP migration above, mcpListenScope, gives
+      // the same answer again if this process dies before it is saved).
       notifySettingsLoaded(sanitized.settings);
       set({ settings: sanitized.settings, isBaseSettingsLoaded: true, isLocalLlmSettingsReady: true, socialConnectors });
     } catch (err) {
@@ -696,6 +704,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       // driver (lib/agent-action-policy.ts AGENT_POLICY_ENV_FLAG).
       if ('agentPolicyEngine' in newSettings) {
         envUpdates.push(['SHELLY_AGENT_POLICY', newSettings.agentPolicyEngine === true ? '1' : '0']);
+      }
+      if ('mcpListenScope' in newSettings) {
+        updated.mcpListenScope = normalizeMcpListenScope(newSettings.mcpListenScope);
       }
       if ('hayatoChatSlugs' in newSettings) {
         updated.hayatoChatSlugs = sanitizeSlugTable(newSettings.hayatoChatSlugs);

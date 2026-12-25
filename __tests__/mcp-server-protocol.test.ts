@@ -854,19 +854,21 @@ describe('tools hidden by their settings (SHELLY_MCP_EXEC / SHELLY_MCP_READ_TERM
     expect(bridge).toMatch(/environment\(\)\["SHELLY_MCP_READ_TERMINAL"\] = if \(readTerminal\) "1" else "0"/);
     expect(bridge).toMatch(/environment\(\)\["SHELLY_MCP_DIAGNOSTICS"\] = if \(diagnostics\) "1" else "0"/);
     expect(bridge).toMatch(/environment\(\)\["SHELLY_MCP_TYPED_OPS"\] = if \(typedOps\) "1" else "0"/);
+    expect(script).toContain('parseListenScope(process.env.SHELLY_MCP_LISTEN_SCOPE)');
+    expect(bridge).toContain('environment()["SHELLY_MCP_LISTEN_SCOPE"] = scope');
     // The Expo binding passes the flag through in the same position RN sends it.
     const mod = fs.readFileSync(path.join(root, 'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/TerminalEmulatorModule.kt'), 'utf8');
-    expect(mod).toContain('AsyncFunction("startMCPServer") { token: String, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, bridgeKey: String ->');
+    expect(mod).toContain('AsyncFunction("startMCPServer") { token: String, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, listenScope: String, bridgeKey: String ->');
     // In-app starts go through the supervisor (auto-start branch), which hands
     // the flag to MCPBridge.start on every path (app start, headless, watchdog).
-    expect(mod).toContain('McpServerSupervisor.startFromApp(context, token, exec, readTerminal, diagnostics, typedOps, bridgeKey)');
+    expect(mod).toContain('McpServerSupervisor.startFromApp(context, token, exec, readTerminal, diagnostics, typedOps, listenScope, bridgeKey)');
     const supervisor = fs.readFileSync(path.join(root, 'modules/terminal-emulator/android/src/main/java/expo/modules/terminalemulator/McpServerSupervisor.kt'), 'utf8');
     expect(supervisor.match(/MCPBridge\.start\(/g)).toHaveLength(1);
-    expect(supervisor).toMatch(/MCPBridge\.start\(app, request\.token, request\.exec, request\.readTerminal,\s*request\.diagnostics, request\.typedOps, request\.bridgeKey\)/);
-    expect(bridge).toMatch(/processReadTerminal == readTerminal &&\s*processDiagnostics == diagnostics && processTypedOps == typedOps/);
+    expect(supervisor).toMatch(/MCPBridge\.start\(app, request\.token, request\.exec, request\.readTerminal,\s*request\.diagnostics, request\.typedOps, request\.listenScope, request\.bridgeKey\)/);
+    expect(bridge).toMatch(/processReadTerminal == readTerminal &&\s*processDiagnostics == diagnostics && processTypedOps == typedOps &&\s*processListenScope == scope/);
     const hook = fs.readFileSync(path.join(root, 'hooks/use-mcp-server-bridge.ts'), 'utf8');
-    expect(hook).toMatch(/settings\.mcpReadTerminalEnabled === true,\s*settings\.mcpDiagnosticsEnabled === true,\s*settings\.mcpTypedOpsEnabled === true,\s*bridgeKey/);
-    expect(hook).toContain('[settingsLoaded, enabled, execEnabled, readTerminalEnabled, diagnosticsEnabled, typedOpsEnabled]');
+    expect(hook).toMatch(/settings\.mcpReadTerminalEnabled === true,\s*settings\.mcpDiagnosticsEnabled === true,\s*settings\.mcpTypedOpsEnabled === true,\s*normalizeMcpListenScope\(settings\.mcpListenScope\),\s*bridgeKey/);
+    expect(hook).toContain('[settingsLoaded, enabled, execEnabled, readTerminalEnabled, diagnosticsEnabled, typedOpsEnabled, listenScope]');
   });
 });
 

@@ -14,7 +14,7 @@
  */
 import { createHash } from 'node:crypto';
 
-type Mirror = { exec: boolean; readTerminal: boolean; diagnostics: boolean; typedOps: boolean; token: string } | null;
+type Mirror = { exec: boolean; readTerminal: boolean; diagnostics: boolean; typedOps: boolean; listenScope: string; token: string } | null;
 
 const fingerprintOf = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -32,9 +32,9 @@ const native = {
     return true;
   }),
   mirror: null as Mirror,
-  running: null as { token: string; exec: boolean; readTerminal: boolean; diagnostics: boolean; typedOps: boolean } | null,
+  running: null as { token: string; exec: boolean; readTerminal: boolean; diagnostics: boolean; typedOps: boolean; listenScope: string } | null,
   log: [] as string[],
-  setMCPAutostartMirror: jest.fn(async (enabled: boolean, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean, token: string | null) => {
+  setMCPAutostartMirror: jest.fn(async (enabled: boolean, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean, listenScope: string, token: string | null) => {
     if (!enabled) {
       native.log.push('mirror:off');
       native.mirror = null;
@@ -42,12 +42,12 @@ const native = {
       return true;
     }
     native.log.push(`mirror:on exec=${exec} read=${readTerminal}`);
-    native.mirror = { exec, readTerminal, diagnostics, typedOps, token: token! };
+    native.mirror = { exec, readTerminal, diagnostics, typedOps, listenScope, token: token! };
     return true;
   }),
-  startMCPServer: jest.fn(async (token: string, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean) => {
+  startMCPServer: jest.fn(async (token: string, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean, listenScope: string) => {
     native.log.push(`start exec=${exec} read=${readTerminal}`);
-    native.running = { token, exec, readTerminal, diagnostics, typedOps };
+    native.running = { token, exec, readTerminal, diagnostics, typedOps, listenScope };
     return true;
   }),
   getMCPAutostartToken: jest.fn(async (): Promise<string | null> => native.mirror?.token ?? null),
@@ -199,7 +199,7 @@ function setPersisted(settings: Record<string, unknown>): void {
 
 describe('bridge startup narrows the mirror before fallible token work (finding 3)', () => {
   it('fresh process, both permissions OFF, token READ fails: the old broader mirror is cleared', async () => {
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token: 'T'.repeat(43) }; // left by an earlier process
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'T'.repeat(43) }; // left by an earlier process
     secrets.getFails = true;
     await mount();
     expect(native.mirror).toBeNull();
@@ -208,7 +208,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
   });
 
   it('fresh process, both permissions OFF, no token and creation fails: the old broader mirror is cleared', async () => {
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token: 'T'.repeat(43) };
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'T'.repeat(43) };
     secrets.value = null;
     secrets.saveFails = true;
     await mount();
@@ -236,10 +236,10 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
 
   it('writes exactly the current settings and starts when the token works', async () => {
     setPersisted({ mcpServerEnabled: true, mcpExecEnabled: true, mcpReadTerminalEnabled: false });
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token: 'T'.repeat(43) };
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'T'.repeat(43) };
     await mount();
     expect(native.log).toEqual(['mirror:off', 'mirror:on exec=true read=false', 'start exec=true read=false']);
-    expect(native.mirror).toEqual({ exec: true, readTerminal: false, diagnostics: false, typedOps: false, token: 'T'.repeat(43) });
+    expect(native.mirror).toEqual({ exec: true, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'device', token: 'T'.repeat(43) });
   });
 
   it('records the existing token fingerprint before returning it for Settings Copy', async () => {
@@ -253,7 +253,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
 
   it('tombstones before clearing the mirror when only the mirror exists', async () => {
     secrets.value = null;
-    native.mirror = { exec: false, readTerminal: false, diagnostics: false, typedOps: false, token: 'T'.repeat(43) };
+    native.mirror = { exec: false, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'network', token: 'T'.repeat(43) };
     await regenerateMCPToken();
     expect(native.revokeMCPTokenFingerprint).toHaveBeenCalledTimes(1);
     expect(native.revokeMCPTokenFingerprint.mock.invocationCallOrder[0]).toBeLessThan(
@@ -278,7 +278,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
 
   it('revokes a token whose fingerprint differs even when the mirror agrees with SecureStore', async () => {
     native.fingerprint = fingerprintOf('O'.repeat(43));
-    native.mirror = { exec: false, readTerminal: false, diagnostics: false, typedOps: false, token: 'T'.repeat(43) };
+    native.mirror = { exec: false, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'network', token: 'T'.repeat(43) };
     await mount();
     expect(revokePendingMCPRequests).toHaveBeenCalledWith({ tokenRevoked: true });
     expect(native.mirror?.token).toBe('A'.repeat(43));
@@ -347,7 +347,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
 
   it('revokes the mismatched startup credentials before minting and serving a fresh token', async () => {
     const { saveMcpTokenSecret } = jest.requireMock('@/lib/secure-store');
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token: 'O'.repeat(43) };
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'O'.repeat(43) };
 
     await mount();
 
@@ -363,7 +363,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
 
   it('keeps token recovery pending when the revocation barrier fails', async () => {
     const { saveMcpTokenSecret } = jest.requireMock('@/lib/secure-store');
-    const oldMirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token: 'O'.repeat(43) };
+    const oldMirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'O'.repeat(43) };
     native.mirror = oldMirror;
     jest.mocked(revokePendingMCPRequests).mockRejectedValueOnce(new Error('revocation unconfirmed'));
 
@@ -458,6 +458,33 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
     expect(native.running).toMatchObject({ exec: true, typedOps: false });
   });
 
+  it('the listen scope reaches the mirror and startMCPServer; an unknown value is device', async () => {
+    setPersisted({ mcpServerEnabled: true, mcpListenScope: 'tailscale' });
+    await mount();
+    expect(native.mirror).toMatchObject({ listenScope: 'tailscale' });
+    expect(native.running).toMatchObject({ listenScope: 'tailscale' });
+    setPersisted({ mcpServerEnabled: true, mcpListenScope: 'everyone' });
+    await mount();
+    expect(native.mirror).toMatchObject({ listenScope: 'device' });
+    expect(native.running).toMatchObject({ listenScope: 'device' });
+  });
+
+  it('changing the scope restarts the server and keeps the token', async () => {
+    const token = 'T'.repeat(43);
+    setPersisted({ mcpServerEnabled: true, mcpListenScope: 'network' });
+    const cleanup = await mount();
+    expect(native.running).toMatchObject({ listenScope: 'network', token });
+    native.log = [];
+    setPersisted({ mcpServerEnabled: true, mcpListenScope: 'device' });
+    cleanup();
+    await mount();
+    expect(native.log).toContain('stop');
+    expect(native.log.indexOf('stop')).toBeLessThan(native.log.indexOf('start exec=false read=false'));
+    expect(native.running).toMatchObject({ listenScope: 'device', token });
+    expect(native.mirror).toMatchObject({ listenScope: 'device', token });
+    expect(secrets.value).toBe(token);
+  });
+
   it('diagnostics turned OFF while exec / read-terminal stay ON: the mirror is narrowed before the token read fails', async () => {
     setPersisted({ mcpServerEnabled: true, mcpExecEnabled: true, mcpReadTerminalEnabled: true, mcpDiagnosticsEnabled: true });
     const cleanup = await mount();
@@ -482,7 +509,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
   });
 
   it('unconfirmed clear: fails closed before token publication and never starts the server (final gate, item A)', async () => {
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token: 'T'.repeat(43) };
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'T'.repeat(43) };
     secrets.getFails = true;
     const { getConnectorSecret, saveMcpTokenSecret } = jest.requireMock('@/lib/secure-store');
     getConnectorSecret.mockClear();
@@ -499,7 +526,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
   });
 
   it('unconfirmed clear with a working token: prevents token creation and server start', async () => {
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token: 'T'.repeat(43) };
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'T'.repeat(43) };
     secrets.value = null; // would create a token
     native.setMCPAutostartMirror.mockImplementationOnce(async () => false);
     await mount();
@@ -509,7 +536,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
   });
 
   it('a clear that throws counts as unconfirmed: no token save or start, retried next time', async () => {
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token: 'T'.repeat(43) };
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'T'.repeat(43) };
     secrets.value = null;
     native.setMCPAutostartMirror.mockImplementationOnce(async () => {
       throw new Error('native clear failed (simulated)');
@@ -525,7 +552,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
   });
 
   it.each([true, false])('unconfirmed narrowing reaches recovery, with confirmed recovery clear: %s', async (confirmed) => {
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token: 'T'.repeat(43) };
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'T'.repeat(43) };
     native.getMCPAutostartToken.mockRejectedValueOnce(new Error('mirror unreadable'));
     native.setMCPAutostartMirror.mockImplementationOnce(async () => {
       native.log.push('mirror:off unconfirmed');
@@ -536,7 +563,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
     await mount();
 
     expect(native.revokeMCPTokenFingerprint).toHaveBeenCalledTimes(1);
-    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(2, false, false, false, false, false, null);
+    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(2, false, false, false, false, false, 'device', null);
     if (confirmed) {
       expect(secrets.value).toBe('A'.repeat(43));
       expect(native.running).toMatchObject({ token: 'A'.repeat(43), exec: false, readTerminal: false });
@@ -550,15 +577,15 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
     const token = 'T'.repeat(43);
     secrets.value = token;
     native.fingerprint = fingerprintOf(token);
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token };
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token };
 
     await mount();
 
-    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(1, false, false, false, false, false, null);
+    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(1, false, false, false, false, false, 'device', null);
     expect(native.revokeMCPTokenFingerprint).not.toHaveBeenCalled();
     expect(jest.requireMock('@/lib/secure-store').saveMcpTokenSecret).not.toHaveBeenCalled();
     expect(jest.requireMock('@/lib/x-oauth').base64UrlFromBytes).not.toHaveBeenCalled();
-    expect(native.mirror).toEqual({ token, exec: false, readTerminal: false, diagnostics: false, typedOps: false });
+    expect(native.mirror).toEqual({ token, exec: false, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'device' });
     expect(native.running).toMatchObject({ token, exec: false, readTerminal: false });
   });
 
@@ -566,15 +593,15 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
     const token = 'T'.repeat(43);
     secrets.value = token;
     native.fingerprint = fingerprintOf(token);
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token };
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token };
     native.setMCPAutostartMirror.mockResolvedValueOnce(false);
     if (!confirmed) native.setMCPAutostartMirror.mockResolvedValueOnce(false);
 
     await mount();
 
     expect(native.revokeMCPTokenFingerprint).toHaveBeenCalledTimes(1);
-    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(1, false, false, false, false, false, null);
-    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(2, false, false, false, false, false, null);
+    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(1, false, false, false, false, false, 'device', null);
+    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(2, false, false, false, false, false, 'device', null);
     const revokeOrder = native.revokeMCPTokenFingerprint.mock.invocationCallOrder[0];
     const [, recoveryClearOrder] = native.setMCPAutostartMirror.mock.invocationCallOrder;
     expect(revokeOrder).toBeLessThan(recoveryClearOrder);
@@ -594,15 +621,15 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
     const token = 'T'.repeat(43);
     secrets.value = token;
     native.fingerprint = fingerprintOf(token);
-    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token };
+    native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token };
     native.setMCPAutostartMirror.mockRejectedValueOnce(new Error('native clear failed (simulated)'));
     if (!confirmed) native.setMCPAutostartMirror.mockResolvedValueOnce(false);
 
     await mount();
 
     expect(native.revokeMCPTokenFingerprint).toHaveBeenCalledTimes(1);
-    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(1, false, false, false, false, false, null);
-    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(2, false, false, false, false, false, null);
+    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(1, false, false, false, false, false, 'device', null);
+    expect(native.setMCPAutostartMirror).toHaveBeenNthCalledWith(2, false, false, false, false, false, 'device', null);
     const revokeOrder = native.revokeMCPTokenFingerprint.mock.invocationCallOrder[0];
     const [, recoveryClearOrder] = native.setMCPAutostartMirror.mock.invocationCallOrder;
     expect(revokeOrder).toBeLessThan(recoveryClearOrder);
@@ -619,7 +646,7 @@ describe('bridge startup narrows the mirror before fallible token work (finding 
   });
 
   it('with everything ON nothing can be broader, so a fresh start does not clear first', async () => {
-    setPersisted({ mcpServerEnabled: true, mcpExecEnabled: true, mcpReadTerminalEnabled: true, mcpDiagnosticsEnabled: true, mcpTypedOpsEnabled: true });
+    setPersisted({ mcpServerEnabled: true, mcpExecEnabled: true, mcpReadTerminalEnabled: true, mcpDiagnosticsEnabled: true, mcpTypedOpsEnabled: true, mcpListenScope: 'network' });
     await mount();
     expect(native.log[0]).toBe('mirror:on exec=true read=true');
   });
@@ -674,7 +701,7 @@ describe('settings persist hook (finding 2)', () => {
       { ...on, mcpReadTerminalEnabled: false },
     ]) {
       noteSettingsLoaded(on);
-      native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, token: 'T'.repeat(43) };
+      native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'T'.repeat(43) };
       const wait = mcpSettingsPersistHook.beforeWrite(next);
       expect(wait).not.toBeNull();
       await expect(wait).resolves.toBe(true);
@@ -715,7 +742,7 @@ describe('settings persist hook (finding 2)', () => {
     mcpSettingsPersistHook.afterWrite({ ...on, mcpExecEnabled: false }, true);
     expect(mcpSettingsPersistHook.beforeWrite(on)).toBeNull();
     mcpSettingsPersistHook.afterWrite(on, true);
-    expect(effectiveMirrorSettings(on)).toEqual(on);
+    expect(effectiveMirrorSettings(on)).toEqual({ ...on, mcpListenScope: 'device' });
   });
 
   it('runs under the server lock, after a startup already queued there', async () => {

@@ -43,6 +43,7 @@ import { resetSetup, runFirstLaunchSetup } from '@/lib/first-launch-setup';
 import { deleteProfileFact, loadUserProfile, resetUserProfile } from '@/lib/user-profile';
 import * as Clipboard from 'expo-clipboard';
 import { getOrCreateMCPToken, regenerateMCPToken } from '@/hooks/use-mcp-server-bridge';
+import { MCP_LISTEN_SCOPES } from '@/lib/mcp-listen-scope';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -61,6 +62,8 @@ interface SettingDef {
   labelKey?: string;
   type: SettingType;
   options?: string[];          // for enum
+  /** for enum: option text is `<prefix>.<option>`, its explanation `<prefix>.<option>_desc` */
+  optionKeyPrefix?: string;
   min?: number; max?: number;  // for number
   source: 'settings' | 'custom';
   description?: string;
@@ -137,7 +140,8 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
       { key: 'approveAllWithoutAsking', label: 'Skip all approvals (dangerous)', labelKey: 'settings.approve_all_without_asking_label', type: 'boolean', source: 'settings', description: 'Answers every agent and MCP approval prompt with Allow, without showing it: CLI-step asks on runs you start from the app, per-run actions (draft, notify, webhook, API call, social post, CLI command, app intent), @agent registration typed in the AI Pane or widget, and MCP run_command / write_file / run_agent. Each one leaves a log line and an "All approvals skipped" line in the agent\'s chat. Still blocked or still asked: anything the safety gate refuses (CRITICAL commands, agent definitions and the policy file, your own deny / draft-only / ask rules), commands that read secrets, are destructive or name Shelly\'s own settings and keys, agents created or changed over MCP, agents that read web pages, URLs, notifications, the screen or DMs (prompt injection), notification-triggered and scheduled runs, `shelly agent add` requests, ClosePaw / DM / browser actions, and stale requests. Any mistake or injected instruction in an agent you start runs without you seeing it first. Only Settings can turn this on. Default off.', descriptionKey: 'settings.approve_all_without_asking_desc' },
       // POLICY-001 strangler flag (lib/agent-action-policy.ts). Tighten-only.
       { key: 'agentPolicyEngine', label: 'Agent Safety Rules (beta)', labelKey: 'settings.agent_policy_label', type: 'boolean', source: 'settings', description: 'Automatic runs (schedule / notification / boot) may only read, summarize, draft and notify — anything else needs your approval or is refused. Lets you add your own rules in chat ("お金が絡む操作は必ず聞いて"), and offers in chat to stop asking for an action you have approved 3 times. Rules can only make agents MORE careful. Default off.', descriptionKey: 'settings.agent_policy_desc' },
-      { key: 'mcpServerEnabled', label: 'MCP Server', labelKey: 'settings.mcp_server_label', type: 'boolean', source: 'settings', description: 'Exposes read-only tools (git status, agent list, repo list) to MCP clients (Claude Code, Claude Desktop) on the same network (Wi-Fi/VPN). Terminal output and exec/write are separate switches below. Requires the bearer token below in the client\'s MCP config. Default off.', descriptionKey: 'settings.mcp_server_desc' },
+      { key: 'mcpServerEnabled', label: 'MCP Server', labelKey: 'settings.mcp_server_label', type: 'boolean', source: 'settings', description: 'Exposes read-only tools (git status, agent list, repo list) to MCP clients (Claude Code, Claude Desktop). Who can connect is set by the next item. Terminal output and exec/write are separate switches below. Requires the bearer token below in the client\'s MCP config. Default off.', descriptionKey: 'settings.mcp_server_desc' },
+      { key: 'mcpListenScope', label: 'MCP: Who can connect', labelKey: 'settings.mcp_listen_scope_label', type: 'enum', options: [...MCP_LISTEN_SCOPES], optionKeyPrefix: 'settings.mcp_listen_scope', source: 'settings', description: 'Which devices can reach the MCP server. The token is needed either way. Changing this restarts the MCP server and keeps the token.', descriptionKey: 'settings.mcp_listen_scope_desc' },
       { key: 'copyMcpToken', label: 'Copy MCP Token', labelKey: 'settings.mcp_token_copy_label', type: 'action', source: 'custom', actionLabel: 'Copy', actionLabelKey: 'settings.mcp_token_copy_action', description: 'Copies the bearer token an MCP client needs to authenticate — generates one on first use.', descriptionKey: 'settings.mcp_token_copy_desc' },
       { key: 'regenerateMcpToken', label: 'Regenerate MCP Token', labelKey: 'settings.mcp_token_regenerate_label', type: 'action', source: 'custom', actionLabel: 'Regenerate', actionLabelKey: 'settings.mcp_token_regenerate_action', description: 'Replaces the bearer token with a new one. Use this if the token may have leaked: the old token stops working immediately.', descriptionKey: 'settings.mcp_token_regenerate_desc' },
       { key: 'mcpReadTerminalEnabled', label: 'MCP: Allow reading terminal output', labelKey: 'settings.mcp_read_terminal_label', type: 'boolean', source: 'settings', description: 'Adds the read_terminal_output MCP tool, which returns recent text from a terminal tab. The terminal can show tokens, passwords you typed in plain sight, or secrets you pasted, so this is off by default and separate from the other read tools. No effect unless MCP Server is also on. Turning it on or off restarts the MCP server.', descriptionKey: 'settings.mcp_read_terminal_desc' },
@@ -303,12 +307,14 @@ interface EnumPickerProps {
   visible: boolean;
   label: string;
   options: string[];
+  optionKeyPrefix?: string;
   current: string;
   onSelect: (v: string) => void;
   onClose: () => void;
 }
 
-function EnumPickerSheet({ visible, label, options, current, onSelect, onClose }: EnumPickerProps) {
+function EnumPickerSheet({ visible, label, options, optionKeyPrefix, current, onSelect, onClose }: EnumPickerProps) {
+  const { t } = useTranslation();
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
       <Pressable style={styles.pickerBackdrop} onPress={onClose} />
@@ -326,9 +332,12 @@ function EnumPickerSheet({ visible, label, options, current, onSelect, onClose }
             onPress={() => { onSelect(opt); onClose(); }}
             activeOpacity={0.7}
           >
-            <Text style={[styles.pickerOptionText, opt === current && styles.pickerOptionActive]}>
-              {opt}
-            </Text>
+            <View style={styles.pickerOptionBody}>
+              <Text style={[styles.pickerOptionText, opt === current && styles.pickerOptionActive]}>
+                {optionKeyPrefix ? t(`${optionKeyPrefix}.${opt}`) : opt}
+              </Text>
+              {optionKeyPrefix && <Text style={styles.rowDesc}>{t(`${optionKeyPrefix}.${opt}_desc`)}</Text>}
+            </View>
             {opt === current && (
               <MaterialIcons name="check" size={16} color={C.accent} />
             )}
@@ -420,6 +429,7 @@ const SettingRow = React.memo(function SettingRow({ def, value, onToggle, onStri
   // to re-resolve them a second time here.
   const label = def.label;
   const description = def.description;
+  const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
 
@@ -443,7 +453,9 @@ const SettingRow = React.memo(function SettingRow({ def, value, onToggle, onStri
     }
   }, [def, draft, onStringEdit]);
 
-  const displayValue = formatValue(value, def.type);
+  const displayValue = def.optionKeyPrefix && value
+    ? t(`${def.optionKeyPrefix}.${String(value)}`)
+    : formatValue(value, def.type);
 
   if (def.type === 'boolean') {
     return (
@@ -1161,6 +1173,7 @@ export function ConfigTUI({ visible, onClose }: ConfigTUIProps) {
           visible
           label={picker.def.label}
           options={picker.def.options ?? []}
+          optionKeyPrefix={picker.def.optionKeyPrefix}
           current={picker.current}
           onSelect={(v) => applyValue(picker.def, v)}
           onClose={() => setPicker(null)}
@@ -1360,6 +1373,10 @@ const styles = createThemedStyles(() => ({
     paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: C.border,
+  },
+  pickerOptionBody: {
+    flex: 1,
+    marginRight: 8,
   },
   pickerOptionText: {
     color: C.text3,

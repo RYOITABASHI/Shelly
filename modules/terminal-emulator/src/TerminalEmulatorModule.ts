@@ -632,11 +632,12 @@ declare class TerminalEmulatorModuleType extends NativeModule {
    * settings.mcpExecEnabled / mcpReadTerminalEnabled / mcpDiagnosticsEnabled / mcpTypedOpsEnabled
    * at start time: the server leaves run_command / write_file /
    * read_terminal_output / read_logs / get_settings out of tools/list when
-   * they are off, so restart the server when any of them changes. `bridgeKey` (64 hex, new per
+   * they are off, so restart the server when any of them changes. `listenScope`
+   * is settings.mcpListenScope (who may reach the port); same rule. `bridgeKey` (64 hex, new per
    * start, RN memory only) signs the queue requests the server writes
    * (lib/mcp-request-auth.ts); a server running with another key is restarted.
    */
-  startMCPServer(token: string, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean, bridgeKey: string): Promise<boolean>;
+  startMCPServer(token: string, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean, listenScope: 'device' | 'tailscale' | 'network', bridgeKey: string): Promise<boolean>;
   /**
    * Non-identifying device status for the MCP `device_status` tool
    * (DeviceStatusBridge.mcpDeviceStatus): battery, thermal, memory, storage,
@@ -672,7 +673,7 @@ declare class TerminalEmulatorModuleType extends NativeModule {
    * stops the server and its foreground service. Resolves whether the mirror
    * now matches the request (false = cleared, auto-start OFF).
    */
-  setMCPAutostartMirror(enabled: boolean, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean, token: string | null): Promise<boolean>;
+  setMCPAutostartMirror(enabled: boolean, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean, listenScope: 'device' | 'tailscale' | 'network', token: string | null): Promise<boolean>;
   /**
    * "Wi-Fi連動オートパイロット" (connectivity guardian) toggle mirror
    * (ConnectivityGuardianStore.kt: Keystore-encrypted, re-keyed on every
