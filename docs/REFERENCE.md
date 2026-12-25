@@ -341,7 +341,7 @@ No Termux install. No proot. No ttyd. No remote bridge. No cloud runner.
 | **Ask AI (quote to AI)** | Long-press terminal output → **Ask AI** in the selection menu quotes it into the AI pane's composer (single line as a blockquote, multi-line as a fenced block). It is only a draft — nothing is sent until you do — and it is never quoted into a masked/secret input. *On-device verified (Galaxy Z Fold6, N=1).* |
 | **AI → Terminal insert** | Any AI-chat reply's fenced ` ```bash ` block gets an **Insert** button next to Copy — tap it and the code lands in the focused Terminal pane's input line (no auto-Enter, review before running); opens a new terminal and queues the insert if none is open. *On-device verified 2026-08-31.* |
 | **Nacre Bridge** | While Shelly is foregrounded, it shares sanitized live terminal context (cwd, git branch, a handful of safe recent-command terms — never raw commands or secrets) with [Nacre](https://github.com/RYOITABASHI/Nacre), the author's own Android IME, so its kana-kanji conversion can lean toward what you're actually doing; the context file is deleted the moment Shelly leaves the foreground. On Nacre's own side, its Dev Mode detects focus inside Shelly specifically and suppresses auto-punctuation conversion, defaulting its symbol panel to a programming tab instead. Requires Nacre installed; toggle in Settings → Nacre Bridge (off by default). *On-device verified 2026-08-31.* |
-| **AI Edit golden path** | Tap a file in the sidebar → preview it → hit `[✨ AI]` → describe the change → accept per hunk → the file is rewritten on disk, the preview reloads automatically. |
+| **Read-only file viewer** | Tap a file in the sidebar, or a file link in chat, to read it: Markdown, code, images, JSON, CSV, HTML and `git diff`. Diffs in AI replies are shown in color with a copy button. |
 | **Codex apply_patch on-device** | Codex file edits land through the agent's native patch tool on Android, not a shell-only fallback. |
 | **Native PTY (JNI forkpty)** | Kotlin + C, direct PTY fd, no TCP/socket bridge — an embedded native terminal, not a WebView terminal. |
 | **Batteries included** | bash, Node.js, Python 3, git, curl, ssh, sqlite3, tmux, vim, less, make, ripgrep, jq ship inside the APK. Termux not required. |
@@ -501,7 +501,7 @@ widget a launcher, not a second copy of the terminal; approvals and choices
 are still available through Codex notification channels and the in-app Agent
 Chat pane (see [docs/FEATURES.md](FEATURES.md)).
 
-See [docs/FEATURES.md](FEATURES.md) for the full feature-by-feature breakdown (Scouter Widget internals, Layout System, Cross-Pane Intelligence, Agent Chat, AI Edit, Terminal Enhancements, AI Pane, Browser Pane, File Tree, Preview Pane, Sidebar, Command Palette, Theme & Fonts, Git Integration, Settings/API Keys/Background Agents).
+See [docs/FEATURES.md](FEATURES.md) for the full feature-by-feature breakdown (Scouter Widget internals, Layout System, Cross-Pane Intelligence, Agent Chat, Terminal Enhancements, AI Pane, Browser Pane, File Tree, Preview Pane, Sidebar, Command Palette, Theme & Fonts, Git Integration, Settings/API Keys/Background Agents).
 
 ### Codex Runtime
 
@@ -524,13 +524,13 @@ See [docs/FEATURES.md](FEATURES.md) for the full feature-by-feature breakdown (S
 
 ## Status
 
-Full verification log with dates, devices, and evidence for every area: **[docs/STATUS.md](STATUS.md)**. The core terminal, layout, AI Edit, and agent-registration paths are broadly shipping and re-verified on-device across many passes; below is what's most worth knowing before you rely on something specific.
+Full verification log with dates, devices, and evidence for every area: **[docs/STATUS.md](STATUS.md)**. The core terminal, layout, and agent-registration paths are broadly shipping and re-verified on-device across many passes; below is what's most worth knowing before you rely on something specific.
 
 | Area | State |
 |---|---|
 | MCP agent action consent | ✅ A matching always-allow rule carries the action authorization: rule-matched agent runs execute headlessly in the background, including their declared actions (each still subject to its runtime gates). New consent binds the agent and verified safety policy; legacy rules stay dialog-only. Verified on device (Galaxy Z Fold6, N=1). [Contract and limits](mcp-agent-action-consent.md). |
 | MCP approval switches — owner-armed (Settings only), headless raw exec incl. locked screen | ✅ `run_command` / `write_file` run without the popup, executed natively, including in the background and on a locked screen; the safety gate still denies under the switches; STOP-ALL turns both switches OFF. Verified on device (Galaxy Z Fold6, N=1), 2026-11-19. |
-| Core terminal — native PTY, multi-pane layout, AI Edit golden path, FileTree/git, Command Palette | ✅ shipping, broadly on-device verified |
+| Core terminal — native PTY, multi-pane layout, FileTree/git, Command Palette | ✅ shipping, broadly on-device verified |
 | Background/autonomous agents — `@agent` registration → unattended AlarmManager fire → notify | ✅ wired; unattended firing confirmed end-to-end on one real device (Z Fold6, N=1) |
 | Sub-agent fan-out (`parallelGroup`) — isolated branch context, concurrent unattended dispatch | ✅ on-device verified 2026-08-17 via a real 3-branch concurrent AlarmManager fire |
 | Nacre Bridge — live terminal context shared with the author's own Nacre IME, plus Nacre-side Dev Mode | ✅ on-device verified 2026-08-31 |
@@ -605,7 +605,7 @@ flowchart TB
   subgraph A["Agent context"]
     LOG["Terminal transcript"]
     CTX["Context builder\nredaction and compaction"]
-    ACT["User-approved actions\nrun command or apply diff"]
+    ACT["User-approved actions\nrun command"]
   end
 
   TP --> LOG --> CTX --> AP
@@ -653,7 +653,7 @@ flowchart LR
 
 AI reads Terminal. Terminal executes AI. The user just talks.
 
-See [docs/ARCHITECTURE.md](ARCHITECTURE.md) for the Screen Layout diagram, AI Edit Golden Path, Native PTY (JNI forkpty), and Runtime Theme Swap internals.
+See [docs/ARCHITECTURE.md](ARCHITECTURE.md) for the Screen Layout diagram, Opening a File, Native PTY (JNI forkpty), and Runtime Theme Swap internals.
 
 ---
 
@@ -710,9 +710,9 @@ This started as a personal tool. Community contributions are shaping it into a t
 - `lib/input-router.ts` — the brain; classifies natural language into shell commands, AI requests, or `@mentions`
 - `lib/command-safety.ts` — risk assessment engine; blocks dangerous commands with 5 severity levels
 - `lib/auto-savepoint.ts` — watches for file changes and auto-commits; the "game save" system
-- `lib/ai-edit.ts` — stage / apply / fuzzy-re-anchor unified diffs against the staged file
+- `lib/open-file.ts` — routes a file tap or link to the right read-only viewer
 - `lib/theme-presets.ts` — palette + runtime preset swap + Text.render monkey-patch
-- `components/panes/InlineDiff.tsx` — per-hunk Accept / Reject with write-back
+- `components/panes/InlineDiff.tsx` — read-only colored diffs in chat replies
 - `modules/terminal-view/android/.../ShellyTerminalView.kt` — the native terminal renderer (Kotlin + Android Canvas)
 - `modules/terminal-emulator/android/src/main/jni/shelly-pty.c` — the JNI forkpty layer
 
@@ -756,7 +756,6 @@ Shelly is pre-release Android software. Here's what we know isn't perfect yet.
 - **Offline covers chat and writing only** — once a local model is installed, chat and agents that only write text run in airplane mode. Coding agents, web research and other cloud AI features require an internet connection. Local LLM via `@local` works offline with the bundled catalog and llama.cpp / llama-server controls; Qwen3.5-0.8B Q4_K_M ships as the actual default, Qwen3.5-2B Q4_K_M is the recommended step-up for on-demand use, Qwen3 1.7B is a middle option, and 4B/9B models are reserved for short quality checks.
 - **Additional tools beyond the bundle** — Shelly ships with bash, Node.js, Python 3, git, curl, ssh, sqlite3, tmux, vim, less, jq, make, and the GNU coreutils set. Notable tools **not** bundled include `busybox`, `watch` (procps-ng), `htop`, and most network daemons. If you need `watch`, use the workaround `while true; do clear; <cmd>; sleep 1; done` (tracked as bug #34) or install Termux alongside Shelly; for anything else, open a PR adding the binary to `modules/terminal-emulator/android/src/main/jniLibs/`.
 - **`busybox` is not bundled** — `busybox httpd`, `busybox nc`, and other applets return `command not found`. Use the standalone equivalents where available (`curl`, `nc` from the bundle, `python3 -m http.server`), or bundle `busybox-static` yourself. Tracked as bug #35.
-- **Multi-hunk Accept against a partially-edited file** — per-hunk Accept uses fuzzy re-anchoring so successive hunks land, but if the AI's diff references context that has already been edited to something else, the hunk will be rejected with a toast asking you to regenerate.
 - **Codex CLI runs through Shelly-managed runtime routing** — Shelly prefers a healthy app-data runtime under `~/.shelly-runtime/codex/current`, then falls back to the APK-bundled runtime. Agent workers run the APK-bundled version, which moves only by a reviewed change, so a runtime update does not change them. If `codex --version` fails, run `shelly-doctor`, `shelly-update-clis codex --check-only`, or use **Settings → Updates → Repair Codex / Reset**.
 - **Codex login uses an in-app device-code OAuth flow** — run bare `codex` or `codex-login --open` from any terminal pane. Shelly validates `~/.codex/auth.json`; if it is missing or invalid, Shelly opens the OpenAI verification page in the in-app Browser Pane, writes `~/.codex/auth.json` (mode `0600`) on success, then launches the normal Codex TUI. No OpenAI API key is required; this rides your ChatGPT Plus/Pro/Business/Enterprise subscription. The flow has a 15-minute device-code timeout — re-run if it expires. Verify with `shelly-doctor` (it reports whether `~/.codex/auth.json` is present).
 - **`/sdcard` access requires MANAGE_EXTERNAL_STORAGE** — Android 11+ Scoped Storage blocks direct `open(2)` on `/sdcard` paths without this permission. Shelly asks for it on first launch; if you deny it, `source /sdcard/Download/foo.sh` will fail with `Permission denied`. Re-grant from system Settings → Apps → Shelly → Permissions → Files and media → Allow management of all files.

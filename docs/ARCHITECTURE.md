@@ -8,7 +8,7 @@ Deeper diagrams for [Shelly](../README.md)'s architecture. The [README's Archite
 block-beta
   columns 5
   AB["Agent Bar — layout / add pane / search / settings"]:5
-  SB["Sidebar\nRepos, File Tree\nTasks, Device"]:1 TP["Terminal Pane\n$ npm run build\nError: missing..."]:2 AP["AI Pane\n'Fix the error →'\n[Accept hunk]"]:2
+  SB["Sidebar\nRepos, File Tree\nTasks, Device"]:1 TP["Terminal Pane\n$ npm run build\nError: missing..."]:2 AP["AI Pane\n'Fix the error →'\n[Insert command]"]:2
   space:1 BP["Browser Pane\nlocalhost:3000\nYouTube / GitHub"]:2 MP["Preview Pane\nCode / MD / Image"]:2
   CB["Context Bar — ~/Shelly  main  ↑2  Native"]:5
 
@@ -21,23 +21,17 @@ block-beta
   style CB fill:#1a1a1a,stroke:#333,color:#666
 ```
 
-### AI Edit Golden Path
+### Opening a File
 
 ```mermaid
 flowchart LR
-  FT["FileTree tap"] --> OF["openFile()"]
+  FT["FileTree tap / file link in chat"] --> OF["openFile()"]
   OF -->|*.md| MP["Markdown pane"]
   OF -->|other| CT["Preview → Code tab"]
-  CT -->|AI button| SE["stageAiEdit()"]
-  SE --> AIP["AI pane w/ file in context"]
-  AIP --> DIFF["assistant unified diff"]
-  DIFF --> IND["InlineDiff — per-hunk Accept"]
-  IND --> ASD["acceptStagedDiff() (strict → fuzzy)"]
-  ASD --> WF["writeFileNative() on disk"]
-  WF --> RELOAD["Preview Code tab auto-reload"]
+  CT --> FC["FileContent — read-only renderer per type"]
 ```
 
-Each step is a real module: `lib/open-file.ts`, `lib/ai-edit.ts`, `components/panes/InlineDiff.tsx`, `hooks/use-native-exec.ts`.
+Each step is a real module: `lib/open-file.ts`, `components/panes/MarkdownPane.tsx`, `components/preview/CodeTab.tsx`, `components/preview/FileContent.tsx`. None of them writes files.
 
 ### Native PTY — JNI forkpty
 

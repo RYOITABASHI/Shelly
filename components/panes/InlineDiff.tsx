@@ -1,28 +1,29 @@
 /**
  * components/panes/InlineDiff.tsx
  *
- * Renders unified diff blocks from AI message content with syntax highlighting
- * and per-hunk Accept / Reject controls.
+ * Renders unified diff blocks from AI message content with syntax highlighting.
+ * Read-only: the only action is copying the diff text.
  *
  * Parses:
  *   - ```diff … ``` fenced blocks
  *   - Raw unified diff lines starting with ---, +++, @@
  */
 
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   View,
   Text,
-  TouchableOpacity,
+  Pressable,
   ScrollView,
   StyleSheet,
   ToastAndroid,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { getStagedEdit, acceptStagedDiff } from '@/lib/ai-edit';
+import { MaterialIcons } from '@expo/vector-icons';
 import { colors as C } from '@/theme.config';
 import { withAlpha } from '@/lib/theme-utils';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
+import { useTranslation } from '@/lib/i18n';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -35,7 +36,6 @@ export type DiffLine = {
 export type DiffHunk = {
   header: string;       // @@ line
   lines: DiffLine[];
-  status: 'pending' | 'accepted' | 'rejected';
 };
 
 type Segment =
@@ -66,13 +66,13 @@ function parseDiffLines(rawLines: string[]): DiffHunk[] {
       const match = raw.match(/@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
       removeNum = match ? parseInt(match[1], 10) - 1 : 0;
       addNum = match ? parseInt(match[2], 10) - 1 : 0;
-      current = { header: raw, lines: [], status: 'pending' };
+      current = { header: raw, lines: [] };
       continue;
     }
 
     if (!current) {
       // Lines before first @@ — create an implicit hunk
-      current = { header: '', lines: [], status: 'pending' };
+      current = { header: '', lines: [] };
     }
 
     if (raw.startsWith('+')) {
@@ -141,26 +141,6 @@ function parseContent(content: string): Segment[] {
   return segments;
 }
 
-// Build the "accepted" (patched) content from a hunk: lines that are context or added
-function hunkPatchedContent(hunk: DiffHunk): string {
-  return hunk.lines
-    .filter((l) => l.type === 'add' || l.type === 'context')
-    .map((l) => (l.type === 'add' ? l.text.slice(1) : l.text.replace(/^ /, '')))
-    .join('\n');
-}
-
-// Serialise a single DiffHunk back into a minimal unified-diff block so
-// acceptStagedDiff() can feed it through applyUnifiedDiff() the same way
-// a full Accept All would. Skips 'header' lines since applyUnifiedDiff
-// strips +++ / --- itself and the @@ header is preserved in hunk.header.
-function hunkToDiffBlock(hunk: DiffHunk): string {
-  const body = hunk.lines
-    .filter((l) => l.type !== 'header')
-    .map((l) => l.text)
-    .join('\n');
-  return hunk.header ? `${hunk.header}\n${body}` : body;
-}
-
 // ─── Line colours ─────────────────────────────────────────────────────────────
 
 // Mock-faithful diff palette — matches the green / red glow the AI pane's
@@ -219,30 +199,7 @@ const rowStyles = createThemedStyles(() => ({
 
 // ─── HunkBlock ────────────────────────────────────────────────────────────────
 
-type HunkBlockProps = {
-  hunk: DiffHunk;
-  index: number;
-  onAccept: (index: number) => void;
-  onReject: (index: number) => void;
-};
-
-const HunkBlock = React.memo(function HunkBlock({
-  hunk,
-  index,
-  onAccept,
-  onReject,
-}: HunkBlockProps) {
-  const handleAccept = useCallback(() => onAccept(index), [index, onAccept]);
-  const handleReject = useCallback(() => onReject(index), [index, onReject]);
-
-  if (hunk.status === 'rejected') {
-    return (
-      <View style={hunkStyles.rejectedContainer}>
-        <Text style={hunkStyles.rejectedBadge}>{'REJECTED'}</Text>
-      </View>
-    );
-  }
-
+const HunkBlock = React.memo(function HunkBlock({ hunk }: { hunk: DiffHunk }) {
   return (
     <View style={hunkStyles.container}>
       {/* Header line */}
@@ -258,34 +215,6 @@ const HunkBlock = React.memo(function HunkBlock({
       {hunk.lines.map((line, i) => (
         <DiffLineRow key={i} line={line} />
       ))}
-
-      {/* Accept / Reject pill buttons */}
-      {hunk.status === 'pending' && (
-        <View style={hunkStyles.actions}>
-          <TouchableOpacity
-            style={[hunkStyles.pill, hunkStyles.rejectPill]}
-            onPress={handleReject}
-            activeOpacity={0.7}
-          >
-            <Text style={[hunkStyles.pillText, hunkStyles.rejectPillText]}>{'Reject'}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[hunkStyles.pill, hunkStyles.acceptPill]}
-            onPress={handleAccept}
-            activeOpacity={0.7}
-          >
-            <Text style={[hunkStyles.pillText, hunkStyles.acceptPillText]}>{'Accept'}</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {hunk.status === 'accepted' && (
-        <View style={hunkStyles.actions}>
-          <View style={[hunkStyles.pill, hunkStyles.acceptedPill]}>
-            <Text style={[hunkStyles.pillText, hunkStyles.acceptedPillText]}>{'Copied'}</Text>
-          </View>
-        </View>
-      )}
     </View>
   );
 });
@@ -306,184 +235,40 @@ const hunkStyles = createThemedStyles(() => ({
     fontSize: 11,
     fontWeight: '700',
   },
-  actions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 6,
-    padding: 6,
-    backgroundColor: C.bgSurface,
-  },
-  pill: {
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderWidth: 1,
-  },
-  pillText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  acceptPill: {
-    backgroundColor: C.addBg,
-    borderColor: C.diffAddBorder,
-  },
-  acceptPillText: {
-    color: C.addText,
-  },
-  rejectPill: {
-    backgroundColor: C.errorBg,
-    borderColor: C.diffRemoveBorder,
-  },
-  rejectPillText: {
-    color: C.errorText,
-  },
-  acceptedPill: {
-    backgroundColor: C.addBg,
-    borderColor: C.diffAddBorder,
-  },
-  acceptedPillText: {
-    color: C.addText,
-  },
-  rejectedContainer: {
-    marginVertical: 2,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    backgroundColor: C.bgSurface,
-    borderRadius: 4,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: C.border,
-    alignSelf: 'flex-start',
-  },
-  rejectedBadge: {
-    fontSize: 10,
-    color: C.text3,
-    letterSpacing: 0.5,
-  },
 }));
 
 // ─── DiffBlock ────────────────────────────────────────────────────────────────
 
 type DiffBlockProps = {
-  initialHunks: DiffHunk[];
+  hunks: DiffHunk[];
   rawBlock: string;
 };
 
-function DiffBlock({ initialHunks, rawBlock }: DiffBlockProps) {
-  const [hunks, setHunks] = useState<DiffHunk[]>(initialHunks);
+function DiffBlock({ hunks, rawBlock }: DiffBlockProps) {
+  const { t } = useTranslation();
 
-  const handleAccept = useCallback(async (index: number) => {
-    const hunk = hunks[index];
-    if (!hunk) return;
-
-    // Write-back path: if a file is staged, apply JUST this hunk to disk
-    // by re-serialising it as a single-hunk unified diff and handing it
-    // to acceptStagedDiff. This gives per-hunk Accept the same on-disk
-    // semantics as Accept All.
-    if (getStagedEdit()) {
-      const singleHunkDiff = hunkToDiffBlock(hunk);
-      const err = await acceptStagedDiff(singleHunkDiff);
-      if (err === null) {
-        ToastAndroid.show('Hunk applied to file', ToastAndroid.SHORT);
-        setHunks((prev) =>
-          prev.map((h, i) => (i === index ? { ...h, status: 'accepted' } : h)),
-        );
-        return;
-      }
-      ToastAndroid.show(err, ToastAndroid.LONG);
-      // Fall through to clipboard so the user still has an escape hatch.
-    }
-
-    const patched = hunkPatchedContent(hunk);
-    await Clipboard.setStringAsync(patched);
-    ToastAndroid.show('Copied to clipboard', ToastAndroid.SHORT);
-    setHunks((prev) =>
-      prev.map((h, i) => (i === index ? { ...h, status: 'accepted' } : h)),
-    );
-  }, [hunks]);
-
-  const handleReject = useCallback((index: number) => {
-    ToastAndroid.show('Rejected', ToastAndroid.SHORT);
-    setHunks((prev) =>
-      prev.map((h, i) => (i === index ? { ...h, status: 'rejected' } : h)),
-    );
-  }, []);
-
-  const handleAcceptAll = useCallback(async () => {
-    const pendingHunks = hunks.filter((h) => h.status === 'pending');
-
-    // Try the AI-edit write-back first — if a file is staged, apply the
-    // unified diff to disk and refresh the Code tab.
-    if (getStagedEdit()) {
-      const err = await acceptStagedDiff(rawBlock);
-      if (err === null) {
-        ToastAndroid.show('Applied to file', ToastAndroid.SHORT);
-        setHunks((prev) =>
-          prev.map((h) => (h.status === 'pending' ? { ...h, status: 'accepted' } : h)),
-        );
-        return;
-      }
-      ToastAndroid.show(err, ToastAndroid.LONG);
-      // Fall through to clipboard behaviour so the user still gets the
-      // patch, and the diff stays pending so they can retry.
-    }
-
-    const allPatched = pendingHunks.map(hunkPatchedContent).join('\n');
-    await Clipboard.setStringAsync(allPatched);
-    ToastAndroid.show('All hunks copied to clipboard', ToastAndroid.SHORT);
-    setHunks((prev) =>
-      prev.map((h) => (h.status === 'pending' ? { ...h, status: 'accepted' } : h)),
-    );
-  }, [hunks, rawBlock]);
-
-  const handleRejectAll = useCallback(() => {
-    ToastAndroid.show('All hunks rejected', ToastAndroid.SHORT);
-    setHunks((prev) =>
-      prev.map((h) => (h.status === 'pending' ? { ...h, status: 'rejected' } : h)),
-    );
-  }, []);
-
-  const hasPending = hunks.some((h) => h.status === 'pending');
-  const multipleHunks = hunks.length > 1;
+  const handleCopy = useCallback(async () => {
+    await Clipboard.setStringAsync(rawBlock.replace(/\s+$/, ''));
+    ToastAndroid.show(t('code_block.copied_toast'), ToastAndroid.SHORT);
+  }, [rawBlock, t]);
 
   return (
     <View style={diffBlockStyles.container}>
-      {/* Sticky header for multi-hunk blocks */}
-      {multipleHunks && hasPending && (
-        <View style={diffBlockStyles.stickyHeader}>
-          <Text style={diffBlockStyles.stickyLabel}>
-            {`${hunks.filter((h) => h.status === 'pending').length} hunk${hunks.filter((h) => h.status === 'pending').length !== 1 ? 's' : ''}`}
-          </Text>
-          <View style={diffBlockStyles.stickyActions}>
-            <TouchableOpacity
-              style={[hunkStyles.pill, diffBlockStyles.rejectAllPill]}
-              onPress={handleRejectAll}
-              activeOpacity={0.7}
-            >
-              <Text style={[hunkStyles.pillText, diffBlockStyles.rejectAllText]}>
-                {'Reject All'}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[hunkStyles.pill, diffBlockStyles.acceptAllPill]}
-              onPress={handleAcceptAll}
-              activeOpacity={0.7}
-            >
-              <Text style={[hunkStyles.pillText, diffBlockStyles.acceptAllText]}>
-                {'Accept All'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
+      <View style={diffBlockStyles.header}>
+        <Pressable
+          style={diffBlockStyles.copyBtn}
+          onPress={handleCopy}
+          hitSlop={6}
+          accessibilityRole="button"
+          accessibilityLabel={t('code_block.copy_a11y')}
+        >
+          <MaterialIcons name="content-copy" size={12} color={C.text2} />
+          <Text style={diffBlockStyles.copyText}>{t('code_block.copy_label')}</Text>
+        </Pressable>
+      </View>
 
       {hunks.map((hunk, i) => (
-        <HunkBlock
-          key={i}
-          hunk={hunk}
-          index={i}
-          onAccept={handleAccept}
-          onReject={handleReject}
-        />
+        <HunkBlock key={i} hunk={hunk} />
       ))}
     </View>
   );
@@ -493,39 +278,25 @@ const diffBlockStyles = createThemedStyles(() => ({
   container: {
     marginVertical: 4,
   },
-  stickyHeader: {
+  header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-end',
+  },
+  copyBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: C.bgSurface,
-    borderRadius: 6,
-    borderWidth: StyleSheet.hairlineWidth,
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 4,
+    borderWidth: 1,
     borderColor: C.border,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    marginBottom: 4,
   },
-  stickyLabel: {
-    fontSize: 11,
+  copyText: {
+    fontSize: 8,
+    fontWeight: '700',
     color: C.text2,
-  },
-  stickyActions: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  acceptAllPill: {
-    backgroundColor: C.addBg,
-    borderColor: C.diffAddBorder,
-  },
-  acceptAllText: {
-    color: C.addText,
-  },
-  rejectAllPill: {
-    backgroundColor: C.errorBg,
-    borderColor: C.diffRemoveBorder,
-  },
-  rejectAllText: {
-    color: C.errorText,
+    letterSpacing: 0.5,
   },
 }));
 
@@ -537,8 +308,8 @@ type InlineDiffProps = {
 
 /**
  * InlineDiff parses `content` for unified diff blocks (fenced ```diff``` or
- * raw unified diff lines) and renders them with coloured line backgrounds plus
- * per-hunk Accept / Reject controls.
+ * raw unified diff lines) and renders them with coloured line backgrounds and a
+ * copy button. It never writes files.
  *
  * Non-diff text segments are rendered as plain monospace Text nodes.
  */
@@ -559,7 +330,7 @@ export default function InlineDiff({ content }: InlineDiffProps) {
             </Text>
           ) : null;
         }
-        return <DiffBlock key={i} initialHunks={seg.hunks} rawBlock={seg.rawBlock} />;
+        return <DiffBlock key={i} hunks={seg.hunks} rawBlock={seg.rawBlock} />;
       })}
     </ScrollView>
   );

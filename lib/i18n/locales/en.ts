@@ -1369,12 +1369,8 @@ const en: Record<string, string> = {
 
   // Auto savepoint
   // Preview panel
-  'preview.open': 'Preview',
-  'preview.button': 'Preview',
-  'preview.tab_web': 'Web',
   'preview.tab_code': 'Code',
   'preview.tab_files': 'Files',
-  'preview.no_url': 'Start a dev server or open an HTML file',
   'preview.no_changes': 'No recent changes',
   'preview.connect_termux': 'Preview unavailable',
   'preview.truncated': 'File truncated (showing first 1000 lines)',
@@ -2875,18 +2871,14 @@ const en: Record<string, string> = {
   // ── Code Block Actions (Nacre Bridge slice 1: AI Pane → Terminal insert) ──
   'code_block.copy_label': 'COPY',
   'code_block.insert_label': 'INSERT',
-  'code_block.apply_label': 'APPLY',
   'code_block.copy_a11y': 'Copy code',
   'code_block.insert_a11y': 'Insert into terminal',
-  'code_block.apply_a11y': 'Apply to staged file',
   'code_block.copied_toast': 'Copied to clipboard',
   'code_block.inserted_toast': 'Inserted into terminal',
   // Shown when no Terminal pane was open/live, so a new one was opened and
   // the text queued for it instead — see CodeBlockWithAction's handleInsert.
   'code_block.inserted_new_pane_toast': 'Opened a new terminal and queued the insert',
   'code_block.insert_failed_toast': 'Insert failed: {{error}}',
-  'code_block.wrote_file_toast': 'Wrote {{path}}',
-  'code_block.apply_failed_toast': 'Apply failed: {{error}}',
   // ── Backup & restore (lib/backup, components/settings/BackupRestoreModal.tsx) ──
   'backup.title': 'Backup & restore',
   'backup.settings_row': 'Back up or restore settings, API keys and agents',

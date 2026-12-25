@@ -10,7 +10,7 @@ Every area of [Shelly](../README.md), with dates, devices, and what was actually
 | `/sdcard` access via `MANAGE_EXTERNAL_STORAGE` (first-launch grant flow) | ✅ shipping (bug #92) |
 | `bash` wrapper at `$HOME/bin/bash` for `bash -c "…"` and `bash script.sh` (including scripts with a `#!/usr/bin/env bash` shebang line) | ✅ shipping (bug #93); direct execution of a shebang script (`./script.sh`) still fails under Knox's `binfmt_script` restriction — always invoke via `bash script.sh` |
 | `execSubprocess` JNI read loop (EAGAIN vs EOF distinction) | ✅ shipping (bug #70) |
-| AI Edit golden path (stage → diff → per-hunk accept → disk writeback) | ✅ shipping, fuzzy re-anchor for successive hunks; on-device verified 2026-08-17 — both Accept (file content and mtime changed to match the diff) and Reject (file untouched) confirmed with real before/after md5 checksums |
+| Read-only file viewer (Markdown pane, Preview pane Code / Files tabs, colored diffs in chat) | ✅ shipping; AI Edit and its write-back were removed 2026-12-25, and the reworked Code tab has not been checked on a device yet |
 | FileTree CRUD (create / rename / delete / copy path) | ✅ shipping |
 | Command Palette — settings, terminal, git, panes, layouts, theme | ✅ shipping |
 | Browser fullscreen, desktop UA toggle, link capture, bookmarks | ✅ shipping |

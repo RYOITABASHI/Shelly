@@ -75,7 +75,7 @@ describe('AI pane terminal context', () => {
   });
 
   it('tells providers to answer from injected terminal output', () => {
-    const prompt = buildAIPaneSystemPrompt('codex-cli 0.135.0', 'local', null);
+    const prompt = buildAIPaneSystemPrompt('codex-cli 0.135.0', 'local');
 
     expect(prompt).toContain('[Terminal Output]');
     expect(prompt).toContain('the left terminal');
@@ -99,7 +99,7 @@ describe('AI pane terminal context', () => {
   // the user's message. Both builders now instruct per-message language
   // matching instead of a fixed language.
   it('instructs per-message language matching (cloud/terminal-aware prompt)', () => {
-    const prompt = buildAIPaneSystemPrompt('codex-cli 0.135.0', 'local', null);
+    const prompt = buildAIPaneSystemPrompt('codex-cli 0.135.0', 'local');
     expect(prompt).toContain('SAME language the user\'s most recent message is written in');
     expect(prompt).not.toMatch(/reply (concisely )?in english/i);
   });
@@ -119,12 +119,12 @@ describe('AI pane terminal context', () => {
   // instead of asking the model to infer it, and explicitly name the
   // competing context blocks as NOT the language cue to use.
   it('states the detected language as a concrete directive when promptText is given (cloud)', () => {
-    const en = buildAIPaneSystemPrompt(null, 'gemini', null, 'let me know if the disk fills up');
+    const en = buildAIPaneSystemPrompt(null, 'gemini', 'let me know if the disk fills up');
     expect(en).toContain('written in English');
     expect(en).toContain('Reply in English');
     expect(en).not.toContain('SAME language the user\'s most recent message is written in');
 
-    const ja = buildAIPaneSystemPrompt(null, 'gemini', null, '毎朝8時に天気を確認して教えて');
+    const ja = buildAIPaneSystemPrompt(null, 'gemini', '毎朝8時に天気を確認して教えて');
     expect(ja).toContain('written in Japanese');
     expect(ja).toContain('Reply in Japanese');
   });
@@ -140,7 +140,7 @@ describe('AI pane terminal context', () => {
   });
 
   it('falls back to the generic instruction when promptText is omitted (backward compatible)', () => {
-    expect(buildAIPaneSystemPrompt(null, 'gemini', null)).toContain('SAME language the user\'s most recent message is written in');
+    expect(buildAIPaneSystemPrompt(null, 'gemini')).toContain('SAME language the user\'s most recent message is written in');
     expect(buildLocalAIPaneSystemPrompt(null)).toContain('SAME language the user\'s most recent message is written in');
   });
 
@@ -163,7 +163,7 @@ describe('AI pane user-profile injection (2026-08-03 learning-loop wiring)', () 
   const summary = 'よく使うコマンド: git, docker\n技術スキル: Git, Docker';
 
   it('includes the profile block in the cloud prompt when a summary is passed', () => {
-    const prompt = buildAIPaneSystemPrompt(null, 'local', null, undefined, summary);
+    const prompt = buildAIPaneSystemPrompt(null, 'local', undefined, summary);
     expect(prompt).toContain('[User profile');
     expect(prompt).toContain('よく使うコマンド: git, docker');
     expect(prompt).toContain('background info only');
@@ -177,8 +177,8 @@ describe('AI pane user-profile injection (2026-08-03 learning-loop wiring)', () 
   });
 
   it('adds nothing for an empty/omitted summary', () => {
-    expect(buildAIPaneSystemPrompt(null, 'local', null)).not.toContain('[User profile');
-    expect(buildAIPaneSystemPrompt(null, 'local', null, undefined, '')).not.toContain('[User profile');
+    expect(buildAIPaneSystemPrompt(null, 'local')).not.toContain('[User profile');
+    expect(buildAIPaneSystemPrompt(null, 'local', undefined, '')).not.toContain('[User profile');
     expect(buildLocalAIPaneSystemPrompt(null)).not.toContain('[User profile');
     expect(buildLocalAIPaneSystemPrompt(null, '')).not.toContain('[User profile');
   });
@@ -193,7 +193,6 @@ describe('AI pane global-memory recall injection', () => {
     const prompt = buildAIPaneSystemPrompt(
       null,
       'codex',
-      null,
       undefined,
       undefined,
       globalMemorySummary,
@@ -205,7 +204,7 @@ describe('AI pane global-memory recall injection', () => {
   });
 
   it.each([undefined, null, ''])('omits global-memory recall from the cloud prompt for %p', (summary) => {
-    const prompt = buildAIPaneSystemPrompt(null, 'codex', null, undefined, undefined, summary);
+    const prompt = buildAIPaneSystemPrompt(null, 'codex', undefined, undefined, summary);
     expect(prompt).not.toContain(memoryBlockStart);
   });
 
@@ -223,7 +222,7 @@ describe('AI pane global-memory recall injection', () => {
   });
 
   it.each([
-    ['cloud', buildAIPaneSystemPrompt(null, 'codex', null, undefined, profileSummary, globalMemorySummary)],
+    ['cloud', buildAIPaneSystemPrompt(null, 'codex', undefined, profileSummary, globalMemorySummary)],
     ['local', buildLocalAIPaneSystemPrompt(null, profileSummary, globalMemorySummary)],
   ])('keeps the user-profile block immediately before global-memory recall in the %s prompt', (_route, prompt) => {
     const profileEnd = '[End user profile]';
@@ -237,16 +236,16 @@ describe('AI pane global-memory recall injection', () => {
 
 describe('AI pane capability grounding', () => {
   it('always includes at least the ambient feature catalog', () => {
-    const noPrompt = buildAIPaneSystemPrompt(null, null, null);
-    const ordinary = buildAIPaneSystemPrompt(null, null, null, 'fix foo.ts');
+    const noPrompt = buildAIPaneSystemPrompt(null, null);
+    const ordinary = buildAIPaneSystemPrompt(null, null, 'fix foo.ts');
 
     expect(noPrompt).toContain('<SHELLY_FEATURES>');
     expect(ordinary).toContain('<SHELLY_FEATURES>');
   });
 
   it('upgrades cloud prompts for recognized capability questions', () => {
-    const ambient = buildAIPaneSystemPrompt(null, null, null, 'fix foo.ts');
-    const upgraded = buildAIPaneSystemPrompt(null, null, null, '何が出来る？');
+    const ambient = buildAIPaneSystemPrompt(null, null, 'fix foo.ts');
+    const upgraded = buildAIPaneSystemPrompt(null, null, '何が出来る？');
 
     expect(upgraded.length).toBeGreaterThan(ambient.length);
     expect(upgraded).toContain("The user's message looks like a question");

@@ -88,11 +88,11 @@ Shelly/
 │   │   ├── PaneSlot.tsx            # 各ペインスロット（エージェント色ボーダー+フォーカス）
 │   │   └── pane-registry.ts        # Terminal/AI/Browser/Markdownの登録
 │   ├── panes/
-│   │   ├── AIPane.tsx              # AIチャット+ストリーミング+インラインdiff
+│   │   ├── AIPane.tsx              # AIチャット+ストリーミング+インラインdiff（表示のみ）
 │   │   ├── BrowserPane.tsx         # WebView+ブックマーク+バックグラウンドメディア
-│   │   ├── MarkdownPane.tsx        # Markdownプレビュー+editボタン
+│   │   ├── MarkdownPane.tsx        # Markdownビューア（読み取り専用）
 │   │   ├── PaneInputBar.tsx        # 共通入力バー（AI/Browser/Markdownペイン下部）
-│   │   └── InlineDiff.tsx          # diff Accept/Reject UI
+│   │   └── InlineDiff.tsx          # diffの色分け表示+コピー（読み取り専用）
 │   ├── terminal/
 │   │   ├── TerminalBlock.tsx       # コマンドブロック（インラインコンテンツ対応）
 │   │   ├── RichInputOverlay.tsx    # シンタックスハイライトオーバーレイ

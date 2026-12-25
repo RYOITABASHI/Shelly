@@ -69,18 +69,6 @@ Full feature-by-feature breakdown for [Shelly](../README.md). The [README's High
 </details>
 
 <details>
-<summary><strong>AI Edit — file edit with Accept / Reject</strong></summary>
-
-- **Staged file** — tap a file in the FileTree; it opens in the Preview pane's Code tab. The `[✨ AI]` toolbar button stages the file in the AI pane's context.
-- **Dispatch** — write "make the first function Japanese-comment" (or anything) and send. Shelly's system prompt asks the model to respond with a unified diff.
-- **InlineDiff** — the assistant reply is scanned for unified diff blocks and each hunk is rendered with `+` / `-` / context coloring plus Accept / Reject buttons.
-- **Per-hunk accept writes to disk** — accepting one hunk calls `acceptStagedDiff()` with a re-serialised single-hunk diff; the file is rewritten via the native `writeFileNative` bridge and the Preview pane auto-reloads.
-- **Fuzzy re-anchor** — if the `@@ -N` line numbers are stale (because a previous hunk already edited the file on disk), the applier searches forward for the hunk's leading context block so successive hunks still land.
-- **Accept All** — takes the same write-back path but applies every pending hunk in one pass.
-
-</details>
-
-<details>
 <summary><strong>Terminal Enhancements</strong></summary>
 
 - **Fig-style autocomplete** *(not currently implemented — see `docs/superpowers/DEFERRED.md`)* — the old JS completion engine, command database, and UI were unreachable from the current app and have been removed. Terminal input passes directly through the native PTY (`NativeTerminalView`), which does not expose the in-progress input buffer or cursor to JS. Restoring autocomplete requires a native (Kotlin) input event and new JS integration.
@@ -109,7 +97,7 @@ Full feature-by-feature breakdown for [Shelly](../README.md). The [README's High
 - **Delete individual messages** — long-press any AI Pane message, then confirm the destructive action; `deleteMessage` removes only that message from the resolved conversation.
 - **@mention** — direct AI Pane providers are `@gemini`, `@cerebras`, `@perplexity`, `@openrouter`, and `@local`; the only utility route is `@agent` / `@edit` / `@code` (routes into the autonomous-agent confirm-card flow). There is no `@claude` — Claude Code is not a current provider. Codex remains available as the foreground terminal CLI via `codex`. (Groq is configurable as a provider but isn't wired to a `@groq` mention pattern yet.)
 - **Terminal context injection** — the AI always has access to the current terminal transcript without you pasting anything
-- **InlineDiff with per-hunk write-back** — see AI Edit above
+- **Diffs in replies** — unified diffs are shown read-only with `+` / `-` / context coloring and a copy button; to change files, use a CLI or an agent
 - **Local LLM support** — use the built-in GGUF catalog and llama.cpp / llama-server controls, then route via `@local` for fully on-device inference. Qwen3.5-0.8B Q4_K_M ships as the default (light enough for always-on/autonomous use), Qwen3.5-2B Q4_K_M is the recommended step-up for on-demand use, Qwen3 1.7B sits in between, and 4B/9B models are intended for short quality checks.
 
 </details>
@@ -140,11 +128,13 @@ Full feature-by-feature breakdown for [Shelly](../README.md). The [README's High
 <details>
 <summary><strong>Preview Pane</strong></summary>
 
-- **Code tab** — per-file syntax-highlighted view with line numbers; the `[✨ AI]` button stages the current file for AI Edit
+- **Code tab** — the opened file, read-only: code with syntax highlighting and line numbers, other types with the renderers below
 - **Markdown renderer** — `react-native-markdown-display` plus the Shelly palette
-- **Image / PDF / CSV renderers** — inline viewers for common non-code attachments
+- **Image / JSON / CSV / HTML renderers** — inline viewers for common non-code files (HTML is static, scripts off); a PDF gets an **Open externally** button
 - **Git diff view** — `git diff <file>` shown in the Code tab with neon `+` / `-` coloring
+- **Files tab** — browse folders and open a file
 - **Recent files** — quick switcher inside the Preview header
+- **Read-only** — there is no editing here; open web pages and local dev servers in the Browser pane
 
 </details>
 

@@ -3,8 +3,8 @@
  * Feeds terminal output to execution-log-store for ALL sessions,
  * including background tabs. Independent of view lifecycle.
  *
- * Also detects file-changing output patterns to trigger savepoints, and
- * localhost URLs to offer a preview. Approval-prompt / error-output /
+ * Also detects file-changing output patterns to trigger savepoints and mark
+ * the file as recent in the Preview pane. Approval-prompt / error-output /
  * PackageDoctor detection is NOT implemented (see the comment further down
  * and docs/superpowers/DEFERRED.md) -- there is currently no ApprovalBubble
  * or ErrorSummaryBubble consumer anywhere in the app.
@@ -12,7 +12,6 @@
 import { useEffect, useRef } from 'react';
 import TerminalEmulator from '@/modules/terminal-emulator';
 import { useExecutionLogStore } from '@/store/execution-log-store';
-import { detectLocalhostUrl } from '@/lib/localhost-detector';
 import { usePreviewStore } from '@/store/preview-store';
 import { useSavepointStore } from '@/store/savepoint-store';
 import { useDeviceLayout } from '@/hooks/use-device-layout';
@@ -103,12 +102,6 @@ export function useTerminalOutput() {
         batchBuffer.current = [];
 
         for (const line of batch) {
-          // Detect localhost URLs for preview offers
-          const url = detectLocalhostUrl(line);
-          if (url) {
-            usePreviewStore.getState().offerPreview(url, 'localhost');
-          }
-
           // Detect file-changing output → request savepoint + notify preview
           for (const pattern of FILE_CHANGE_OUTPUT) {
             const match = pattern.exec(line);
