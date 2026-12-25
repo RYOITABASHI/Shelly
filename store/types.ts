@@ -619,6 +619,9 @@ export type ToolChoice =
   /** searchMode (executor v50): only an article pipeline's research engine
    *  sets it; the executor sends Perplexity's academic search for it. */
   | { type: 'perplexity'; model?: string; searchMode?: 'academic' }
+  /** Executor v87: only an article pipeline's research step. No engine runs:
+   *  the notes are a file another tool writes (`_research.json`). */
+  | { type: 'external' }
   | { type: 'ab-article-eval'; localModel?: string; codexCmd?: string }
   | { type: 'auto' };
 

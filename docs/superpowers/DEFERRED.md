@@ -486,6 +486,12 @@ executor v63（ブランチ `feat/pipeline-config-hotreload`、実機未検証�
 - **実機で見ること**: (1) 履歴に載った論文を調査が選んだ日に `research_history_match` → `research_history_retry` が出て、2 回目の調査プロンプトに「Main studies already used by this series」が入り、保存された下書きの主出典が別の研究になること。再試行の分だけ実行時間が延びても 30 分の壁に当たらないこと（当たりそうなら `research_history_retry_skipped` reason `time`）。(2) 査読者が REVISE を出した版に戻らないこと（`best_version_skipped` reason `review-fixes`）。(3) `logs/<id>/review-full.jsonl` が 200 行で頭打ちになり、秘密の形式が `<redacted>` になること。
 - **既知の限界**: 研究キーは URL の形だけで比べる（同じ論文の出版社ページと arXiv は別物と見なす。トラッキング以外のクエリは残すので `?id=` 型のサイトの別論文は衝突しない）。やり直しで出典が取れなければ 1 回目の答えに戻す（`research_history_repeat` reason `retry-no-sources`）。再試行が 2 回目も同じ研究を選んだら下書きは `review: unresolved` で配信されない（調査のやり直しは 1 回まで）。
 
+### 調査を Shelly の外で行い、結果ファイルを受け取る（executor v87、`engines.research` の `external`）— 実機未検証 (P1)
+
+- `<outputFolder>/_research.json`（当日分）だけを読む。無い・古い・壊れている・出典なしは `external-research-missing` で保留し、通知する。他のエンジンへは落ちない。
+- この設定の実行では Perplexity の API 要求を `modelRequest` で拒否する（代替・やり直し・MONITOR の切り替えも同じ）。
+- 残り: 実機で (1) 正常なファイルで記事になる、(2) ファイル無しで保留と通知になる、を確認する。結果ファイルを置くのは別のツールの担当。
+
 ### 調査ステップを Codex の Web 検索で（executor v58、`engines.research` の `webSearch`）— 実機未検証 (P1)
 背景: Gemini の無料枠が尽きるため、調査を ChatGPT サブスクの Codex で回したい（2026-11-13 オーナー依頼）。`{"type":"cli","cli":"codex","textOnly":true,"webSearch":true}` は research だけ、Codex だけ、`engines.agent`（HTTP）必須。driver は `--text-only --web-search`: テキスト専用の封じ込めはそのまま（shell・apply_patch・MCP・画像・hooks なし、空の HOME と cwd、`project_root_markers = []`、features の preflight、read-only スレッド）で `web_search = "indexed"` だけ戻し、許す item は text / reasoning / `webSearch`。検索は通常ワーカーと同じ `codex_web_search` 監査と `codexWebSearchLeakCheck`（秘密が載ればターン停止）、ワイヤーログも同じ伏字。executor は `isResearchWebSearchCliStep`（longform・非ダイジェストの最初のモデルステップ、最後ではない、余計なキーなし）だけが印を認め、`textOnlyPlanRefusal` が他の場所（他のステップ・Claude・plan.tool・ラダー・local の設定）の `webSearch` を拒否、tainted（通知起点）の実行では起動しない。出典は答えの `## Sources` 節（調査指示に追加した 1 行）を `extractSourcesFromText` で読む。PC（jest、偽 codex・偽 driver）で確認済み。**実機で確認する**: (1) `standalone_web_search=false` と 1 モデルのカタログ（`experimental_supported_tools: []`）のままで Codex 0.167 が hosted web_search を実際に提示するか（提示されなければ調査は出典なしで止まる。`features list` と app-server の wire log で確認）。(2) read-only サンドボックス＋`networkAccess:false` で検索が通るか。(3) `webSearch` 以外の item 通知（例: `item/webSearch/*` のような専用通知）が来て text-only の停止に当たらないか。(4) `## Sources` の URL が実ページ（検索結果ページではない）で、`fetchSources` が読めるか。(5) 30 分に収まるか。Why not now: 実機確認は次のビルドで行う。
 

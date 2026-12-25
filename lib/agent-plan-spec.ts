@@ -258,7 +258,7 @@ function planPaths(home: string, agentId: string) {
 
 /** Mirrors shelly-plan-executor.js STEP_TOOL_DISPATCHABLE_TYPES: a step pinned
  *  to anything else runs on the plan's agent-level tool. */
-const PLAN_EXECUTOR_STEP_TOOL_TYPES: ReadonlySet<string> = new Set(['local', 'gemini-api', 'perplexity', 'cerebras', 'groq']);
+const PLAN_EXECUTOR_STEP_TOOL_TYPES: ReadonlySet<string> = new Set(['local', 'gemini-api', 'perplexity', 'cerebras', 'groq', 'external']);
 
 export function getPlanSpecPath(agentId: string): string {
   return `${planPaths(getHomePath(), agentId).plansDir}/plan-agent-${agentId}.json`;

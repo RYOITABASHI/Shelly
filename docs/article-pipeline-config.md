@@ -87,6 +87,36 @@ The agent only ever saves a draft. It never publishes and is never autonomous, I
 - **`engines.agent` is required** with a CLI research engine, and must be an HTTP engine (the agent's own tool is never a CLI).
 - **Sources**: Codex has no citations list, so the research step is asked to end with a `## Sources` section of `[n] Title — URL` lines; those become the draft's Sources (and what `fetchSources` reads). An answer with no address stops the run, as with any research that finds no sources.
 
+## Research done outside Shelly
+
+`engines.research` can be `{ "type": "external" }` (executor v87, not yet checked on a device): another tool does the research and Shelly only reads the result. No engine and no search runs for the research step.
+
+```json
+"engines": {
+  "research": { "type": "external" },
+  "write": { "type": "cli", "cli": "codex", "textOnly": true },
+  "review": { "type": "cli", "cli": "claude", "textOnly": true },
+  "agent": { "type": "groq" }
+}
+```
+
+The other tool writes `_research.json` in the pipeline's `outputFolder` before the run:
+
+```json
+{
+  "version": 1,
+  "date": "2026-12-26",
+  "text": "Main study: ... [1]\n\n## Sources\n[1] Title — https://example.org/paper"
+}
+```
+
+- **`date`** is the local day of the article and must be the day of the run. Yesterday's file is never used.
+- **`text`** is the research notes (the file holds 256 KB at most), ending in a `## Sources` section of `[n] Title — URL` lines with at least one web address. What `fingerprint`, `pool` and `structure` ask of the notes still applies. The writer of the file has to follow `instructions.research` itself.
+- **No usable file, no article**: a missing, old, malformed or source-less file lands the run as `Held (external-research-missing)` before the write step, with a notification. No other engine takes over. Once the file is there, run the pipeline again.
+- **Perplexity's paid API is never called** by such a pipeline, whether from a retry, a fallback or a provider switched in MONITOR. Naming `perplexity` for any other engine of the pipeline is refused.
+- **`engines.agent` is required** and must be an HTTP engine.
+- **An existing agent** picks up the change to `external` at its next run. Going back to an engine needs the agent re-created.
+
 ## Ghostwritten author view
 
 A draft can keep one section for your own view, holding the marker `【本人の材料: 未記入】` until you write it. With `voice`, a text-only CLI ghostwrites that section from a profile you wrote and reviewed, after the last revision. Without the key nothing changes.

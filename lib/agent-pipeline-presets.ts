@@ -153,6 +153,11 @@ export type ArticleTextOnlyEngine = { type: 'cli'; cli: (typeof ARTICLE_TEXT_ONL
  *  isResearchWebSearchCliStep / textOnlyPlanRefusal. */
 export type ArticleResearchCliEngine = { type: 'cli'; cli: 'codex'; textOnly: true; webSearch: true; model?: string };
 
+/** Executor v87: the research is done outside Shelly. The step reads
+ *  `<outputFolder>/_research.json` and no engine runs; a day without a usable
+ *  file is held. Such a pipeline may name Perplexity nowhere. */
+export type ArticleExternalResearch = { type: 'external' };
+
 /** The ghostwritten author view (executor v38). Off without this key. */
 export interface ArticleVoiceConfig {
   /** The voice profile, a `.md` file given relative to the vault
@@ -199,7 +204,7 @@ export interface ArticlePipelineConfig {
   /** No defaults: the user picks. `agent` is the agent-level tool (default:
    *  `research`; required when `research` is a CLI). `write` and `review` may
    *  be text-only CLIs, `research` the Codex web-search CLI (v58). */
-  engines: { research: ArticleEngine | ArticleResearchCliEngine; write: ArticleEngine | ArticleTextOnlyEngine; review: ArticleEngine | ArticleTextOnlyEngine; agent?: ArticleEngine };
+  engines: { research: ArticleEngine | ArticleResearchCliEngine | ArticleExternalResearch; write: ArticleEngine | ArticleTextOnlyEngine; review: ArticleEngine | ArticleTextOnlyEngine; agent?: ArticleEngine };
   /** Flagged in frontmatter `lint`, never rewritten. */
   lintTerms?: string[];
   nameLint?: { canonical: string; forms: string[] };
@@ -376,6 +381,11 @@ function articleTextError(v: unknown, max: number, where: string, multiline = fa
 
 function articleEngineError(v: unknown, where: string, textOnlyCliAllowed = false, searchModeAllowed = false, webSearchCliAllowed = false): string | null {
   if (!isPlainObject(v)) return `${where}: needs { "type": ... }`;
+  if (v.type === 'external') {
+    // Only the research engine takes searchMode, so it marks the research role.
+    if (!searchModeAllowed) return `${where}: only the research engine can be "external"`;
+    return unknownKeyError(v, ['type'], where);
+  }
   // Executor v58: Codex's web search, on the research engine only.
   if (v.webSearch !== undefined && (!webSearchCliAllowed || v.type !== 'cli')) return `${where}.webSearch: only a Codex research engine takes it`;
   if (v.type === 'cli' && webSearchCliAllowed) {
@@ -707,6 +717,13 @@ export function articlePipelineConfigError(raw: unknown, where = 'pipeline'): st
   if (isPlainObject(engines.research) && engines.research.type === 'cli' && engines.agent === undefined) {
     return `${where}.engines.agent: needs an HTTP engine when research runs on a CLI`;
   }
+  if (isPlainObject(engines.research) && engines.research.type === 'external') {
+    if (engines.agent === undefined) return `${where}.engines.agent: needs an HTTP engine when research is external`;
+    const voiceReview = isPlainObject(raw.voice) ? raw.voice.review : undefined;
+    const others: [string, unknown][] = [['engines.write', engines.write], ['engines.review', engines.review], ['engines.agent', engines.agent], ['editor', raw.editor], ['voice.review', voiceReview]];
+    const paid = others.find(([, e]) => isPlainObject(e) && e.type === 'perplexity');
+    if (paid) return `${where}.${paid[0]}: cannot be Perplexity when research is external`;
+  }
   if (engines.agent !== undefined) {
     const error = articleEngineError(engines.agent, `${where}.engines.agent`);
     if (error) return error;
@@ -858,7 +875,7 @@ function withoutSearchMode(engine: ArticleEngine): ArticleEngine {
   return rest;
 }
 const withFolderSlash = (folder: string): string => (folder.endsWith('/') ? folder : `${folder}/`);
-const pinned = (tool: ArticleEngine | ArticleTextOnlyEngine | ArticleResearchCliEngine): { tool: ToolChoice; toolPinned: true } => ({ tool: tool as ToolChoice, toolPinned: true });
+const pinned = (tool: ArticleEngine | ArticleTextOnlyEngine | ArticleResearchCliEngine | ArticleExternalResearch): { tool: ToolChoice; toolPinned: true } => ({ tool: tool as ToolChoice, toolPinned: true });
 
 function voiceStep(config: ArticlePipelineConfig, of: number[]): AgentLocalStepConfig {
   const voice = config.voice as ArticleVoiceConfig;

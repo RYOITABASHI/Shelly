@@ -6,6 +6,12 @@
     "agentCustomPath": "/sdcard/Custom"
   },
   "texts": {
+    "external-research": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"external\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"},\"agent\":{\"type\":\"gemini-api\"}}}]}",
+    "external-research-model": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"external\",\"model\":\"m\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"},\"agent\":{\"type\":\"gemini-api\"}}}]}",
+    "external-research-no-agent": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"external\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
+    "external-research-paid-review": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"external\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"perplexity\"},\"agent\":{\"type\":\"gemini-api\"}}}]}",
+    "external-research-paid-editor": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"external\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"},\"agent\":{\"type\":\"gemini-api\"}},\"editor\":{\"type\":\"perplexity\",\"rubric\":\"Dummy rubric\"}}]}",
+    "external-write": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"external\"},\"review\":{\"type\":\"gemini-api\"},\"agent\":{\"type\":\"gemini-api\"}}}]}",
     "base": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
     "large": {
       "text": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}}}]}",
@@ -37,6 +43,106 @@
     "rubric-501": "{\"version\":1,\"pipelines\":[{\"id\":\"example-a\",\"name\":\"Example draft\",\"prompt\":\"Example prompt\",\"lang\":\"en\",\"schedule\":\"0 9 * * *\",\"outputFolder\":\"/sdcard/Example/First/\",\"footer\":\"Example footer\",\"instructions\":{\"research\":\"Example research\",\"write\":\"Example writing\",\"review\":\"Example review\",\"revise\":\"Example revision\"},\"engines\":{\"research\":{\"type\":\"gemini-api\"},\"write\":{\"type\":\"gemini-api\"},\"review\":{\"type\":\"gemini-api\"}},\"editor\":{\"type\":\"gemini-api\",\"rubric\":\"🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣🟣\"}}]}"
   },
   "cases": [
+    {
+      "name": "external research accepted",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "4ac67b23f6da6dc4a122e081a26eab11dba50130289680750ef203906e7028d3",
+        "expectedBytes": 457,
+        "rebuild": []
+      },
+      "staged": "external-research",
+      "current": "base",
+      "expect": {
+        "snapshot": {
+          "stagedPath": "/sdcard/Download/example.json",
+          "expectedSha256": "4ac67b23f6da6dc4a122e081a26eab11dba50130289680750ef203906e7028d3",
+          "expectedBytes": 457,
+          "target": "/data/example-home/.shelly/agents/article-pipelines.json",
+          "targetCheck": "[ -L '/data/example-home/.shelly' ] || [ -L '/data/example-home/.shelly/agents' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.new' ] || [ -L '/data/example-home/.shelly/agents/article-pipelines.json.bak' ]",
+          "previousSha256": "c8d1e90e8f810cbbb0a59cc481dc3101e23ef523b782ae387867836e38fa2cfe",
+          "changedPipelineIds": [
+            "example-a"
+          ],
+          "webSearchChangedPipelineIds": [
+            "example-a"
+          ],
+          "rebuildPairs": [],
+          "rebuilds": [],
+          "resultDeadlineMs": 1790000000000
+        }
+      }
+    },
+    {
+      "name": "external research model refused",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "7e3a0e9a866f57d94db5fddea14750a9dec7d5f1cdb35ec09a045121250deffd",
+        "expectedBytes": 469,
+        "rebuild": []
+      },
+      "staged": "external-research-model",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "external research no agent refused",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "097020616acb9c0202e54e1bfbbc639bb84eb63bf92c9ee9ff837272796d9707",
+        "expectedBytes": 427,
+        "rebuild": []
+      },
+      "staged": "external-research-no-agent",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "external research paid review refused",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "3d274f365d924c9094f91cbc9440ab5dda0ca6e254c36f1096ae9196630a90cf",
+        "expectedBytes": 457,
+        "rebuild": []
+      },
+      "staged": "external-research-paid-review",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "external research paid editor refused",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "705ae3bdceba332e979e725ad875282825a6744d422e6c074a2abd00ee12c115",
+        "expectedBytes": 512,
+        "rebuild": []
+      },
+      "staged": "external-research-paid-editor",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
+    {
+      "name": "external write refused",
+      "args": {
+        "stagedPath": "/sdcard/Download/example.json",
+        "expectedSha256": "75e1ed4295aff213e4c5f349af23f5236214abf2db0a0ee85064c5d245037b73",
+        "expectedBytes": 457,
+        "rebuild": []
+      },
+      "staged": "external-write",
+      "current": "base",
+      "expect": {
+        "code": "invalid_config"
+      }
+    },
     {
       "name": "matching digest and zero rebuild pairs",
       "args": {

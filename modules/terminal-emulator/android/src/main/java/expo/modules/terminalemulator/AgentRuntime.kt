@@ -615,7 +615,8 @@ object AgentRuntime {
     // v79: route legacy surface-created Local LLM draft paths into agent-output.
     // v82: support stateless AIDB handshakes and locate failures by stage.
     // v86: the removed dm-reply action is skipped, never sent.
-    private const val CURRENT_EXECUTOR_VERSION = 86
+    // v87: article research from a file (engines.research external); such a run never calls Perplexity's API.
+    private const val CURRENT_EXECUTOR_VERSION = 87
     private val PLAN_EXECUTOR_ACTIONS = setOf("draft", "notify", "webhook", "cli", "intent", "api-call", "social-post", "browser-pane", "__suppressed__")
     // Removed action. Agents saved with it are skipped, never deleted.
     private const val REMOVED_ACTION_TYPE = "dm-reply"
