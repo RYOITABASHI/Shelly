@@ -18,6 +18,9 @@
  * first time one of that agent's runs is expanded, then sliced down to each
  * run's own time window.
  *
+ * The "Activity" tab (AgentActivityView.tsx) is the timeline over all agents,
+ * MCP and STOP-ALL; the run history stays the default tab.
+ *
  * All display logic (grouping, ordering, formatting, route-row explosion)
  * lives in lib/agent-runs-view.ts so it is unit-testable outside RN.
  */
@@ -63,6 +66,7 @@ import {
   selectRunAgent,
   subscribeRunAgentSelection,
 } from '@/lib/agent-runs-selection';
+import AgentActivityView from '@/components/panes/AgentActivityView';
 import { colors as C } from '@/theme.config';
 
 /** Stable key for one run row — timestamp alone can collide across agents. */
@@ -93,6 +97,8 @@ export default function AgentRunsPane() {
 
   const [expandedKey, setExpandedKey] = React.useState<string | null>(null);
   const [refreshing, setRefreshing] = React.useState(false);
+  const [tab, setTab] = React.useState<'runs' | 'activity'>('runs');
+  const [activityReload, setActivityReload] = React.useState(0);
   const [busyAgentId, setBusyAgentId] = React.useState<string | null>(null);
 
   // Flight recorder (Fable5 review 2026-08-25): the boundary gate's
@@ -148,6 +154,11 @@ export default function AgentRunsPane() {
     void refresh();
     // Intentionally only on mount / filter change — this pane is a viewer,
     // not a poller; the Sidebar already owns the periodic sync.
+  }, [refresh]);
+
+  const refreshNow = React.useCallback(() => {
+    setActivityReload((n) => n + 1);
+    void refresh();
   }, [refresh]);
 
   const { offerSkillSave, offerSkillImprovement } = useSkillSaveOffer({ runCommand: runAgentShellCommand });
@@ -263,7 +274,7 @@ export default function AgentRunsPane() {
         <MaterialIcons name="history" size={16} color={colors.accent} />
         <Text style={[styles.headerTitle, { color: colors.foreground }]} numberOfLines={1}>
           {filteredAgentName
-            ? t('agent_runs.header_scoped', { name: filteredAgentName })
+            ? t(tab === 'activity' ? 'activity.header_scoped' : 'agent_runs.header_scoped', { name: filteredAgentName })
             : t('pane.agent_runs.header')}
         </Text>
         {filteredAgentName ? (
@@ -278,7 +289,7 @@ export default function AgentRunsPane() {
           </TouchableOpacity>
         ) : null}
         <TouchableOpacity
-          onPress={() => void refresh()}
+          onPress={refreshNow}
           disabled={refreshing}
           style={[styles.headerButton, { borderColor: colors.border }]}
           accessibilityLabel={t('agent_runs.refresh')}
@@ -291,7 +302,27 @@ export default function AgentRunsPane() {
         </TouchableOpacity>
       </View>
 
-      {groups.length === 0 ? (
+      <View style={[styles.tabs, { borderBottomColor: colors.border }]} accessibilityRole="tablist">
+        {(['runs', 'activity'] as const).map((name) => (
+          <TouchableOpacity
+            key={name}
+            testID={`agent-runs-tab-${name}`}
+            onPress={() => setTab(name)}
+            style={[styles.tab, { borderBottomColor: tab === name ? colors.accent : 'transparent' }]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === name }}
+            accessibilityLabel={t(`agent_runs.tab_${name}`)}
+          >
+            <Text style={[styles.headerButtonText, { color: tab === name ? colors.accent : colors.muted }]}>
+              {t(`agent_runs.tab_${name}`)}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {tab === 'activity' ? (
+        <AgentActivityView agentFilter={agentFilter} reloadKey={activityReload} onRefresh={refreshNow} />
+      ) : groups.length === 0 ? (
         <View style={styles.centered}>
           <Text style={[styles.emptyTitle, { color: colors.foreground }]}>
             {t('agent_runs.empty_title')}
@@ -642,6 +673,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  tabs: { flexDirection: 'row', borderBottomWidth: 1 },
+  tab: { flex: 1, minHeight: 40, justifyContent: 'center', alignItems: 'center', borderBottomWidth: 2 },
   headerButtonText: { fontSize: 11, fontWeight: '600' },
   centered: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 24, gap: 6 },
   emptyTitle: { fontSize: 14, fontWeight: '600' },

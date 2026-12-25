@@ -244,12 +244,23 @@ object ContinuousLoop {
         val started = recordIterationStarted(context, agentId, loopStart)
         val iteration = maxOf(started, checkpoint.iteration + 1)
         postRunning(context, agentId, agentName(homeDir, agentId), iteration, null)
+        if (started == 1) audit(context, agentId, "start", null, iteration)
         return Gate.Run(iteration)
+    }
+
+    /** One audit line; the loop never depends on it being written. */
+    private fun audit(context: Context, agentId: String, event: String, code: String?, iteration: Int) {
+        runCatching { IngressAuditWriter.appendContinuousLine(context, agentId, event, code, iteration) }
     }
 
     /** After an iteration: null = re-armed (returns nothing to do), else the
      *  stop reason that was recorded. */
     fun afterRun(context: Context, agentId: String, config: ContinuousConfig, breakerFailures: Int, breakerTripped: Boolean): ContinuousStopReason? {
+        // The breaker was just updated with this pass: a success cleared it.
+        audit(
+            context, agentId, "pass", if (breakerTripped || breakerFailures > 0) "failed" else "ok",
+            nativeCount(context, agentId, loopStart(context, agentId, config, System.currentTimeMillis())),
+        )
         val reason = if (breakerTripped) ContinuousStopReason.CONSECUTIVE_FAILURES
         else evaluate(context, agentId, config, breakerFailures)
         if (reason != null) {
@@ -298,6 +309,7 @@ object ContinuousLoop {
         val alreadyRecorded = existing.stoppedReason == reason.code && (existing.stoppedAt ?: 0L) >= loopStart
         if (reason.disablesAgent) disableAgent(homeDir, agentId)
         if (alreadyRecorded) return
+        audit(context, agentId, "stop", reason.code, nativeCount(context, agentId, loopStart))
         val message = stopMessage(reason)
         try {
             val existingJson: JSONObject? = try {

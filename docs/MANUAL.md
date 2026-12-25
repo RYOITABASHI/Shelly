@@ -135,6 +135,8 @@ A few more things worth knowing:
 
 **You don't need the app open to register one, either** — the same `@agent` syntax works from the ASK box on Shelly's home-screen Scouter widget. A widget-typed `@agent` command goes through the exact confirmation Shelly would show if you'd typed it in the AI Pane. If you'd rather widget-registered agents skip that confirmation and register immediately — with a notification afterward instead of a prompt beforehand — turn on **Settings → Widget No-Confirm Register** (off by default). It only changes how agents registered *from the widget* are confirmed; typing `@agent` in the AI Pane itself always asks first.
 
+**To see what every agent did, open Agent Runs and tap Activity.** It is one newest-first list of runs, commands and network requests that were allowed or refused and why, approvals, MCP and launcher requests, continuous-mode passes, and STOP-ALL. Tap a row for its details, or filter to **Denied, stopped, failed** or **Approvals**. It only reads the logs already on the phone and changes nothing. If some lines could not be read, or older ones were left out, it says so.
+
 **The honest caveat that matters most:** unattended background execution on Android depends on manufacturer-specific battery management, and it varies. Samsung, Xiaomi, Oppo, and OnePlus all freeze background work more or less aggressively depending on settings you don't control from inside any single app — and if Android denies Shelly the precise-alarm permission, it silently falls back to a less exact alarm rather than failing loudly. Grant the battery-optimization exemption when Android offers it, and check the agent's run history the first few times until you trust it on your specific phone.
 
 ---

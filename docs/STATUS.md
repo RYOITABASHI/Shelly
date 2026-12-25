@@ -11,6 +11,7 @@ Every area of [Shelly](../README.md), with dates, devices, and what was actually
 | `bash` wrapper at `$HOME/bin/bash` for `bash -c "…"` and `bash script.sh` (including scripts with a `#!/usr/bin/env bash` shebang line) | ✅ shipping (bug #93); direct execution of a shebang script (`./script.sh`) still fails under Knox's `binfmt_script` restriction — always invoke via `bash script.sh` |
 | `execSubprocess` JNI read loop (EAGAIN vs EOF distinction) | ✅ shipping (bug #70) |
 | Read-only file viewer (Markdown pane, Preview pane Code / Files tabs, colored diffs in chat) | ✅ shipping; AI Edit and its write-back were removed 2026-12-25, and the reworked Code tab has not been checked on a device yet |
+| Activity timeline in the Agent Runs pane (all agents, MCP, launcher, STOP-ALL) and audit records for continuous mode and STOP-ALL on / off | 🟡 new 2026-12-25; tested off device, not yet verified on device |
 | FileTree CRUD (create / rename / delete / copy path) | ✅ shipping |
 | Command Palette — settings, terminal, git, panes, layouts, theme | ✅ shipping |
 | Browser fullscreen, desktop UA toggle, link capture, bookmarks | ✅ shipping |

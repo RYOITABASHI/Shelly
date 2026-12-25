@@ -524,6 +524,40 @@ class IngressAuditWriterTest {
     }
 
     @Test
+    fun continuousLinesAreAClosedSet() {
+        val o = JSONObject(IngressAuditWriter.buildContinuousLine(ts, "daily", "stop", "max_iterations", 50)!!)
+        assertEquals("continuous_loop", o.getString("kind"))
+        assertEquals("stop", o.getString("event"))
+        assertEquals("max_iterations", o.getString("code"))
+        assertEquals("daily", o.getString("agentId"))
+        assertEquals(50, o.getInt("iteration"))
+        assertFalse(JSONObject(IngressAuditWriter.buildContinuousLine(ts, "daily", "start", null, 1)!!).has("code"))
+        assertNotNull(IngressAuditWriter.buildContinuousLine(ts, "daily", "pass", "failed", 3))
+        for (r in ContinuousStopReason.values()) assertNotNull(IngressAuditWriter.buildContinuousLine(ts, "daily", "stop", r.code, 1))
+        assertNull(IngressAuditWriter.buildContinuousLine(ts, "daily", "start", "ok", 1))
+        assertNull(IngressAuditWriter.buildContinuousLine(ts, "daily", "pass", "free text", 1))
+        assertNull(IngressAuditWriter.buildContinuousLine(ts, "daily", "stop", null, 1))
+        assertNull(IngressAuditWriter.buildContinuousLine(ts, "daily", "other", null, 1))
+        assertNull(IngressAuditWriter.buildContinuousLine(ts, "../x", "start", null, 1))
+        assertNull(IngressAuditWriter.buildContinuousLine(ts, "daily", "start", null, -1))
+    }
+
+    @Test
+    fun stopAllLinesAreAClosedSet() {
+        val on = JSONObject(IngressAuditWriter.buildStopAllLine(ts, "on", 0)!!)
+        assertEquals("stop_all", on.getString("kind"))
+        assertEquals("on", on.getString("code"))
+        assertFalse(on.has("failures"))
+        assertEquals(2, JSONObject(IngressAuditWriter.buildStopAllLine(ts, "on_incomplete", 2)!!).getInt("failures"))
+        assertNotNull(IngressAuditWriter.buildStopAllLine(ts, "off", 0))
+        assertNull(IngressAuditWriter.buildStopAllLine(ts, "paused", 0))
+        assertNull(IngressAuditWriter.buildStopAllLine(ts, "on", -1))
+        assertEquals("on", IngressHaltCoordinator.haltAuditCode(emptyList()))
+        assertEquals("on_failed", IngressHaltCoordinator.haltAuditCode(listOf("halt sentinel", "typed requests")))
+        assertEquals("on_incomplete", IngressHaltCoordinator.haltAuditCode(listOf("typed requests")))
+    }
+
+    @Test
     fun refusesOffShapeLauncherFields() {
         val bad = listOf(
             launcher(kind = "launcher_submit_whatever"),

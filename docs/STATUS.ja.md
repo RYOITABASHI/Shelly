@@ -11,6 +11,7 @@
 | `bash -c "…"` と `bash script.sh`（`#!/usr/bin/env bash` shebang付きスクリプト含む）のための `$HOME/bin/bash` の bash ラッパー | ✅ 出荷済み（bug #93）。shebangスクリプトの直接実行（`./script.sh`）はKnoxの`binfmt_script`制限により依然失敗する — 必ず`bash script.sh`経由で実行すること |
 | `execSubprocess` の JNI 読み取りループ（EAGAIN と EOF の区別） | ✅ 出荷済み（bug #70） |
 | 読み取り専用のファイルビューア（Markdown ペイン、Preview ペインの Code / Files タブ、チャット内 diff の色分け） | ✅ 出荷済み。AI Edit とその書き戻しは 2026-12-25 に削除。作り直した Code タブは実機未検証 |
+| Agent Runs ペインのアクティビティ一覧（全エージェント・MCP・ランチャー・STOP-ALL）と、継続モード・STOP-ALL の ON / OFF の監査記録 | 🟡 2026-12-25 追加。テストは端末外、実機未検証 |
 | FileTree の CRUD（作成 / リネーム / 削除 / パスのコピー） | ✅ 出荷済み |
 | コマンドパレット — settings、terminal、git、panes、layouts、theme | ✅ 出荷済み |
 | ブラウザの全画面、デスクトップ UA トグル、リンク取り込み、ブックマーク | ✅ 出荷済み |
