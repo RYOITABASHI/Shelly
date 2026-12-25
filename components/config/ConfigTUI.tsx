@@ -219,7 +219,7 @@ const SECTIONS: { title: string; titleKey?: string; icon: string; items: Setting
     icon: 'psychology',
     items: [
       { key: 'customContext', label: 'Custom System Prompt', labelKey: 'settings.custom_context_label', type: 'string', source: 'custom', description: 'Injected into AI context' },
-      { key: 'nacreBridgeEnabled', label: 'Nacre Bridge', labelKey: 'settings.nacre_bridge_label', type: 'boolean', source: 'settings', description: 'While Shelly is in the foreground, share your current directory, git branch, and safe recent command terms (never raw commands or secrets) with the Nacre IME to improve its conversion suggestions. Default on.', descriptionKey: 'settings.nacre_bridge_desc' },
+      { key: 'nacreBridgeEnabled', label: 'Nacre Bridge', labelKey: 'settings.nacre_bridge_label', type: 'boolean', source: 'settings', description: 'While Shelly is in the foreground, share your current directory, git branch, and safe recent command terms (never raw commands or secrets) with the Nacre IME to improve its conversion suggestions. Default off.', descriptionKey: 'settings.nacre_bridge_desc' },
     ],
   },
   {

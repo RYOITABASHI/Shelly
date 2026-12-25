@@ -1798,7 +1798,7 @@ const ja: Record<string, string> = {
   'settings.profile_learning_label': 'プロファイル学習',
   'settings.profile_learning_desc': 'コマンド・プロジェクト・AI利用傾向を端末内で学習し、提案とAI文脈（クラウドAIを含む）に使います。既定でオフ。',
   'settings.nacre_bridge_label': 'Nacre連携',
-  'settings.nacre_bridge_desc': 'Shellyが前面表示中、現在のディレクトリ・gitブランチ・安全な最近のコマンド用語(生のコマンドやシークレットは含みません)をNacre IMEと共有し、変換候補の精度を上げます。既定でオン。',
+  'settings.nacre_bridge_desc': 'Shellyが前面表示中、現在のディレクトリ・gitブランチ・安全な最近のコマンド用語(生のコマンドやシークレットは含みません)をNacre IMEと共有し、変換候補の精度を上げます。既定でオフ。',
   'settings.profile_facts_label': 'ファクトを表示・削除',
   'settings.profile_facts_desc': '学習済みファクトを表示し、個別に削除します。',
   'settings.profile_facts_action': '表示',

@@ -12,7 +12,7 @@
  * at all while backgrounded — its `expiresAt` TTL is the backstop if deletion
  * itself fails for any reason.
  *
- * Gated by settings.nacreBridgeEnabled (default ON). Pure sanitization /
+ * Gated by settings.nacreBridgeEnabled (default OFF). Pure sanitization /
  * JSON-assembly / file I/O live in lib/nacre-bridge-context.ts (unit-tested);
  * this hook only owns wiring: WHEN to call it.
  */
@@ -181,7 +181,7 @@ function resolveTargetSessionId(): string {
 }
 
 export function useNacreBridge(): void {
-  const enabled = useSettingsStore((s) => s.settings.nacreBridgeEnabled ?? true);
+  const enabled = useSettingsStore((s) => s.settings.nacreBridgeEnabled ?? false);
   const targetSessionId = useTargetSessionId();
   const currentDir = useTerminalStore((s) => {
     const session = s.sessions.find((item) => item.id === targetSessionId);
