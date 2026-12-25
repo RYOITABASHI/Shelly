@@ -34,6 +34,7 @@ beforeEach(async () => {
   // resetUserProfile clears BOTH the module-level in-memory cache and storage,
   // so each test starts from DEFAULT_PROFILE.
   await resetUserProfile();
+  await AsyncStorage.setItem('shelly_settings', JSON.stringify({ profileLearningEnabled: true }));
 });
 
 describe('learnFromCommand', () => {
@@ -68,6 +69,13 @@ describe('learnFromCommand', () => {
     const raw = await AsyncStorage.getItem('shelly_user_profile');
     expect(raw).toBeTruthy();
     expect(JSON.parse(raw!).topCommands[0].cmd).toBe('git');
+  });
+
+  it('is off until the user turns it on', async () => {
+    await AsyncStorage.removeItem('shelly_settings');
+    expect(await isProfileLearningEnabled()).toBe(false);
+    await learnFromCommand('git status');
+    expect((await loadUserProfile()).topCommands).toEqual([]);
   });
 
   it('does not learn anything when profile learning is disabled in settings', async () => {

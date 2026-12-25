@@ -426,8 +426,11 @@ export type AppSettings = {
   /** Default agent for chat / AI pane. Legacy removed-agent values
    * are migrated to codex when old settings are loaded. */
   defaultAgent: 'cerebras' | 'groq' | 'codex';
-  /** Enables local user-profile learning and prompt personalization. */
+  /** Local user-profile learning, agent suggestions and prompt
+   *  personalization. Default false. */
   profileLearningEnabled?: boolean;
+  /** The one-time move of a stored `true` to the off default has run. */
+  profileLearningDefaultOffApplied?: boolean;
   // ─── Terminal Appearance ──────────────────────────────────────────────────
   /** Terminal ANSI color theme (default: 'shelly') */
   terminalTheme: string;

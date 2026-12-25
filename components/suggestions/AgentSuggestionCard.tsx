@@ -38,7 +38,7 @@ export function AgentSuggestionCard() {
   const { t } = useTranslation();
   const agents = useAgentStore((s) => s.agents);
   const settingsLoaded = useSettingsStore((s) => s.isSettingsLoaded);
-  const profileLearningEnabled = useSettingsStore((s) => s.settings.profileLearningEnabled ?? true);
+  const profileLearningEnabled = useSettingsStore((s) => s.settings.profileLearningEnabled ?? false);
   const cloudConsent = useSettingsStore((s) => s.settings.autonomousCloudConsent ?? false);
   const [suggestion, setSuggestion] = useState<AgentSuggestion | null>(null);
 
@@ -46,9 +46,8 @@ export function AgentSuggestionCard() {
     let cancelled = false;
     // Codex review finding (round 2): settings load asynchronously from
     // AsyncStorage (loadSettings(), app/_layout.tsx), so before that
-    // finishes `profileLearningEnabled` reads the in-memory default (true)
-    // even if the user had persisted it to false — this would flash a
-    // suggestion on cold start despite Profile Learning being off. Wait for
+    // finishes `profileLearningEnabled` reads the in-memory default, not the
+    // user's saved choice. Wait for
     // isSettingsLoaded before honoring the flag either way.
     if (!settingsLoaded || !profileLearningEnabled) {
       setSuggestion(null);

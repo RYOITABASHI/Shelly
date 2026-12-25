@@ -229,7 +229,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   uiFont: 'case-file',
   appFontFamily: 'default',
   showVimKeyBar: false,
-  profileLearningEnabled: true,
+  // Opt-in: what it learns also goes into cloud AI prompts.
+  profileLearningEnabled: false,
+  profileLearningDefaultOffApplied: false,
   // 2026-07-24 reversal of the 2026-07-14 directive, specifically for
   // REGISTRATION confirm (not the separate defaultRequireActionApproval
   // below, which is about per-run dispatch approval and is unchanged):
@@ -524,6 +526,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       if (!settings.companionBrainLocalDefaultApplied) {
         settings.companionBrainMode = 'local-only';
         settings.companionBrainLocalDefaultApplied = true;
+        shouldPersist = true;
+      }
+      // Migration, once: profile learning was on by default until 2026-12-25 and
+      // every saved blob carries it. Move it off; turning it on again sticks.
+      // What was already learned stays until the user resets it.
+      if (!settings.profileLearningDefaultOffApplied) {
+        settings.profileLearningEnabled = false;
+        settings.profileLearningDefaultOffApplied = true;
         shouldPersist = true;
       }
       // Front agent: a value outside the known options (hand-edited / future

@@ -81,11 +81,11 @@ let profileCache: UserProfile | null = null;
 export async function isProfileLearningEnabled(): Promise<boolean> {
   try {
     const raw = await AsyncStorage.getItem(SETTINGS_KEY);
-    if (!raw) return true;
+    if (!raw) return false;
     const parsed = JSON.parse(raw);
-    return parsed?.profileLearningEnabled !== false;
+    return parsed?.profileLearningEnabled === true;
   } catch {
-    return true;
+    return false;
   }
 }
 
