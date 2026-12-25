@@ -35,7 +35,6 @@ export const FEATURE_CATALOG: Feature[] = [
   { id: 'context-bar', name: 'Context Bar', description: 'Bottom bar showing cwd, git branch, connection', category: 'layout' },
 
   // Workflow
-  { id: 'workflows', name: 'Workflow Manager', description: 'Save and replay command sequences: shelly workflow', category: 'workflow' },
   { id: 'savepoints', name: 'Auto Savepoints', description: 'Automatic git snapshots with undo', category: 'workflow' },
 
   // Config

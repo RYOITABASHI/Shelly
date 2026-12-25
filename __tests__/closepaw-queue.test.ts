@@ -4,7 +4,7 @@
  * (lib/closepaw-queue.ts parseClosePawQueueLine, ported to native
  * ClosePawHandoff.kt) and RN's legacy forwarder. The shim's node body is
  * extracted from the real .kt source exactly like
- * __tests__/shelly-helper-shim-workflow.test.ts does, and run against a temp
+ * __tests__/shelly-helper-shim.test.ts does, and run against a temp
  * $HOME with a simulated NATIVE owner draining the per-request files.
  */
 import * as fs from 'fs';

@@ -49,7 +49,7 @@ export const ASYNC_STORAGE_RESTORE_ALLOWLIST: readonly string[] = Object.freeze(
   '@shelly/theme',
   '@shelly/custom_themes',
   '@shelly/keybindings', // dotfiles-sync storageKey
-  '@shelly/workflows', // dotfiles-sync storageKey
+  '@shelly/workflows', // dotfiles-sync storageKey of older builds; harmless
   // components/*
   'shelly:lastUnfoldedPreset',
   'shelly:coverPresetActive',

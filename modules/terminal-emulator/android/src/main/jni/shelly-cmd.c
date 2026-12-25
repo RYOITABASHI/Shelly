@@ -146,14 +146,14 @@ int main(int argc, char **argv, char **envp) {
 
     size_t count = 0;
     while (envp && envp[count]) count++;
-    /* + LD_LIBRARY_PATH, SHELLY_LIB_DIR, HOME, TMPDIR, PATH, SHELLY_CALLER_PID, NULL */
-    char **env = calloc(count + 7, sizeof(char *));
+    /* + LD_LIBRARY_PATH, SHELLY_LIB_DIR, HOME, TMPDIR, PATH, NULL */
+    char **env = calloc(count + 6, sizeof(char *));
     if (!env) {
         perror("shelly: calloc env");
         return 127;
     }
     size_t j = 0;
-    int have_home = 0, have_tmpdir = 0, have_path = 0, have_caller = 0;
+    int have_home = 0, have_tmpdir = 0, have_path = 0;
     for (size_t i = 0; i < count; i++) {
         const char *e = envp[i];
         if (env_is(e, "LD_PRELOAD") || env_is(e, "LD_LIBRARY_PATH") || env_is(e, "SHELLY_LIB_DIR")) continue;
@@ -163,7 +163,6 @@ int main(int argc, char **argv, char **envp) {
         }
         if (env_is(e, "TMPDIR") && e[7]) have_tmpdir = 1;
         if (env_is(e, "PATH") && e[5]) have_path = 1;
-        if (env_is(e, "SHELLY_CALLER_PID") && e[18]) have_caller = 1;
         env[j++] = envp[i];
     }
     env[j++] = make_kv("LD_LIBRARY_PATH", lib_dir);
@@ -179,13 +178,6 @@ int main(int argc, char **argv, char **envp) {
         char path[PATH_MAX * 2 + 64];
         snprintf(path, sizeof(path), "%s/bin:%s:/system/bin:/vendor/bin", home, lib_dir);
         env[j++] = make_kv("PATH", path);
-    }
-    if (!have_caller) {
-        /* `shelly teach` records the calling shell's PID; the interactive
-         * shelly() function passes $$, here the parent is that shell. */
-        char pid[32];
-        snprintf(pid, sizeof(pid), "%d", (int)getppid());
-        env[j++] = make_kv("SHELLY_CALLER_PID", pid);
     }
     env[j] = NULL;
     for (size_t i = 0; i < j; i++) {

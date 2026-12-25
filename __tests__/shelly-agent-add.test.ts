@@ -660,7 +660,7 @@ describe('generated shim: shelly agent', () => {
   });
 
   it('the agent branch never writes, renames or deletes under ~/.shelly/agents', () => {
-    const block = shim.slice(shim.indexOf("if (args[0] === 'agent') {"), shim.indexOf("if (args[0] === 'workflow') {"));
+    const block = shim.slice(shim.indexOf("if (args[0] === 'agent') {"), shim.indexOf("if (args[0] === 'teach' ||"));
     expect(block.length).toBeGreaterThan(100);
     const listPart = block.slice(block.indexOf("if (agentSub === 'list')"));
     expect(listPart).not.toMatch(/writeFileSync|renameSync|unlinkSync|rmSync|appendFileSync|mkdirSync/);

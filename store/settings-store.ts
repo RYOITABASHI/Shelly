@@ -177,7 +177,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   snippetRunMode: 'insertAndRun',
   snippetAutoReturn: true,
   highContrastOutput: true,
-  teachAllowCloudLlm: false,
   localLlmEnabled: true,
   localLlmUrl: 'http://127.0.0.1:8080',
   localLlmModel: DEFAULT_LOCAL_LLM_MODEL,
@@ -321,6 +320,8 @@ type LegacySettings = Omit<AppSettings, 'defaultAgent' | 'teamMembers'> & {
   /** Settings of the removed voice features. */
   realtimeVoiceEnabled?: unknown;
   sttProvider?: unknown;
+  /** Setting of the removed `shelly teach`. */
+  teachAllowCloudLlm?: unknown;
   claudeAuthToken?: unknown;
   geminiAuthToken?: unknown;
 };
@@ -337,6 +338,7 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
     telegramAuthorizedChatId: oldTelegramChatId,
     realtimeVoiceEnabled: oldRealtimeVoiceEnabled,
     sttProvider: oldSttProvider,
+    teachAllowCloudLlm: oldTeachAllowCloudLlm,
     ...cleanedSettings
   } = legacy;
   if (oldClaudeAuthToken !== undefined || oldGeminiAuthToken !== undefined || oldTeamFacilitatorPriority !== undefined) {
@@ -345,7 +347,7 @@ function sanitizeRemovedAgents(settings: AppSettings): { settings: AppSettings; 
   if (oldTelegramInboundEnabled !== undefined || oldTelegramBotToken !== undefined || oldTelegramChatId !== undefined) {
     changed = true;
   }
-  if (oldRealtimeVoiceEnabled !== undefined || oldSttProvider !== undefined) {
+  if (oldRealtimeVoiceEnabled !== undefined || oldSttProvider !== undefined || oldTeachAllowCloudLlm !== undefined) {
     changed = true;
   }
   const defaultAgent =
