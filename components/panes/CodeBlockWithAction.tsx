@@ -42,14 +42,12 @@ export function CodeBlockWithAction({ lang, code }: Props) {
   const { t } = useTranslation();
   const addPane = useAddPane();
   // Case File's "database UI" mockup gives cards a hard, unblurred offset
-  // shadow (its own CSS: `box-shadow: 2px 2px 0 rgba(0,0,0,.15)`) instead
-  // of the soft glow the other (dark, neon-leaning) presets use elsewhere —
+  // shadow (its own CSS: `box-shadow: 2px 2px 0 rgba(0,0,0,.15)`) —
   // conditional so it doesn't leak into themes that never asked for it.
   const isCaseFile = useSettingsStore((s) => s.settings.uiFont === 'case-file');
 
   const handleCopy = useCallback(async () => {
     await Clipboard.setStringAsync(trimmed);
-    try { playSound('copy'); } catch {}
     if (Platform.OS === 'android') {
       ToastAndroid.show(t('code_block.copied_toast'), ToastAndroid.SHORT);
     }
@@ -82,7 +80,6 @@ export function CodeBlockWithAction({ lang, code }: Props) {
       // TerminalEmulator.pasteToSession the moment the session goes 'alive' —
       // same choke point, no trailing newline, so nothing auto-runs.
       useTerminalStore.getState().insertCommand(trimmed, newSessionId);
-      try { playSound('send'); } catch {}
       if (Platform.OS === 'android') {
         ToastAndroid.show(t('code_block.inserted_new_pane_toast'), ToastAndroid.SHORT);
       }
@@ -94,7 +91,6 @@ export function CodeBlockWithAction({ lang, code }: Props) {
       // the snippet inline; for diff / json / other non-executable content
       // we let the user decide whether to keep the inserted text.
       await TerminalEmulator.pasteToSession(session.nativeSessionId, trimmed);
-      try { playSound('send'); } catch {}
       if (Platform.OS === 'android') {
         ToastAndroid.show(t('code_block.inserted_toast'), ToastAndroid.SHORT);
       }

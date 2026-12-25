@@ -95,8 +95,8 @@ describe('applyThemeFromSettings', () => {
       applyThemePreset: (id: string) => order.push('preset:' + id),
       applyUiFont: (f: string) => order.push('font:' + f),
     };
-    applyThemeFromSettings('red', 'dotgothic16', true, fns);
-    expect(order).toEqual(['preset:red', 'font:DotGothic16_400Regular']);
+    applyThemeFromSettings('blue', 'dotgothic16', true, fns);
+    expect(order).toEqual(['preset:blue', 'font:DotGothic16_400Regular']);
   });
 });
 

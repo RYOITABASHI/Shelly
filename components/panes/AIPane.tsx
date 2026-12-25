@@ -228,7 +228,7 @@ const MessageBubble = React.memo(function MessageBubble({
         <Text
           style={[
             bubbleStyles.roleLabel,
-            { color: C.accent, textShadowColor: withAlpha(C.accent, 0.6) },
+            { color: C.accent },
           ]}
         >
           YOU
@@ -323,9 +323,6 @@ const bubbleStyles = createThemedStyles(() => ({
     color: C.text2,
     marginBottom: 2,
     textTransform: 'uppercase',
-    textShadowColor: 'transparent',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 6,
   },
   roleLabelAgent: {
     fontSize: 7,
@@ -950,9 +947,6 @@ const paneStyles = createThemedStyles(() => ({
     letterSpacing: 0.6,
     fontWeight: '700',
     color: C.accent,
-    textShadowColor: withAlpha(C.accent, 0.9),
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 8,
   },
   emptyState: {
     flex: 1,

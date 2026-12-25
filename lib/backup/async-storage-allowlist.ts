@@ -46,8 +46,8 @@ export const ASYNC_STORAGE_RESTORE_ALLOWLIST: readonly string[] = Object.freeze(
   '@shelly/locale',
   '@shelly/plugins', // written by older builds; harmless
   '@shelly/custom-context',
-  '@shelly/theme',
-  '@shelly/custom_themes',
+  '@shelly/theme', // written by older builds; harmless
+  '@shelly/custom_themes', // written by older builds; harmless
   '@shelly/keybindings', // dotfiles-sync storageKey
   '@shelly/workflows', // dotfiles-sync storageKey of older builds; harmless
   // components/*

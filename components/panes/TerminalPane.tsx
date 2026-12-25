@@ -1248,11 +1248,10 @@ export default function TerminalScreen() {
 
   // Japanese input proxy removed — NativeTerminalView handles inline JP input
 
-  // Terminal ANSI palette follows Terminal Theme only. App chrome/UI theme
-  // must not collapse syntax highlighting into one accent color.
+  // The terminal has its own ANSI palette per theme, so the app accent never
+  // collapses syntax highlighting into one color.
   const terminalColorScheme = useMemo(() => {
-    const themeName = settings.terminalTheme ?? 'shelly';
-    const theme = getTerminalTheme(themeName);
+    const theme = getTerminalTheme(settings.terminalTheme);
     return {
       color0: TERMINAL_SURFACE_BACKGROUND, color1: theme.red,      color2: theme.green,     color3: theme.yellow,
       color4: theme.blue,     color5: theme.magenta,  color6: theme.cyan,      color7: theme.white,
@@ -1291,9 +1290,7 @@ export default function TerminalScreen() {
   );
 
   // Terminal font size honors the user's Settings → Display → Font Size
-  // choice. Since the terminal now uses JetBrains Mono (not Silkscreen),
-  // the old "pixel font is tiny, scale it up aggressively" mapping does
-  // not apply. JetBrains Mono at 11px is already readable; 14px is
+  // choice. JetBrains Mono at 11px is already readable; 14px is
   // comfortable; 17px is spacious. Mapping chosen for comfortable
   // reading on phone and Fold screens:
   //   S  -> 11 sp (compact, fits more on screen)
@@ -1412,20 +1409,8 @@ export default function TerminalScreen() {
             ref={terminalViewRef}
             testID="native-terminal-view"
             sessionId={activeSession.nativeSessionId}
-            // Terminal font is deliberately NOT Silkscreen. Silkscreen's
-            // glyph design has all letters drawn in uppercase shapes —
-            // even lowercase code points render as visual capitals — so
-            // using it in the terminal makes it impossible to tell what
-            // you actually typed. The surrounding UI chrome can still
-            // wear Silkscreen as its brand identity, but the terminal
-            // pane itself uses JetBrains Mono so character case is
-            // readable. The 'pixel' preset still gets PixelMplus for
-            // users who want a pixel aesthetic with real lowercase.
-            fontFamily={
-              settings.uiFont === 'pixel'
-                ? 'pixel-mplus'
-                : 'jetbrains-mono'
-            }
+            // The terminal always uses JetBrains Mono, whatever the app font is.
+            fontFamily="jetbrains-mono"
             fontSize={termFontSize}
             cursorShape={settings.cursorShape || 'block'}
             cursorBlink={true}

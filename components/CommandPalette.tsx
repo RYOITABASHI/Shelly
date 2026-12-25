@@ -22,7 +22,8 @@ import { createTerminalSessionForFocusedPane } from '@/lib/terminal-session-acti
 import { buildTmuxListCommand } from '@/lib/session-restore';
 import { useTranslation } from '@/lib/i18n';
 import { suggestFeatures } from '@/lib/feature-catalog';
-import { applyThemePreset, type ThemePresetId } from '@/lib/theme-presets';
+import { applyThemePreset } from '@/lib/theme-presets';
+import type { ThemePresetId } from '@/lib/theme-preset-id';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
 
 // ---------------------------------------------------------------------------
@@ -147,15 +148,11 @@ export function CommandPalette() {
       { id: 'pane-add-preview', label: 'Pane: Add Preview', hint: 'split current layout', icon: 'preview', category: 'pane',
         onExecute: () => { addPane('preview'); close(); } },
 
-      // Theme presets — existing ids, exposed as simple color names.
+      // Theme presets.
       { id: 'theme-blue', label: 'Theme: Blue', hint: 'cool blue chrome', icon: 'palette', category: 'action',
         onExecute: () => { applyPalette('blue'); close(); } },
-      { id: 'theme-orange', label: 'Theme: Red', hint: 'red chrome', icon: 'palette', category: 'action',
-        onExecute: () => { applyPalette('orange'); close(); } },
-      { id: 'theme-purple', label: 'Theme: Purple', hint: 'purple chrome', icon: 'palette', category: 'action',
-        onExecute: () => { applyPalette('purple'); close(); } },
-      { id: 'theme-scouter-green', label: 'Theme: Green', hint: 'green HUD chrome', icon: 'palette', category: 'action',
-        onExecute: () => { applyPalette('scouter-green'); close(); } },
+      { id: 'theme-case-file', label: 'Theme: Case File', hint: 'cream paper chrome', icon: 'palette', category: 'action',
+        onExecute: () => { applyPalette('case-file'); close(); } },
 
       // Layout presets — rebuilds the pane tree from scratch. Any
       // existing PTY sessions attached to the destroyed leaves will be

@@ -38,8 +38,9 @@ export const FEATURE_CATALOG: Feature[] = [
   { id: 'savepoints', name: 'Auto Savepoints', description: 'Automatic git snapshots with undo', category: 'workflow' },
 
   // Config
-  { id: 'sound-profiles', name: 'Sound Profiles', description: 'Modern, Retro (8-bit), or Silent sounds', category: 'config' },
-  { id: 'fonts', name: 'Font Selection', description: 'Multiple monospace fonts including pixel fonts', category: 'config' },
+  { id: 'sound-effects', name: 'Sound Effects', description: 'On/off and volume for finished, failed and command-error sounds', category: 'config' },
+  { id: 'themes', name: 'Themes', description: 'Case File (light) or Blue (dark), switched live, terminal palette included', category: 'config' },
+  { id: 'fonts', name: 'App Font', description: 'JetBrains Mono (default) or DotGothic16', category: 'config' },
 
   // Agent (autonomous background agents — see lib/agent-capability-catalog.ts
   // for a curated example-utterance library built on top of this data)

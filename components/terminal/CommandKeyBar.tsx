@@ -16,7 +16,7 @@ import { withAlpha } from '@/lib/theme-utils';
 import { useSettingsStore } from '@/store/settings-store';
 import { KEY_BAR_HEIGHT, BORDER_WIDTH } from '@/lib/layout-constants';
 import { fonts as F } from '@/theme.config';
-import { themePresets, type ThemePresetId } from '@/lib/theme-presets';
+import { themePresets } from '@/lib/theme-presets';
 
 type Props = {
   sendKey: (keyCode: string) => void;
@@ -142,72 +142,21 @@ const SET_ORDER_NO_VIM: KeySetId[] = ['default', 'git', 'repl', 'navigate'];
 export function CommandKeyBar({ sendKey, sendText, sendPaste, pasteFromClipboard, isCompact, suggestedSet, onAttach, backgroundColor }: Props) {
   const { colors: c } = useTheme();
   const settings = useSettingsStore((s) => s.settings);
-  const visualPreset =
-    settings.uiFont === 'orange' ? 'orange'
-      : settings.uiFont === 'scouter-green' ? 'green'
-      : settings.uiFont === 'purple' || settings.uiFont === 'shelly' || settings.uiFont === 'modal' ? 'purple'
-        : 'blue';
-  const presetColors = themePresets[settings.uiFont as ThemePresetId]?.colors;
+  const presetColors = themePresets[settings.uiFont ?? 'blue']?.colors;
   const accent = presetColors?.accent ?? c.accent;
   const foreground = presetColors?.text1 ?? c.foreground;
   const muted = presetColors?.text2 ?? c.muted;
   const border = presetColors?.border ?? c.border;
   const barBg = backgroundColor ?? TERMINAL_KEY_BAR_BACKGROUND;
-  const keyChrome = useMemo(() => {
-    if (visualPreset === 'blue') {
-      return {
-        key: {
-          backgroundColor: withAlpha(accent, 0.06),
-          borderColor: withAlpha(accent, 0.42),
-          borderRadius: 2,
-        },
-        textColor: accent,
-        iconColor: accent,
-      };
-    }
-    if (visualPreset === 'orange') {
-      return {
-        key: {
-          backgroundColor: withAlpha(accent, 0.07),
-          borderColor: withAlpha(accent, 0.44),
-          borderRadius: 4,
-        },
-        textColor: accent,
-        iconColor: accent,
-      };
-    }
-    if (visualPreset === 'purple') {
-      return {
-        key: {
-          backgroundColor: withAlpha(accent, 0.06),
-          borderColor: withAlpha(accent, 0.46),
-          borderRadius: 3,
-        },
-        textColor: accent,
-        iconColor: accent,
-      };
-    }
-    if (visualPreset === 'green') {
-      return {
-        key: {
-          backgroundColor: withAlpha(accent, 0.07),
-          borderColor: withAlpha(accent, 0.46),
-          borderRadius: 2,
-        },
-        textColor: accent,
-        iconColor: accent,
-      };
-    }
-    return {
-      key: {
-        backgroundColor: withAlpha(foreground, 0.06),
-        borderColor: border,
-        borderRadius: 5,
-      },
-      textColor: foreground,
-      iconColor: foreground,
-    };
-  }, [accent, border, foreground, visualPreset]);
+  const keyChrome = useMemo(() => ({
+    key: {
+      backgroundColor: withAlpha(accent, 0.06),
+      borderColor: withAlpha(accent, 0.42),
+      borderRadius: 2,
+    },
+    textColor: accent,
+    iconColor: accent,
+  }), [accent]);
   // bug #48: Gate the Vim key page behind a settings toggle. Vim users opt in
   // via Settings → Terminal → "Show Vim key bar" (default off). Until then
   // ":w / :q / :wq / dd" don't clutter the bar for non-vim users.

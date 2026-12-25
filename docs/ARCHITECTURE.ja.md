@@ -53,7 +53,7 @@ TCP なし。ソケットのターミナルサーバーなし。別立ての PTY
 
 ```mermaid
 flowchart LR
-  U["Settings → Font: Shelly"] --> S["settings-store.uiFont"]
+  U["Settings → Theme: Case File"] --> S["settings-store.uiFont"]
   S --> E["RootLayout の effect"]
   E --> AP["applyThemePreset()"]
   AP --> M["Object.assign(colors, palette)"]

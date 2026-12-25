@@ -53,7 +53,7 @@ No TCP. No socket terminal server. No separate PTY helper daemon. Shells still r
 
 ```mermaid
 flowchart LR
-  U["Settings → Font: Shelly"] --> S["settings-store.uiFont"]
+  U["Settings → Theme: Case File"] --> S["settings-store.uiFont"]
   S --> E["RootLayout effect"]
   E --> AP["applyThemePreset()"]
   AP --> M["Object.assign(colors, palette)"]

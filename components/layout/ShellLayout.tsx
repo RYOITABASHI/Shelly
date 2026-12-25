@@ -19,7 +19,6 @@ import { BackgroundLayer } from '@/components/BackgroundLayer';
 import { useSettingsStore } from '@/store/settings-store';
 import { ConfigTUI } from '@/components/config/ConfigTUI';
 import { SaveBadge } from '@/components/SaveBadge';
-import { CaseFileBootOverlay } from '@/components/CaseFileBootOverlay';
 import { McpApprovalModal } from '@/components/McpApprovalModal';
 import { LauncherInboxModal } from '@/components/LauncherInboxModal';
 import { useLauncherApproval } from '@/hooks/use-launcher-approval';
@@ -388,7 +387,6 @@ export function ShellLayout() {
           <SaveBadge />
         </View>
 
-        <CaseFileBootOverlay />
         <McpApprovalModal />
         <LauncherInboxModal />
       </View>

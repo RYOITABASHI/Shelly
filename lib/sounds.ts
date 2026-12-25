@@ -1,47 +1,20 @@
 import { create } from 'zustand';
 import { AccessibilityInfo, Platform } from 'react-native';
 
+// Only sounds that report a result; there are no decorative UI sounds.
 // ─── Sound IDs ──────────────────────────────────────────────────────────────
 
 export type SoundId =
-  | 'send'
   | 'success'
   | 'error'
-  | 'tab_switch'
-  | 'key_press'
-  | 'ctrl_c'
-  | 'copy'
-  | 'ai_start'
-  | 'ai_complete'
-  | 'connect'
-  | 'disconnect'
-  | 'mode_switch'
-  | 'quick_open'
-  | 'quick_close'
-  | 'confirm_stamp';
+  | 'ai_complete';
 
 // ─── Sound metadata ─────────────────────────────────────────────────────────
 
 const SOUND_META: Record<SoundId, { frequency: number; duration: number }> = {
-  send:         { frequency: 880,  duration: 80  },
   success:      { frequency: 1047, duration: 120 },
   error:        { frequency: 220,  duration: 150 },
-  tab_switch:   { frequency: 660,  duration: 60  },
-  key_press:    { frequency: 1200, duration: 40  },
-  ctrl_c:       { frequency: 440,  duration: 100 },
-  copy:         { frequency: 1320, duration: 70  },
-  ai_start:     { frequency: 523,  duration: 150 },
   ai_complete:  { frequency: 784,  duration: 200 },
-  connect:      { frequency: 587,  duration: 180 },
-  disconnect:   { frequency: 330,  duration: 150 },
-  mode_switch:  { frequency: 698,  duration: 90  },
-  quick_open:   { frequency: 740,  duration: 120 },
-  quick_close:  { frequency: 494,  duration: 100 },
-  // Low, short, punchy — approximates a rubber-stamp "thunk" within this
-  // single-sine-tone synth (no sample playback here). Case File only, on
-  // agent-confirm completion — see confirmAgentDraft in
-  // hooks/use-ai-pane-dispatch.ts.
-  confirm_stamp: { frequency: 180, duration: 90 },
 };
 
 // ─── Sound Store (Zustand) ──────────────────────────────────────────────────

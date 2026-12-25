@@ -1,6 +1,7 @@
 // Shared TypeScript types for Shelly terminal app
 
 import type { AgentStepRole, PendingRoleChange } from '@/lib/agent-role-types';
+import type { ThemePresetId } from '@/lib/theme-preset-id';
 
 // ─── Connection ───────────────────────────────────────────────────────────────
 
@@ -429,9 +430,12 @@ export type AppSettings = {
   profileLearningEnabled?: boolean;
   /** The one-time move of a stored `true` to the off default has run. */
   profileLearningDefaultOffApplied?: boolean;
+  /** The one-time move of the removed sound profile 'silent' to
+   *  `soundEffects: false` has run. */
+  soundProfileMigrated?: boolean;
   // ─── Terminal Appearance ──────────────────────────────────────────────────
-  /** Terminal ANSI color theme (default: 'shelly') */
-  terminalTheme: string;
+  /** Terminal ANSI palette; always the same id as `uiFont`. */
+  terminalTheme: ThemePresetId;
   /**
    * Experimental opt-in (default false): let the Terminal pane show the
    * wallpaper through like other panes, instead of the always-opaque-black
@@ -578,28 +582,8 @@ export type AppSettings = {
   /** The one-time line saying sample agents from an older build were turned
    *  off was shown (app/_layout.tsx). Default false/absent = not yet shown. */
   seededAgentsNoticeShown?: boolean;
-  /** UI visual preset. Legacy ids remain accepted for existing installs. */
-  uiFont?:
-    | 'blue'
-    | 'orange'
-    | 'purple'
-    | 'scouter-green'
-    | 'shelly'
-    | 'blackline'
-    | 'modal'
-    | 'silkscreen'
-    | 'pixel'
-    | 'mono'
-    | 'dracula'
-    | 'nord'
-    | 'gruvbox'
-    | 'tokyo-night'
-    | 'catppuccin-mocha'
-    | 'rose-pine'
-    | 'kanagawa'
-    | 'everforest'
-    | 'one-dark'
-    | 'case-file';
+  /** UI visual preset. Removed ids in old blobs are mapped on load. */
+  uiFont?: ThemePresetId;
   /**
    * App-chrome UI font, independent of `uiFont` (the color preset). Themes
    * used to hard-lock the chrome font to whatever `ThemePreset.font` said

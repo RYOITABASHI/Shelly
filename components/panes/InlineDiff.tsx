@@ -20,7 +20,6 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { MaterialIcons } from '@expo/vector-icons';
-import { playSound } from '@/lib/sounds';
 import { colors as C } from '@/theme.config';
 import { withAlpha } from '@/lib/theme-utils';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
@@ -156,17 +155,8 @@ const getLineColors = (): Record<DiffLine['type'], { bg: string; fg: string }> =
 
 // ─── DiffLineRow ──────────────────────────────────────────────────────────────
 
-// Per-type text glow so + / - lines read as neon in the mock.
-const getLineGlows = (): Record<DiffLine['type'], { textShadowColor: string; textShadowRadius: number }> => ({
-  add:     { textShadowColor: withAlpha(C.addText, 0.55),    textShadowRadius: 5 },
-  remove:  { textShadowColor: withAlpha(C.errorText, 0.55),  textShadowRadius: 5 },
-  header:  { textShadowColor: withAlpha(C.accentBlue, 0.5),  textShadowRadius: 4 },
-  context: { textShadowColor: 'transparent',                 textShadowRadius: 0 },
-});
-
 const DiffLineRow = React.memo(function DiffLineRow({ line }: { line: DiffLine }) {
   const { bg, fg } = getLineColors()[line.type];
-  const glow = getLineGlows()[line.type];
   const gutterNum = line.lineNum != null ? String(line.lineNum).padStart(3, ' ') : '   ';
 
   return (
@@ -177,12 +167,7 @@ const DiffLineRow = React.memo(function DiffLineRow({ line }: { line: DiffLine }
       <Text
         style={[
           rowStyles.code,
-          {
-            color: fg,
-            textShadowColor: glow.textShadowColor,
-            textShadowOffset: { width: 0, height: 0 },
-            textShadowRadius: glow.textShadowRadius,
-          },
+          { color: fg },
         ]}
         selectable
       >
@@ -264,7 +249,6 @@ function DiffBlock({ hunks, rawBlock }: DiffBlockProps) {
 
   const handleCopy = useCallback(async () => {
     await Clipboard.setStringAsync(rawBlock.replace(/\s+$/, ''));
-    try { playSound('copy'); } catch {}
     ToastAndroid.show(t('code_block.copied_toast'), ToastAndroid.SHORT);
   }, [rawBlock, t]);
 
