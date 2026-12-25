@@ -17,7 +17,6 @@ import TerminalEmulator from '@/modules/terminal-emulator/src/TerminalEmulatorMo
 import { useTerminalStore } from '@/store/terminal-store';
 import { useMultiPaneStore } from '@/hooks/use-multi-pane';
 import { useAddPane } from '@/hooks/use-add-pane';
-import { getStagedEdit, applyStagedEdit } from '@/lib/ai-edit';
 import { playSound } from '@/lib/sounds';
 import { colors as C, fonts as F } from '@/theme.config';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
@@ -34,31 +33,6 @@ function isShellLike(lang?: string): boolean {
   if (!lang) return false;
   const l = lang.toLowerCase();
   return l === 'bash' || l === 'sh' || l === 'zsh' || l === 'shell' || l === 'console' || l === 'terminal';
-}
-
-function langMatchesFile(lang: string | undefined, path: string): boolean {
-  if (!lang) return false;
-  const ext = path.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
-  if (!ext) return false;
-  const l = lang.toLowerCase();
-  // Accept the exact extension plus common aliases so ```typescript and
-  // ```ts both count as "this block is user.ts-compatible".
-  const aliases: Record<string, string[]> = {
-    ts: ['ts', 'typescript'],
-    tsx: ['tsx', 'typescriptreact'],
-    js: ['js', 'javascript'],
-    jsx: ['jsx', 'javascriptreact'],
-    py: ['py', 'python'],
-    rb: ['rb', 'ruby'],
-    go: ['go', 'golang'],
-    rs: ['rs', 'rust'],
-    md: ['md', 'markdown'],
-    yml: ['yml', 'yaml'],
-    yaml: ['yml', 'yaml'],
-    json: ['json', 'jsonc'],
-    sh: ['sh', 'bash', 'shell'],
-  };
-  return (aliases[ext] ?? [ext]).includes(l);
 }
 
 export function CodeBlockWithAction({ lang, code }: Props) {
@@ -135,28 +109,6 @@ export function CodeBlockWithAction({ lang, code }: Props) {
   }, [trimmed, t, addPane]);
 
   const canInsert = isShellLike(lang);
-  // If the AI pane has a staged file whose extension matches this block's
-  // language, surface an APPLY button that writes the block to that file.
-  // Primarily a fallback for when the model ignored the "respond with diff"
-  // instruction and emitted the whole file as a ```ts fence instead — still
-  // lets the user accept with one tap.
-  const staged = getStagedEdit();
-  const canApplyToFile =
-    staged != null && !canInsert && langMatchesFile(lang, staged.path);
-
-  const handleApplyToFile = useCallback(async () => {
-    if (!staged) return;
-    const err = await applyStagedEdit(trimmed);
-    try { playSound(err === null ? 'success' : 'error'); } catch {}
-    if (Platform.OS === 'android') {
-      ToastAndroid.show(
-        err === null
-          ? t('code_block.wrote_file_toast', { path: staged.path })
-          : t('code_block.apply_failed_toast', { error: err }),
-        ToastAndroid.SHORT,
-      );
-    }
-  }, [staged, trimmed, t]);
 
   // 2026-09-16: styles.xxx.color/borderColor/backgroundColor below all read
   // `C.xxx` at StyleSheet.create() time — a module-level call that runs
@@ -173,7 +125,6 @@ export function CodeBlockWithAction({ lang, code }: Props) {
       <View style={[styles.header, { backgroundColor: headerBg, borderBottomColor: C.border }]}>
         <Text style={[styles.lang, { color: C.text3 }]}>
           {lang ? lang.toLowerCase() : 'code'}
-          {canApplyToFile && staged ? `  ·  ${staged.path.split('/').pop()}` : ''}
         </Text>
         <View style={styles.actions}>
           <Pressable onPress={handleCopy} style={[styles.btn, { borderColor: C.border }]} hitSlop={6} accessibilityLabel={t('code_block.copy_a11y')}>
@@ -184,12 +135,6 @@ export function CodeBlockWithAction({ lang, code }: Props) {
             <Pressable onPress={handleInsert} style={[styles.btn, { borderColor: C.border }, styles.btnPrimary, { backgroundColor: C.accent, borderColor: C.accent }]} hitSlop={6} accessibilityLabel={t('code_block.insert_a11y')}>
               <MaterialIcons name="arrow-forward" size={12} color={C.btnPrimaryText} />
               <Text style={[styles.btnLabel, styles.btnLabelPrimary, { color: C.btnPrimaryText }]}>{t('code_block.insert_label')}</Text>
-            </Pressable>
-          ) : null}
-          {canApplyToFile ? (
-            <Pressable onPress={handleApplyToFile} style={[styles.btn, { borderColor: C.border }, styles.btnPrimary, { backgroundColor: C.accent, borderColor: C.accent }]} hitSlop={6} accessibilityLabel={t('code_block.apply_a11y')}>
-              <MaterialIcons name="save" size={12} color={C.btnPrimaryText} />
-              <Text style={[styles.btnLabel, styles.btnLabelPrimary, { color: C.btnPrimaryText }]}>{t('code_block.apply_label')}</Text>
             </Pressable>
           ) : null}
         </View>

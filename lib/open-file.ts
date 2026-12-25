@@ -80,8 +80,7 @@ export async function openFile(path: string): Promise<void> {
     store.clearNewContent();
   }
 
-  // Set the tab AFTER openPreview: openPreview picks 'web' when a URL has
-  // been detected, which used to override the 'code' tab set beforehand.
+  // Set the tab AFTER openPreview, which picks a tab of its own.
   store.setActiveCodeFile(path);
   store.setActiveTab('code');
 }

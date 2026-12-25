@@ -8,7 +8,7 @@
 block-beta
   columns 5
   AB["Agent Bar — レイアウト / ペイン追加 / 検索 / 設定"]:5
-  SB["Sidebar\nリポジトリ, ファイルツリー\nタスク, デバイス"]:1 TP["Terminal Pane\n$ npm run build\nError: missing..."]:2 AP["AI Pane\n「エラーを直して →」\n[hunk を承認]"]:2
+  SB["Sidebar\nリポジトリ, ファイルツリー\nタスク, デバイス"]:1 TP["Terminal Pane\n$ npm run build\nError: missing..."]:2 AP["AI Pane\n「エラーを直して →」\n[コマンドを挿入]"]:2
   space:1 BP["Browser Pane\nlocalhost:3000\nYouTube / GitHub"]:2 MP["Preview Pane\nCode / MD / Image"]:2
   CB["Context Bar — ~/Shelly  main  ↑2  Native"]:5
 
@@ -21,23 +21,17 @@ block-beta
   style CB fill:#1a1a1a,stroke:#333,color:#666
 ```
 
-### AI Edit のゴールデンパス
+### ファイルを開く流れ
 
 ```mermaid
 flowchart LR
-  FT["FileTree をタップ"] --> OF["openFile()"]
+  FT["FileTree / チャット内リンクをタップ"] --> OF["openFile()"]
   OF -->|*.md| MP["Markdown ペイン"]
   OF -->|それ以外| CT["Preview → Code タブ"]
-  CT -->|AI ボタン| SE["stageAiEdit()"]
-  SE --> AIP["ファイルをコンテキストに入れた AI ペイン"]
-  AIP --> DIFF["アシスタントの unified diff"]
-  DIFF --> IND["InlineDiff — hunk 単位の Accept"]
-  IND --> ASD["acceptStagedDiff()（strict → fuzzy）"]
-  ASD --> WF["writeFileNative() でディスクに書き込み"]
-  WF --> RELOAD["Preview の Code タブが自動リロード"]
+  CT --> FC["FileContent — 種類ごとの読み取り専用レンダラ"]
 ```
 
-各ステップは実在のモジュールです: `lib/open-file.ts`、`lib/ai-edit.ts`、`components/panes/InlineDiff.tsx`、`hooks/use-native-exec.ts`。
+各ステップは実在のモジュールです: `lib/open-file.ts`、`components/panes/MarkdownPane.tsx`、`components/preview/CodeTab.tsx`、`components/preview/FileContent.tsx`。どれもファイルには書き込みません。
 
 ### ネイティブ PTY — JNI forkpty
 

@@ -37,7 +37,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   usePreviewStore.setState({
-    isOpen: false, activeTab: 'files', activeCodeFile: null, detectedUrls: [], bannerUrl: null,
+    isOpen: false, activeTab: 'files', activeCodeFile: null,
   });
 });
 afterEach(() => {
@@ -120,7 +120,6 @@ describe('openFile — markdown', () => {
 describe('openFile — non-markdown', () => {
   it('adds a Preview pane on the Code tab when no preview pane / focused terminal exists', async () => {
     setLayout('p1', [{ id: 'pane-ai', tab: 'ai' }, null, null, null], 0);
-    usePreviewStore.setState({ detectedUrls: ['http://localhost:3000'] });
     await openFile('/home/src/app.ts');
 
     const { slots, focusedSlot } = useMultiPaneStore.getState();
@@ -139,13 +138,11 @@ describe('openFile — non-markdown', () => {
 
   it('opens the inline preview in a focused terminal pane without adding a pane, on the Code tab', async () => {
     setLayout('p1', [{ id: 't1', tab: 'terminal', sessionId: 's1' }, null, null, null], 0);
-    usePreviewStore.setState({ detectedUrls: ['http://localhost:3000'] });
     await openFile('/home/src/app.ts');
 
     expect(useMultiPaneStore.getState().slots.filter(Boolean)).toHaveLength(1);
     const preview = usePreviewStore.getState();
     expect(preview.isOpen).toBe(true);
-    // openPreview() picks 'web' when a URL was detected; Code must win.
     expect(preview.activeTab).toBe('code');
   });
 });

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type PreviewTabId = 'web' | 'code' | 'files';
+export type PreviewTabId = 'code' | 'files';
 
 export type RecentFile = {
   path: string;
@@ -9,50 +9,35 @@ export type RecentFile = {
 };
 
 interface PreviewState {
-  // Existing
-  previewUrl: string | null;
-  previewType: 'localhost' | 'file' | null;
+  // Inline preview hosted by the terminal pane
   isOpen: boolean;
   splitRatio: number;
-  detectedUrls: string[];
-  bannerVisible: boolean;
-  bannerUrl: string | null;
 
-  // New: tabs
+  // Tabs
   activeTab: PreviewTabId;
   setActiveTab: (tab: PreviewTabId) => void;
 
-  // New: code tab
+  // Code tab
   recentFiles: RecentFile[];
   activeCodeFile: string | null;
   notifyFileChange: (path: string) => void;
   setActiveCodeFile: (path: string) => void;
 
-  // New: files tab
+  // Files tab
   currentDir: string;
   setCurrentDir: (dir: string) => void;
 
-  // New: badge
+  // Badge
   hasNewContent: boolean;
   clearNewContent: () => void;
 
-  // Existing actions (modified)
-  offerPreview: (url: string, type: 'localhost' | 'file') => void;
-  openPreview: (url?: string) => void;
+  openPreview: () => void;
   closePreview: () => void;
-  dismissBanner: () => void;
-  setSplitRatio: (ratio: number) => void;
-  clearDetectedUrls: () => void;
 }
 
 export const usePreviewStore = create<PreviewState>((set, get) => ({
-  previewUrl: null,
-  previewType: null,
   isOpen: false,
   splitRatio: 0.5,
-  detectedUrls: [],
-  bannerVisible: false,
-  bannerUrl: null,
   activeTab: 'files',
   recentFiles: [],
   activeCodeFile: null,
@@ -78,43 +63,11 @@ export const usePreviewStore = create<PreviewState>((set, get) => ({
 
   clearNewContent: () => set({ hasNewContent: false }),
 
-  offerPreview: (url, type) => {
-    const { detectedUrls, isOpen } = get();
-    const normalized = url.replace(/https?:\/\/(127\.0\.0\.1|0\.0\.0\.0|\[::\])/, 'http://localhost');
-    if (detectedUrls.includes(normalized)) return;
-    const updated = [normalized, ...detectedUrls].slice(0, 10);
-    set({
-      detectedUrls: updated,
-      previewType: type,
-      hasNewContent: isOpen ? get().hasNewContent : true,
-    });
-    if (isOpen) {
-      set({ previewUrl: normalized, activeTab: 'web' });
-    } else {
-      set({ bannerVisible: true, bannerUrl: normalized });
-    }
-  },
+  openPreview: () => set({
+    isOpen: true,
+    activeTab: get().recentFiles.length > 0 ? 'code' : 'files',
+    hasNewContent: false,
+  }),
 
-  // CHANGED: always opens, even without URL
-  openPreview: (url) => {
-    const { bannerUrl, detectedUrls } = get();
-    const targetUrl = url ?? bannerUrl ?? detectedUrls[0] ?? null;
-    const tab: PreviewTabId = targetUrl ? 'web' : (get().recentFiles.length > 0 ? 'code' : 'files');
-    set({
-      isOpen: true,
-      previewUrl: targetUrl,
-      bannerVisible: false,
-      activeTab: tab,
-      hasNewContent: false,
-    });
-  },
-
-  // CHANGED: preserves previewUrl on close
   closePreview: () => set({ isOpen: false }),
-
-  dismissBanner: () => set({ bannerVisible: false, bannerUrl: null }),
-
-  setSplitRatio: (ratio) => set({ splitRatio: Math.max(0.3, Math.min(0.7, ratio)) }),
-
-  clearDetectedUrls: () => set({ detectedUrls: [], bannerVisible: false, bannerUrl: null }),
 }));

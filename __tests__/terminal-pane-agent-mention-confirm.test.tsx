@@ -80,7 +80,6 @@ jest.mock('@/hooks/use-native-exec', () => ({
   execCommand: (...args: unknown[]) => mockExecCommand(...args),
 }));
 
-
 jest.mock('@/lib/user-profile', () => ({
   learnFromCommand: jest.fn(async () => {}),
 }));
@@ -159,10 +158,6 @@ jest.mock('@/hooks/use-ai-pane-dispatch', () => ({
 }));
 
 
-jest.mock('@/components/terminal/PreviewBanner', () => ({
-  PreviewBanner: 'PreviewBanner',
-}));
-
 jest.mock('@/components/preview/PreviewTabs', () => ({
   PreviewTabs: 'PreviewTabs',
 }));
@@ -170,16 +165,13 @@ jest.mock('@/components/preview/PreviewTabs', () => ({
 jest.mock('@/store/preview-store', () => ({
   usePreviewStore: Object.assign(
     (selector: (s: any) => any) =>
-      selector({ isOpen: false, bannerVisible: false, bannerUrl: '', splitRatio: 0.5 }),
+      selector({ isOpen: false, splitRatio: 0.5 }),
     {
       getState: () => ({
         isOpen: false,
-        bannerVisible: false,
-        bannerUrl: '',
         splitRatio: 0.5,
         openPreview: jest.fn(),
         closePreview: jest.fn(),
-        dismissBanner: jest.fn(),
       }),
     },
   ),
@@ -188,7 +180,6 @@ jest.mock('@/store/preview-store', () => ({
 jest.mock('@/components/terminal/ProcessGuardModal', () => ({
   ProcessGuardModal: 'ProcessGuardModal',
 }));
-
 
 jest.mock('@/lib/process-guard', () => ({
   isProcessKill: jest.fn(() => false),

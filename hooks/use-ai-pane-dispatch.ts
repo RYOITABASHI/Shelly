@@ -131,7 +131,6 @@ import { useSkillSaveOffer } from '@/hooks/use-skill-save-offer';
 import { readApprovedImportedSkillsAsRecipes } from '@/lib/skill-import';
 import { getHomePath } from '@/lib/home-path';
 import type { ConfirmedAgentDraft } from '@/components/panes/AgentConfirmCard';
-import { tryAutoStageFromTerminal, getStagedEdit } from '@/lib/ai-edit';
 import { useTerminalStore } from '@/store/terminal-store';
 import { playSound } from '@/lib/sounds';
 import { execCommand } from '@/hooks/use-native-exec';
@@ -3575,32 +3574,6 @@ export function useAIPaneDispatch(paneIdRaw: string) {
       const terminalCtx = getTerminalSnapshotForSession(terminalSessionId);
       store.setTerminalContext(paneIdRaw, terminalCtx);
 
-      // Auto-stage a referenced file so InlineDiff's Accept can actually
-      // write the patch back to disk without the user first opening the
-      // file in a Code pane. This is the backbone of cross-pane
-      // intelligence: terminal shows "user.ts:4:12 error ..." → user asks
-      // "fix it" → we preload user.ts now, AI returns a diff, Accept
-      // writes the file.
-      let stagedFile: { path: string; content: string } | null = null;
-      const existing = getStagedEdit();
-      if (existing) {
-        // Explicit stageAiEdit() from a Code pane always wins; surface its
-        // content into the prompt so the model edits the right file.
-        stagedFile = { path: existing.path, content: existing.originalContent };
-      } else if (terminalCtx) {
-        try {
-          const sess = useTerminalStore.getState();
-          const active = sess.sessions.find((s) => s.id === sess.activeSessionId);
-          const cwd = active?.currentDir || '/data/data/dev.shelly.terminal/files/home';
-          stagedFile = await tryAutoStageFromTerminal(cwd, terminalCtx);
-          if (stagedFile) {
-            logInfo('AIPaneDispatch', 'Auto-staged from terminal: ' + stagedFile.path);
-          }
-        } catch (err) {
-          logInfo('AIPaneDispatch', 'Auto-stage failed: ' + (err instanceof Error ? err.message : String(err)));
-        }
-      }
-
       // ── Create assistant placeholder ──
       const assistantId = generateId();
       const assistantPlaceholder: ChatMessage = {
@@ -3670,7 +3643,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
           .join('\n\n');
         const systemPrompt = (agent === 'local'
           ? buildLocalAIPaneSystemPrompt(promptTerminalCtx, userProfileSummary, globalMemorySummary, promptText)
-          : buildAIPaneSystemPrompt(promptTerminalCtx, agent, stagedFile, promptText, userProfileSummary, globalMemorySummary))
+          : buildAIPaneSystemPrompt(promptTerminalCtx, agent, promptText, userProfileSummary, globalMemorySummary))
           + detectPostFormatDirective(promptText);
         const conv = store.getOrCreate(paneId);
         // Exclude the streaming placeholder and the current user message;

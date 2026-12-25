@@ -2,7 +2,7 @@
  * components/panes/MarkdownPane.tsx — Rendered markdown viewer pane.
  *
  * - Renders markdown with dark theme using react-native-markdown-display
- * - "Edit" button shows toast directing user to vim in terminal
+ * - Read-only: there is no editing here
  * - Export openMarkdownFile(path) reads file via execCommand and sets content
  */
 import React, { useState, useCallback, useContext } from 'react';
@@ -10,7 +10,6 @@ import {
   View,
   Text,
   ScrollView,
-  TouchableOpacity,
   ToastAndroid,
   StyleSheet,
   ActivityIndicator,
@@ -130,10 +129,6 @@ export default function MarkdownPane() {
       if (_setContent === stableSetContent) _setContent = null;
     };
   }, [stableSetContent]);
-
-  const handleEdit = useCallback(() => {
-    ToastAndroid.show('Edit with vim in terminal', ToastAndroid.SHORT);
-  }, []);
 
 	  const handleSearch = useCallback((_text: string) => {
     // Future: search within document
@@ -297,15 +292,6 @@ export default function MarkdownPane() {
         <Text style={[styles.headerTitle, { color: ink.muted }]} numberOfLines={1}>
           {filePath ? filePath.split('/').pop() : 'Markdown'}
         </Text>
-        {content !== null && (
-          <TouchableOpacity
-            onPress={handleEdit}
-            style={[styles.editButton, { borderColor: ink.border }]}
-            accessibilityLabel="Edit file"
-          >
-            <Text style={[styles.editButtonText, { color: ink.accent }]}>Edit</Text>
-          </TouchableOpacity>
-        )}
       </View>
 
       {/* Content area */}
@@ -355,17 +341,6 @@ const styles = StyleSheet.create({
   headerTitle: {
     flex: 1,
     fontSize: 13,
-  },
-  editButton: {
-    borderWidth: 1,
-    borderRadius: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginLeft: 8,
-  },
-  editButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
   },
   centered: {
     flex: 1,

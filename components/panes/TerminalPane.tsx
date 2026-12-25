@@ -37,7 +37,6 @@ import { useFocusStore } from '@/store/focus-store';
 import { usePaneStore } from '@/store/pane-store';
 import * as FileSystem from 'expo-file-system/legacy';
 import { CommandKeyBar } from '@/components/terminal/CommandKeyBar';
-import { PreviewBanner } from '@/components/terminal/PreviewBanner';
 import { PreviewTabs } from '@/components/preview/PreviewTabs';
 import { usePreviewStore } from '@/store/preview-store';
 import { ProcessGuardModal } from '@/components/terminal/ProcessGuardModal';
@@ -580,21 +579,13 @@ export default function TerminalScreen() {
 
   // Preview state
   const previewIsOpen = usePreviewStore((s) => s.isOpen);
-  const bannerVisible = usePreviewStore((s) => s.bannerVisible);
-  const bannerUrl = usePreviewStore((s) => s.bannerUrl);
   const splitRatio = usePreviewStore((s) => s.splitRatio);
-  const { openPreview, closePreview, dismissBanner } = usePreviewStore.getState();
+  const { closePreview } = usePreviewStore.getState();
   const showSplitPreview = previewIsOpen && layout.isWide;
   const sessionsEnsureKey = useMemo(
     () => sessions.map((s) => `${s.id}:${s.nativeSessionId}:${s.sessionStatus}`).join('|'),
     [sessions],
   );
-
-  // Click-to-Edit: placeholder — AI edit dispatch will be routed through
-  // the AI pane in a future version. For now, log and ignore.
-  const handleEditSubmit = useCallback((_prompt: string) => {
-    logInfo('Terminal', 'handleEditSubmit: AI edit not yet routed to AI pane');
-  }, []);
 
   const abandonTimedOutCreate = useCallback((session: TabSession): TabSession => {
     if (!abandonNativeSessionCreateIfTimedOut(session.id, session.nativeSessionId)) return session;
@@ -1404,11 +1395,6 @@ export default function TerminalScreen() {
     <View style={[styles.container, { paddingTop: insets.top, backgroundColor: terminalPaneBg }]}>
       {/* Headers moved into PaneSlot so each pane only pays for one header row */}
 
-      {/* Preview Banner — slides in when localhost URL detected */}
-      {bannerVisible && bannerUrl && isConnected && (
-        <PreviewBanner url={bannerUrl} onOpen={() => openPreview()} onDismiss={dismissBanner} />
-      )}
-
       {/* Terminal + Preview Split View */}
       {activeSession && isConnected && !isHiddenBehindMultiPane && (
         <View
@@ -1621,7 +1607,7 @@ export default function TerminalScreen() {
           {/* Preview Panel (side-by-side on wide screens) */}
           {showSplitPreview && (
             <View style={{ flex: 1 - splitRatio }}>
-              <PreviewTabs onClose={closePreview} onEditSubmit={handleEditSubmit} />
+              <PreviewTabs onClose={closePreview} />
             </View>
           )}
         </View>
@@ -1629,7 +1615,7 @@ export default function TerminalScreen() {
 
       {/* Preview Panel (full screen on compact, when no split) */}
       {previewIsOpen && !showSplitPreview && isConnected && (
-        <PreviewTabs onClose={closePreview} onEditSubmit={handleEditSubmit} />
+        <PreviewTabs onClose={closePreview} />
       )}
 
       {/* Recovery splash — shown while session re-creates */}

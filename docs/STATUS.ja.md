@@ -10,7 +10,7 @@
 | `MANAGE_EXTERNAL_STORAGE` による `/sdcard` アクセス（初回起動時の許可フロー） | ✅ 出荷済み（bug #92） |
 | `bash -c "…"` と `bash script.sh`（`#!/usr/bin/env bash` shebang付きスクリプト含む）のための `$HOME/bin/bash` の bash ラッパー | ✅ 出荷済み（bug #93）。shebangスクリプトの直接実行（`./script.sh`）はKnoxの`binfmt_script`制限により依然失敗する — 必ず`bash script.sh`経由で実行すること |
 | `execSubprocess` の JNI 読み取りループ（EAGAIN と EOF の区別） | ✅ 出荷済み（bug #70） |
-| AI Edit のゴールデンパス（ステージ → diff → hunk 単位の承認 → ディスク書き戻し） | ✅ 出荷済み。後続 hunk のためのファジー再アンカー付き。2026-08-17に実機検証済み — Accept(diff通りにファイル内容とmtimeが変化)・Reject(ファイル無変更)を実際のmd5チェックサム比較で確認 |
+| 読み取り専用のファイルビューア（Markdown ペイン、Preview ペインの Code / Files タブ、チャット内 diff の色分け） | ✅ 出荷済み。AI Edit とその書き戻しは 2026-12-25 に削除。作り直した Code タブは実機未検証 |
 | FileTree の CRUD（作成 / リネーム / 削除 / パスのコピー） | ✅ 出荷済み |
 | コマンドパレット — settings、terminal、git、panes、layouts、theme | ✅ 出荷済み |
 | ブラウザの全画面、デスクトップ UA トグル、リンク取り込み、ブックマーク | ✅ 出荷済み |

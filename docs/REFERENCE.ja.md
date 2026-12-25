@@ -337,7 +337,7 @@ Termux のインストールなし。proot なし。ttyd なし。リモート�
 | **Ask AI（AI への引用）** | ターミナル出力を長押し → 選択メニューの **Ask AI** で、AI ペインの入力欄に引用されます（1 行なら引用ブロック、複数行ならフェンス付きブロック）。あくまで下書きで、あなたが送信するまで何も送られず、伏字の秘密入力欄には決して引用されません。*実機検証済み（Galaxy Z Fold6、N=1）。* |
 | **AI→ターミナル挿入** | AIチャットの返信内にある ` ```bash ` のフェンス付きコードブロックには、Copyの隣に**挿入**ボタンが付きます。タップするとフォーカス中のTerminalペインの入力行にコードが入ります(自動Enterなし、実行前に確認可能)。ターミナルペインが開いていなければ新規に開いて挿入をキューします。*2026-08-31に実機検証済み。* |
 | **Nacre Bridge** | Shellyが前面表示中、現在のディレクトリ・gitブランチ・安全な直近コマンド用語(生コマンドや秘密情報は含まない)の一部を、著者自身が開発しているAndroid IME [Nacre](https://github.com/RYOITABASHI/Nacre) と共有し、かな漢字変換の候補が実際の作業内容に寄るようにします。コンテキストファイルはShellyが前面から外れた瞬間に削除されます。Nacre側でも、Shellyにフォーカスがあることを検出する「Dev Mode」が自動変換の誤変換を抑制し、記号パネルをプログラミング向けタブにデフォルトで開きます。Nacreのインストールが必要。設定 → Nacre連携でON/OFF切り替え可能(デフォルトOFF)。*2026-08-31に実機検証済み。* |
-| **AI Edit のゴールデンパス** | サイドバーでファイルをタップ → プレビュー → `[✨ AI]` → 変更内容を説明 → hunk 単位で承認 → ディスク上のファイルが書き換わり、プレビューが自動でリロードされます。 |
+| **読み取り専用のファイルビューア** | サイドバーのファイルやチャット内のファイルリンクをタップすると、Markdown・コード・画像・JSON・CSV・HTML・`git diff` を読めます。AI の返信内の diff は色分けとコピーボタン付きで表示します。 |
 | **端末上での Codex apply_patch** | Codex のファイル編集は、シェル頼みのフォールバックではなく、エージェントのネイティブ patch ツール経由で Android 上に着地します。 |
 | **ネイティブ PTY（JNI forkpty）** | Kotlin + C、PTY の fd を直接扱い、TCP / ソケットのブリッジなし。WebView ターミナルではなく、組み込みのネイティブターミナルです。 |
 | **バッテリー同梱** | bash、Node.js、Python 3、git、curl、ssh、sqlite3、tmux、vim、less、make、ripgrep、jq が APK の中に入っています。Termux は不要です。 |
@@ -484,7 +484,7 @@ Scouter は Shelly のホーム画面エージェント起動パッド兼ヘル�
 2026-07-18 の再設計でウィジェットを「ランチャー」に絞るため意図的に削除されました。承認や選択は
 引き続き Codex の通知チャンネルとアプリ内の Agent Chat ペイン（[docs/FEATURES.ja.md](FEATURES.ja.md)参照）から行えます。
 
-[docs/FEATURES.ja.md](FEATURES.ja.md)に、機能ごとの詳細な内訳(Scouterウィジェット内部、レイアウトシステム、ペインをまたぐ知能、Agent Chat、AI Edit、ターミナルの拡張、AIペイン、ブラウザペイン、ファイルツリー、プレビューペイン、サイドバー、コマンドパレット、テーマとフォント、Git連携、設定/APIキー/バックグラウンドエージェント)をまとめています。
+[docs/FEATURES.ja.md](FEATURES.ja.md)に、機能ごとの詳細な内訳(Scouterウィジェット内部、レイアウトシステム、ペインをまたぐ知能、Agent Chat、ターミナルの拡張、AIペイン、ブラウザペイン、ファイルツリー、プレビューペイン、サイドバー、コマンドパレット、テーマとフォント、Git連携、設定/APIキー/バックグラウンドエージェント)をまとめています。
 
 ### Codex ランタイム
 
@@ -507,14 +507,14 @@ Scouter は Shelly のホーム画面エージェント起動パッド兼ヘル�
 
 ## ステータス
 
-日付・デバイス・証跡付きの全領域の検証ログ: **[docs/STATUS.ja.md](STATUS.ja.md)**。コアターミナル・レイアウト・AI Edit・エージェント登録の各パスは広く出荷済みで、複数回にわたり実機で再検証されています。以下は、何かに依存する前に特に知っておく価値のある項目です。
+日付・デバイス・証跡付きの全領域の検証ログ: **[docs/STATUS.ja.md](STATUS.ja.md)**。コアターミナル・レイアウト・エージェント登録の各パスは広く出荷済みで、複数回にわたり実機で再検証されています。以下は、何かに依存する前に特に知っておく価値のある項目です。
 
 | 領域 | 状態 |
 |---|---|
 | MCP のアクション事前許可 | ✅ 一致した「常に許可」ルールがアクションの実行権限を担います: ルールに一致した実行は、宣言済みアクションを含め、バックグラウンドでヘッドレスに実行されます（各アクションは実行時ゲートの対象のまま）。新しい同意はエージェント定義と検証済み安全設定に束縛し、旧ルールはダイアログの省略のみ。実機検証済み（Galaxy Z Fold6、N=1）。[仕様と制限](mcp-agent-action-consent.md)。 |
 | 管理サービスの自動復旧 ―― アプリ更新やプロセス終了で死んだ対象サービスを、常駐ティックの照合でアプリを開かずに再起動 | ✅ 実機検証済み（Galaxy Z Fold6、N=1、2026-12-03: 再インストール後の kill→復活ドリル 2 回） |
 | MCP の承認スイッチ — 持ち主が入れる（Settings のみ）、画面ロック中も含むヘッドレスの生ツール実行 | ✅ `run_command` / `write_file` がポップアップなしでネイティブ実行（バックグラウンド・画面ロック中も含む）。スイッチ下でも安全ゲートは拒否し、STOP-ALL で両スイッチが OFF。実機で確認済み（Galaxy Z Fold6、N=1）、2026-11-19。 |
-| コアターミナル — ネイティブPTY、マルチペインレイアウト、AI Editのゴールデンパス、FileTree/git、コマンドパレット | ✅ 出荷済み、広く実機検証済み |
+| コアターミナル — ネイティブPTY、マルチペインレイアウト、FileTree/git、コマンドパレット | ✅ 出荷済み、広く実機検証済み |
 | バックグラウンド/自律エージェント — `@agent`登録 → AlarmManagerによる無人発火 → 通知 | ✅ 結線済み。無人発火はZ Fold6(N=1)で端から端まで実機確認済み |
 | サブエージェントのファンアウト(`parallelGroup`) — 分離されたブランチコンテキスト、無人での並行ディスパッチ | ✅ 2026-08-17に実際の3ブランチ並行AlarmManager発火で実機検証済み |
 | Nacre Bridge — 著者自身のNacre IMEとのライブ端末コンテキスト共有、Nacre側のDev Mode | ✅ 2026-08-31に実機検証済み |
@@ -589,7 +589,7 @@ flowchart TB
   subgraph A["エージェントのコンテキスト"]
     LOG["ターミナルのトランスクリプト"]
     CTX["コンテキストビルダー\n秘匿化と圧縮"]
-    ACT["ユーザーが承認したアクション\nコマンド実行 / diff 適用"]
+    ACT["ユーザーが承認したアクション\nコマンド実行"]
   end
 
   TP --> LOG --> CTX --> AP
@@ -636,7 +636,7 @@ flowchart LR
 
 AI がターミナルを読む。ターミナルが AI を実行する。ユーザーはただ話すだけ。
 
-画面レイアウト図、AI Editのゴールデンパス、ネイティブPTY(JNI forkpty)、実行中のテーマ切り替えの内部実装は[docs/ARCHITECTURE.ja.md](ARCHITECTURE.ja.md)を参照してください。
+画面レイアウト図、ファイルを開く流れ、ネイティブPTY(JNI forkpty)、実行中のテーマ切り替えの内部実装は[docs/ARCHITECTURE.ja.md](ARCHITECTURE.ja.md)を参照してください。
 
 ---
 
@@ -692,9 +692,9 @@ AI がターミナルを読む。ターミナルが AI を実行する。ユー�
 - `lib/input-router.ts` — 頭脳。自然言語をシェルコマンド、AI へのリクエスト、`@mention` に分類します
 - `lib/command-safety.ts` — リスク評価エンジン。5 段階の深刻度で危険なコマンドをブロックします
 - `lib/auto-savepoint.ts` — ファイル変更を監視して自動コミット。いわゆる「ゲームのセーブ」システム
-- `lib/ai-edit.ts` — ステージ中のファイルに対する unified diff のステージ / 適用 / ファジー再アンカー
+- `lib/open-file.ts` — ファイルのタップやリンクを適切な読み取り専用ビューアへ振り分けます
 - `lib/theme-presets.ts` — パレット + 実行中のプリセット切り替え + Text.render のモンキーパッチ
-- `components/panes/InlineDiff.tsx` — hunk 単位の Accept / Reject と書き戻し
+- `components/panes/InlineDiff.tsx` — チャット返信内の diff を色分けして表示（読み取り専用）
 - `modules/terminal-view/android/.../ShellyTerminalView.kt` — ネイティブのターミナルレンダラ（Kotlin + Android Canvas）
 - `modules/terminal-emulator/android/src/main/jni/shelly-pty.c` — JNI forkpty のレイヤー
 
@@ -738,7 +738,6 @@ Shelly はリリース前の Android ソフトウェアです。まだ完璧で�
 - **オフラインで動くのは会話と文章作成だけです** — ローカルモデルを入れれば、会話と、文章を書くだけのエージェントは機内モードでも動きます。コーディングエージェント、Web 調査、そのほかのクラウド AI 機能にはインターネット接続が必要です。`@local` によるローカル LLM は、同梱カタログと llama.cpp / llama-server のコントロールでオフラインでも動きます。実際のデフォルトは Qwen3.5-0.8B Q4_K_M、オンデマンド用途への推奨アップグレードが Qwen3.5-2B Q4_K_M、Qwen3 1.7B はその中間、4B / 9B は短時間の品質確認用です。
 - **同梱セット以外のツール** — Shelly には bash、Node.js、Python 3、git、curl、ssh、sqlite3、tmux、vim、less、jq、make、および GNU coreutils 一式が入っています。**入っていない**主なものは `busybox`、`watch`（procps-ng）、`htop`、そしてほとんどのネットワークデーモンです。`watch`が必要な場合は回避策`while true; do clear; <cmd>; sleep 1; done`を使う(bug #34として追跡中)か、Termuxを併用してください。それ以外が必要なら、`modules/terminal-emulator/android/src/main/jniLibs/` にバイナリを追加する PR を送ってください。
 - **`busybox` は同梱していません** — `busybox httpd`、`busybox nc` などの applet は `command not found` になります。使える範囲で単体版（`curl`、同梱の `nc`、`python3 -m http.server`）を使うか、自分で `busybox-static` を同梱してください。bug #35 として追跡中です。
-- **一部編集済みのファイルに対する複数 hunk の Accept** — hunk 単位の Accept はファジー再アンカーを使うので後続の hunk も着地しますが、AI の diff がすでに別内容へ編集済みのコンテキストを参照している場合、その hunk は拒否され、再生成を促すトーストが出ます。
 - **ターミナルフォントの不一致** — アップグレード後に保存済みのレガシーテーマの表示が崩れる場合は、Settings → Display → Theme で 5 つのカラープリセット（Case File、Blue、Red、Purple、Green）のいずれかに切り替えてください。
 - **Codex CLI は Shelly が管理するランタイムルーティングを通ります** — エージェントのワーカーは APK 同梱版で動き、その版はレビューを経た変更でしか動きません。ターミナルの Codex は、まず `~/.shelly-runtime/codex/current` の健全なアプリデータ側ランタイムを優先し、次に APK 同梱ランタイムにフォールバックします。`codex --version` が失敗する場合は `shelly-doctor`、`shelly-update-clis codex --check-only` を実行するか、**Settings → Updates → Repair Codex / Reset** を使ってください。
 - **Codex のログインはアプリ内デバイスコード OAuth フローです** — 任意のターミナルペインで素の `codex` か `codex-login --open` を実行します。Shelly は `~/.codex/auth.json` を検証し、無い / 無効なら OpenAI の検証ページをアプリ内ブラウザペインで開き、成功したら `~/.codex/auth.json` をパーミッション `0600` で書き込んでから、通常の Codex TUI を起動します。OpenAI API キーは不要で、ChatGPT の Plus / Pro / Business / Enterprise サブスクリプションに乗ります。デバイスコードには 15 分のタイムアウトがあるので、切れたら再実行してください。確認は `shelly-doctor` で行えます（`~/.codex/auth.json` の有無を報告します）。
