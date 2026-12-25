@@ -8,7 +8,8 @@ import * as path from 'path';
 import { spawn } from 'child_process';
 import { normalizeSteps } from '@/lib/agent-orchestration';
 import { articlePipelineConfigError, buildArticlePipeline, type ArticlePipelineConfig } from '@/lib/agent-pipeline-presets';
-import { PLAN_SPEC_KIND, PLAN_SPEC_SCHEMA_VERSION } from '@/lib/agent-plan-spec';
+import { buildAgentPlanSpec, PLAN_SPEC_KIND, PLAN_SPEC_SCHEMA_VERSION, validateAgentPlanSpec } from '@/lib/agent-plan-spec';
+import type { Agent } from '@/store/types';
 import { EXAMPLE_CONFIGS } from './fixtures/article-pipeline-config';
 
 // Executor v87: an article whose research is a file another tool writes. The
@@ -149,6 +150,20 @@ describe('the config', () => {
     const steps = normalizeSteps(buildArticlePipeline(config()).orchestration);
     expect(steps[0].tool).toEqual(EXTERNAL);
     expect(buildArticlePipeline(config()).tool).toEqual({ type: 'groq' });
+  });
+
+  it('reaches the stored plan as it is, and the executor accepts that plan', () => {
+    const preset = buildArticlePipeline(config());
+    const spec = buildAgentPlanSpec({
+      id: AGENT_ID, name: preset.name, description: '', prompt: preset.prompt, schedule: null,
+      ...preset.output, tool: preset.tool, toolPinned: true, action: { type: 'draft' }, orchestration: preset.orchestration,
+      enabled: true, createdAt: 1,
+    } as unknown as Agent) as any;
+    expect(validateAgentPlanSpec(spec)).toMatchObject({ ok: true });
+    expect(spec.steps.list[0].tool).toEqual(EXTERNAL);
+    expect(executor.isExternalResearchStep(spec, 0)).toBe(true);
+    expect(executor.textOnlyPlanRefusal(spec)).toBe('');
+    expect(JSON.stringify(spec.toolLadder ?? [])).not.toContain('perplexity');
   });
 
   it.each<[string, ArticlePipelineConfig]>([
