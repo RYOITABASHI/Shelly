@@ -53,6 +53,9 @@ object McpRawToolDecision {
     const val AUDIT_FAILED_ERROR = "not run: its audit line could not be written"
     const val BUSY_ERROR = "Shelly is already running the maximum number of MCP calls; try again shortly"
     const val HANDOFF_FAILED_ERROR = "Shelly could not pass the request to the app for approval (internal file move failed); nothing was run"
+    /** Longer than several of RN's 500 ms polls: a request RN can see has long been picked up. */
+    const val PICKUP_WAIT_MS = 8_000L
+    const val NOT_PICKED_UP_ERROR = "Shelly is not open on the phone, so nobody can approve this now; nothing was run. Open Shelly and try again (or turn on Settings → \"MCP: Run without approval\")"
     const val GATE_PREFIX = "refused by Shelly's agent gate — "
 
     // ── Route ────────────────────────────────────────────────────────────
