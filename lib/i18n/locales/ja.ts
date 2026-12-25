@@ -1351,12 +1351,8 @@ const ja: Record<string, string> = {
 
   // オートセーブポイント
   // プレビューパネル
-  'preview.open': 'プレビューを見る',
-  'preview.button': 'プレビュー',
-  'preview.tab_web': 'Web',
   'preview.tab_code': 'コード',
   'preview.tab_files': 'ファイル',
-  'preview.no_url': 'サーバー起動かHTMLファイルを開いてください',
   'preview.no_changes': '変更なし',
   'preview.connect_termux': 'プレビューを利用できません',
   'preview.truncated': 'ファイル省略（先頭1000行）',
@@ -2830,16 +2826,12 @@ const ja: Record<string, string> = {
   // ── Code Block Actions (Nacre Bridge 第一弾: AIペイン→ターミナル挿入) ──
   'code_block.copy_label': 'コピー',
   'code_block.insert_label': '挿入',
-  'code_block.apply_label': '適用',
   'code_block.copy_a11y': 'コードをコピー',
   'code_block.insert_a11y': 'ターミナルに挿入',
-  'code_block.apply_a11y': 'ステージ中のファイルに適用',
   'code_block.copied_toast': 'クリップボードにコピーしました',
   'code_block.inserted_toast': 'ターミナルに挿入しました',
   'code_block.inserted_new_pane_toast': '新しいターミナルを開いて挿入を予約しました',
   'code_block.insert_failed_toast': '挿入に失敗しました: {{error}}',
-  'code_block.wrote_file_toast': '{{path}} に書き込みました',
-  'code_block.apply_failed_toast': '適用に失敗しました: {{error}}',
   // ── Backup & restore (lib/backup, components/settings/BackupRestoreModal.tsx) ──
   'backup.title': 'バックアップと復元',
   'backup.settings_row': '設定・APIキー・エージェントをバックアップ／復元',

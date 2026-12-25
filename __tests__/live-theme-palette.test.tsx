@@ -12,7 +12,6 @@ jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
   default: { addListener: jest.fn(() => ({ remove: jest.fn() })) },
 }));
 
-jest.mock('@/lib/ai-edit', () => ({ getStagedEdit: jest.fn(), acceptStagedDiff: jest.fn() }));
 jest.mock('@/lib/sounds', () => ({ playSound: jest.fn() }));
 
 import React, { useMemo } from 'react';

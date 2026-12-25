@@ -1,9 +1,9 @@
 /**
  * components/panes/PreviewPane.tsx
  *
- * Standalone preview pane wrapper. Hosts the existing PreviewTabs (Web /
- * Code / Files) so it can live anywhere in the multi-pane layout — e.g.
- * "2 Col" with terminal on the left and live preview on the right.
+ * Standalone preview pane wrapper. Hosts the existing PreviewTabs (Code /
+ * Files, read-only) so it can live anywhere in the multi-pane layout — e.g.
+ * "2 Col" with terminal on the left and the file on the right.
  *
  * This is intentionally a thin shim. PreviewTabs already manages its own
  * state via preview-store; the only reason it needs an onClose handler is

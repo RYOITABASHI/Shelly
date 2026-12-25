@@ -123,9 +123,8 @@ export function WorktreesSection({ isOpen, onToggle, iconsOnly }: Props) {
 
       useTerminalStore.getState().insertCommand(fullCmd);
 
-      // Bind an AI pane (if one exists in the tree) to this worktree so
-      // stageAiEdit resolves file paths inside it. Phase 2 plumbing uses
-      // the pane-store's agent binding hook.
+      // Bind an AI pane (if one exists in the tree) to this worktree via the
+      // pane-store's agent binding hook.
       const bindAgent = supportedAgent(wt.agent);
       if (bindAgent !== 'none') {
         try {

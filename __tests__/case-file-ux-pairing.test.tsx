@@ -10,7 +10,6 @@ jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
   __esModule: true,
   default: { addListener: jest.fn(() => ({ remove: jest.fn() })) },
 }));
-jest.mock('@/lib/ai-edit', () => ({ getStagedEdit: jest.fn(), acceptStagedDiff: jest.fn() }));
 
 import { act } from '@testing-library/react-native';
 import { applyThemePreset } from '@/lib/theme-presets';

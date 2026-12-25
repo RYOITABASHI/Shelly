@@ -2,8 +2,8 @@ import React, { memo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Pressable } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useTheme } from '@/hooks/use-theme';
+import { useTranslation } from '@/lib/i18n';
 import { usePreviewStore, type PreviewTabId } from '@/store/preview-store';
-import { WebTab } from '@/components/preview/WebTab';
 import { CodeTab } from '@/components/preview/CodeTab';
 import { FilesTab } from '@/components/preview/FilesTab';
 import { usePaneContentBackground, usePanelBackground } from '@/hooks/use-panel-background';
@@ -11,20 +11,18 @@ import { usePaneContentBackground, usePanelBackground } from '@/hooks/use-panel-
 type Props = {
   /** Hide the tab bar close button when omitted (used by standalone PreviewPane) */
   onClose?: () => void;
-  onEditSubmit?: (prompt: string) => void;
 };
 
-const TABS: { id: PreviewTabId; label: string; icon: string }[] = [
-  { id: 'web', label: 'Web', icon: 'language' },
-  { id: 'code', label: 'Code', icon: 'code' },
-  { id: 'files', label: 'Files', icon: 'folder' },
+const TABS: { id: PreviewTabId; labelKey: string; icon: string }[] = [
+  { id: 'code', labelKey: 'preview.tab_code', icon: 'code' },
+  { id: 'files', labelKey: 'preview.tab_files', icon: 'folder' },
 ];
 
-export const PreviewTabs = memo(function PreviewTabs({ onClose, onEditSubmit }: Props) {
+export const PreviewTabs = memo(function PreviewTabs({ onClose }: Props) {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const activeTab = usePreviewStore((s) => s.activeTab);
   const setActiveTab = usePreviewStore((s) => s.setActiveTab);
-  const previewUrl = usePreviewStore((s) => s.previewUrl);
   const hasNewContent = usePreviewStore((s) => s.hasNewContent);
   const clearNewContent = usePreviewStore((s) => s.clearNewContent);
 
@@ -56,7 +54,7 @@ export const PreviewTabs = memo(function PreviewTabs({ onClose, onEditSubmit }: 
               )}
             </View>
             <Text style={[styles.tabLabel, { color: activeTab === tab.id ? colors.accent : colors.muted }]}>
-              {tab.label}
+              {t(tab.labelKey)}
             </Text>
           </TouchableOpacity>
         ))}
@@ -69,7 +67,6 @@ export const PreviewTabs = memo(function PreviewTabs({ onClose, onEditSubmit }: 
       </View>
 
       {/* Tab content (lazy mount) */}
-      {activeTab === 'web' && <WebTab url={previewUrl} onClose={onClose ?? (() => {})} onEditSubmit={onEditSubmit} />}
       {activeTab === 'code' && <CodeTab />}
       {activeTab === 'files' && <FilesTab />}
     </View>

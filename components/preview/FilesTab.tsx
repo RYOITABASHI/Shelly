@@ -6,19 +6,8 @@ import { usePreviewStore } from '@/store/preview-store';
 import { useNativeExec } from '@/hooks/use-native-exec';
 import { readDirEntries } from '@/lib/fs-native';
 import { getHomePath } from '@/lib/home-path';
-import {
-  shellEscape, detectFileType, detectLanguage, formatFileSize,
-  MAX_PREVIEW_SIZE, type FileEntry, type PreviewFileType,
-} from '@/lib/preview-file-detector';
-// Renderers
-import { CodeRenderer } from '@/components/preview/renderers/CodeRenderer';
-import { MarkdownRenderer } from '@/components/preview/renderers/MarkdownRenderer';
-import { ImageRenderer } from '@/components/preview/renderers/ImageRenderer';
-import { JsonTreeRenderer } from '@/components/preview/renderers/JsonTreeRenderer';
-import { CsvTableRenderer } from '@/components/preview/renderers/CsvTableRenderer';
-import { PdfRenderer } from '@/components/preview/renderers/PdfRenderer';
-import { PlainTextRenderer } from '@/components/preview/renderers/PlainTextRenderer';
-import { HtmlRenderer } from '@/components/preview/renderers/HtmlRenderer';
+import { detectFileType, formatFileSize, type FileEntry, type PreviewFileType } from '@/lib/preview-file-detector';
+import { FileContent } from '@/components/preview/FileContent';
 import { colors as C } from '@/theme.config';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
 
@@ -35,8 +24,6 @@ export const FilesTab = memo(function FilesTab() {
   const [files, setFiles] = useState<FileEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [selectedFile, setSelectedFile] = useState<FileEntry | null>(null);
-  const [fileContent, setFileContent] = useState('');
-  const [fileLoading, setFileLoading] = useState(false);
 
   // Scan directory.
   //
@@ -93,36 +80,14 @@ export const FilesTab = memo(function FilesTab() {
   }, [currentDir, scanDir, setCurrentDir, runRawCommand]);
 
   // Open file
-  const openFile = useCallback(async (entry: FileEntry) => {
+  const openFile = useCallback((entry: FileEntry) => {
     if (entry.isDirectory) {
       setCurrentDir(entry.path);
       setSelectedFile(null);
       return;
     }
     setSelectedFile(entry);
-    if (entry.type === 'image') {
-      setFileLoading(true);
-      try {
-        const r = await runRawCommand(`base64 ${shellEscape(entry.path)}`);
-        const ext = entry.name.split('.').pop()?.toLowerCase() || 'png';
-        const mime = ext === 'svg' ? 'svg+xml' : ext;
-        setFileContent(`data:image/${mime};base64,${r.stdout?.replace(/\s/g, '') || ''}`);
-      } catch { setFileContent(''); }
-      setFileLoading(false);
-      return;
-    }
-    if (entry.type === 'pdf') return; // PdfRenderer handles its own display
-    // Text-based files
-    setFileLoading(true);
-    try {
-      const cmd = entry.size > MAX_PREVIEW_SIZE
-        ? `head -n 1000 ${shellEscape(entry.path)}`
-        : `cat ${shellEscape(entry.path)}`;
-      const r = await runRawCommand(cmd);
-      setFileContent(r.stdout || '');
-    } catch { setFileContent('// Error reading file'); }
-    setFileLoading(false);
-  }, [runRawCommand, setCurrentDir]);
+  }, [setCurrentDir]);
 
   // Back button
   const goBack = useCallback(() => {
@@ -133,16 +98,13 @@ export const FilesTab = memo(function FilesTab() {
 
   // --- File Preview ---
   if (selectedFile) {
-    if (fileLoading) {
-      return <View style={styles.center}><ActivityIndicator color={colors.accent} /></View>;
-    }
     return (
       <View style={styles.container}>
         <TouchableOpacity style={styles.backRow} onPress={goBack}>
           <MaterialIcons name="arrow-back" size={16} color={colors.accent} />
           <Text style={[styles.backText, { color: colors.accent }]}>{selectedFile.name}</Text>
         </TouchableOpacity>
-        {renderFileContent(selectedFile, fileContent, colors)}
+        <FileContent path={selectedFile.path} />
       </View>
     );
   }
@@ -178,21 +140,6 @@ export const FilesTab = memo(function FilesTab() {
     </View>
   );
 });
-
-// --- Renderer Router ----------------------------------------------------------------
-
-function renderFileContent(file: FileEntry, content: string, colors: any) {
-  switch (file.type) {
-    case 'html':      return <HtmlRenderer html={content} />;
-    case 'markdown':  return <MarkdownRenderer content={content} />;
-    case 'image':     return <ImageRenderer uri={content} filename={file.name} />;
-    case 'code':      return <CodeRenderer content={content} language={detectLanguage(file.name)} />;
-    case 'json':      return <JsonTreeRenderer content={content} />;
-    case 'csv':       return <CsvTableRenderer content={content} delimiter={file.name.endsWith('.tsv') ? '\t' : ','} />;
-    case 'pdf':       return <PdfRenderer filePath={file.path} />;
-    default:          return <PlainTextRenderer content={content} />;
-  }
-}
 
 const styles = createThemedStyles(() => ({
   container: { flex: 1 },

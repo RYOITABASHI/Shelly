@@ -120,7 +120,7 @@ export const PRESET_CAPACITY: Record<PresetId, number> = {
 export type SplitDirection = 'horizontal' | 'vertical';
 
 /** Legacy leaf node shape. Produced only as a synthetic view for
- *  CommandPalette / ai-edit and similar readers that still poke at the old
+ *  CommandPalette and similar readers that still poke at the old
  *  `.root` field. */
 export type PaneLeaf = {
   type: 'leaf';

@@ -1,18 +1,20 @@
 import React, { memo, useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ToastAndroid } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { useTheme } from '@/hooks/use-theme';
 import { withAlpha } from '@/lib/theme-utils';
 import { usePreviewStore } from '@/store/preview-store';
 import { useNativeExec } from '@/hooks/use-native-exec';
 import { CodeRenderer } from '@/components/preview/renderers/CodeRenderer';
-import { detectLanguage, shellEscape, MAX_PREVIEW_SIZE } from '@/lib/preview-file-detector';
-import { stageAiEdit } from '@/lib/ai-edit';
+import { detectLanguage, shellEscape } from '@/lib/preview-file-detector';
+import { FileContent } from '@/components/preview/FileContent';
+import { useTranslation } from '@/lib/i18n';
 import { colors as C } from '@/theme.config';
 import { createThemedStyles } from '@/lib/themed-stylesheet';
 
 export const CodeTab = memo(function CodeTab() {
   const { colors } = useTheme();
+  const { t } = useTranslation();
   const recentFiles = usePreviewStore((s) => s.recentFiles);
   const activeFile = usePreviewStore((s) => s.activeCodeFile);
   const setActiveFile = usePreviewStore((s) => s.setActiveCodeFile);
@@ -25,23 +27,6 @@ export const CodeTab = memo(function CodeTab() {
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
-
-  // Load file content
-  const loadFile = useCallback(async (path: string) => {
-    setLoading(true);
-    try {
-      const sizeResult = await runRawCommand(`stat -c %s ${shellEscape(path)} 2>/dev/null`);
-      const size = parseInt(sizeResult.stdout?.trim() || '0', 10);
-      const cmd = size > MAX_PREVIEW_SIZE
-        ? `head -n 1000 ${shellEscape(path)}`
-        : `cat ${shellEscape(path)}`;
-      const result = await runRawCommand(cmd);
-      setContent(result.stdout || '');
-    } catch {
-      setContent('// Error loading file');
-    }
-    setLoading(false);
-  }, [runRawCommand]);
 
   // Load diff
   const loadDiff = useCallback(async (path: string) => {
@@ -73,27 +58,22 @@ export const CodeTab = memo(function CodeTab() {
     })();
   }, [runRawCommand]);
 
-  // Load active file
   useEffect(() => {
-    if (!activeFile) return;
-    if (showDiff) loadDiff(activeFile);
-    else loadFile(activeFile);
-  }, [activeFile, showDiff, loadFile, loadDiff]);
+    if (activeFile && showDiff) void loadDiff(activeFile);
+  }, [activeFile, showDiff, loadDiff]);
 
   if (recentFiles.length === 0) {
     return (
       <View style={styles.emptyContainer}>
         <MaterialIcons name="code" size={32} color={colors.muted} />
-        <Text style={[styles.emptyText, { color: colors.muted }]}>No recent changes</Text>
+        <Text style={[styles.emptyText, { color: colors.muted }]}>{t('preview.no_changes')}</Text>
       </View>
     );
   }
 
-  const language = activeFile ? detectLanguage(activeFile) : 'text';
-
   return (
     <View style={styles.container}>
-      {/* File selector + diff toggle + AI edit */}
+      {/* File name + diff toggle */}
       <View style={[styles.toolbar, { borderBottomColor: colors.border }]}>
         <TouchableOpacity
           style={[styles.fileChip, { backgroundColor: withAlpha(colors.accent, 0.1) }]}
@@ -110,32 +90,6 @@ export const CodeTab = memo(function CodeTab() {
         >
           <Text style={[styles.toggleText, { color: showDiff ? colors.accent : colors.muted }]}>
             {showDiff ? 'Diff' : 'Full'}
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.toggleBtn, { backgroundColor: withAlpha(colors.accent, 0.2) }]}
-          disabled={!activeFile}
-          onPress={async () => {
-            if (!activeFile) return;
-            try {
-              const ok = await stageAiEdit(activeFile);
-              if (!ok) {
-                ToastAndroid.show('Open an AI pane first', ToastAndroid.SHORT);
-              } else {
-                ToastAndroid.show('Staged for AI — type in AI pane', ToastAndroid.SHORT);
-              }
-            } catch (err) {
-              ToastAndroid.show(
-                err instanceof Error ? err.message : 'Stage failed',
-                ToastAndroid.LONG,
-              );
-            }
-          }}
-          activeOpacity={0.7}
-        >
-          <MaterialIcons name="auto-awesome" size={12} color={colors.accent} />
-          <Text style={[styles.toggleText, { color: colors.accent, marginLeft: 3 }]}>
-            AI
           </Text>
         </TouchableOpacity>
       </View>
@@ -159,12 +113,14 @@ export const CodeTab = memo(function CodeTab() {
       )}
 
       {/* Content */}
-      {loading ? (
+      {!activeFile ? null : !showDiff ? (
+        <FileContent path={activeFile} />
+      ) : loading ? (
         <View style={styles.emptyContainer}>
           <ActivityIndicator size="small" color={colors.accent} />
         </View>
       ) : (
-        <CodeRenderer content={content} language={language} />
+        <CodeRenderer content={content} language={detectLanguage(activeFile)} />
       )}
     </View>
   );
