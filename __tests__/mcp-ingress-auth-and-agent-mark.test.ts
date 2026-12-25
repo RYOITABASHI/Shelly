@@ -343,6 +343,23 @@ describe('run_command ingress labelling', () => {
     expect(mockExecCommand.mock.calls.some((c) => String(c[0]).includes('id -u'))).toBe(false);
   });
 
+  it('a raw request native took back between the read and the delete of its token is never run', async () => {
+    const FileSystem = jest.requireMock('expo-file-system/legacy') as { deleteAsync: jest.Mock };
+    mockFiles.set(`${QUEUE}/handoffs/s6`, await handoffTokenForTest('s6'));
+    FileSystem.deleteAsync.mockImplementationOnce(async (uri: string, options?: { idempotent?: boolean }) => {
+      expect(uri).toBe(`${QUEUE}/handoffs/s6`);
+      expect(options).toEqual({ idempotent: false });
+      throw new Error('File not found');
+    });
+    mockFiles.set(`${REQUESTS}/s6.json`, await signedRequest('s6', 'run_command', { command: 'id -g' }));
+    startMCPPoller();
+    await waitFor(() => !mockFiles.has(`${REQUESTS}/s6.json`));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(useMcpApprovalStore.getState().current).toBeNull();
+    expect(mockFiles.has(`${RESULTS}/s6.json`)).toBe(false);
+    expect(mockExecCommand.mock.calls.some((c) => String(c[0]).includes('id -g'))).toBe(false);
+  });
+
   it('approveAllWithoutAsking (a settings mirror) never lets RN run a raw tool without the native handoff, nor skip the tap', async () => {
     mockSettings.approveAllWithoutAsking = true;
     try {

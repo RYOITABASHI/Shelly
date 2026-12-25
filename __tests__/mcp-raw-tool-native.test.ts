@@ -94,6 +94,14 @@ describe('shared fixture = the TS code (the Kotlin copies are checked against th
   });
 });
 
+it('a handed-off call nobody picks up is answered at once, and only by the side that removed the token', () => {
+  const consumer = fs.readFileSync(path.join(KT_DIR, 'McpRawToolConsumer.kt'), 'utf8').replace(/\r\n/g, '\n');
+  expect(consumer).toMatch(/postDelayed\(\{ takeBackIfUnseen\(request, dest, tokenFile, event\) \}, McpRawToolDecision\.PICKUP_WAIT_MS\)/);
+  const body = consumer.slice(consumer.indexOf('private fun takeBackIfUnseen('));
+  expect(body.indexOf('Os.remove(tokenFile.path)')).toBeLessThan(body.indexOf('"not_attended"'));
+  expect(body.slice(0, body.indexOf('"not_attended"'))).toMatch(/catch \(e: Exception\) \{\n\s+return/);
+});
+
 describe('gate helper (lib/mcp-raw-gate.ts, bundled for native)', () => {
   const policy = { text: null, sealOk: true };
   const runCases = [

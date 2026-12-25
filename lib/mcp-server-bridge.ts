@@ -3518,7 +3518,9 @@ async function consumeHandoffToken(callId: string, receivedAtMs: number): Promis
     return false;
   }
   try {
-    await FileSystem.deleteAsync(uri, { idempotent: true });
+    // Not idempotent on purpose: when the native consumer took the call back
+    // (McpRawToolConsumer.takeBackIfUnseen) the file is gone and this throws.
+    await FileSystem.deleteAsync(uri, { idempotent: false });
   } catch {
     return false; // not consumed: refuse rather than leave it reusable
   }

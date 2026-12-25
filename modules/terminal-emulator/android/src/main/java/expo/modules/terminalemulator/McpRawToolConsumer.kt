@@ -41,10 +41,13 @@ import org.json.JSONObject
  *       handoff token `handoffs/<callId>`, then the ORIGINAL file is moved into
  *       `requests/` without overwriting (McpHandoffMove). RN then answers it
  *       exactly as before, with the approval tap — whether or not it is in the
- *       foreground right now (the request waits for it, as it always did). RN
+ *       foreground right now (the request waits for it). When RN has
+ *       not picked it up after PICKUP_WAIT_MS (Shelly closed), this class
+ *       takes it back and answers not_attended: removing the token decides
+ *       who owns the call. RN
  *       runs a raw tool from requests/ only with that token, so a copy of a
- *       signed file can never be run by both sides. One way: after the move
- *       this class never writes that request's result.
+ *       signed file can never be run by both sides. Once RN consumed the
+ *       token this class never writes that request's result.
  *     - EXECUTE: queued to a small worker pool and run here, without RN:
  *       the gate (the bundled scripts/mcp-raw-gate-entry.ts helper, i.e. RN's
  *       own TS judgement, fed from the APK assets to `node -` so no shell-
@@ -390,6 +393,7 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
         val result = if (writeHandoffToken(tokenFile, request.callId)) McpHandoffMove.move(claimed.path, dest.path, McpTypedOpConsumer.handoffFs) else null
         if (result is McpHandoffMove.Result.Moved) {
             Log.i(TAG, "${request.tool} handed to RN for the approval tap route=${result.route}")
+            synchronized(this) { handler }?.postDelayed({ takeBackIfUnseen(request, dest, tokenFile, event) }, McpRawToolDecision.PICKUP_WAIT_MS)
             return
         }
         val why = McpHandoffMove.failureCode(result)
@@ -401,6 +405,22 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
         } else {
             Log.w(TAG, "raw handoff state unknown; not answering (no second writer)")
         }
+    }
+
+    /**
+     * Shelly's UI did not pick the request up: answer now. Os.remove is the
+     * arbiter with RN's consumeHandoffToken, whose own delete fails when the
+     * token is already gone, so only one side ever answers.
+     */
+    private fun takeBackIfUnseen(request: McpTypedOpDecision.Request, dest: File, tokenFile: File, event: String) {
+        if (stopped) return
+        try {
+            Os.remove(tokenFile.path)
+        } catch (e: Exception) {
+            return // RN has it (or it cannot be told): RN answers
+        }
+        Log.i(TAG, "${request.tool} not picked up by the app; answered not_attended")
+        finish(request, dest, event, "mcp_raw_tool_refused", "not_attended", McpRawToolDecision.errorResult(McpRawToolDecision.NOT_PICKED_UP_ERROR))
     }
 
     // ── Execution (worker threads) ────────────────────────────────────────
