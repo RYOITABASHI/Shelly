@@ -63,8 +63,8 @@ export interface ActivityParseResult {
 
 export type ActivityFilter = 'all' | 'denied' | 'approvals';
 
-export const ACTIVITY_FILE_TAIL_BYTES = 256 * 1024;
-export const ACTIVITY_TOTAL_BYTES = 3 * 1024 * 1024; // native stdout cap is 4 MB
+export const ACTIVITY_FILE_TAIL_BYTES = 128 * 1024;
+export const ACTIVITY_TOTAL_BYTES = 1536 * 1024; // native stdout cap is 4 MB
 export const ACTIVITY_MAX_FILES = 60;
 export const ACTIVITY_MAX_ENTRIES = 300;
 export const ACTIVITY_READ_TIMEOUT_MS = 30_000;
@@ -86,9 +86,13 @@ export function newActivityNonce(): string {
 }
 
 /**
- * One command: the tail of each audit file, newest files first after the
+ * One bash command: the tail of each audit file, newest files first after the
  * agent-less ones, within a byte and a file budget. Only regular files with a
  * plain name, in real (not linked) directories; a cut file starts at a line.
+ *
+ * Starting a program is slow on the phone (3 MB in 60 files took 11 s with
+ * several per file), so sizes and times come from ONE stat, and only a file
+ * that has to be cut starts tail and sed.
  */
 export function buildActivityReadCommand(home: string, nonce: string): string {
   return `
@@ -96,51 +100,59 @@ export LC_ALL=C
 A=${shellQuote(`${home}/.shelly/agents`)}; N=${shellQuote(nonce)}
 C=${ACTIVITY_FILE_TAIL_BYTES}; B=${ACTIVITY_TOTAL_BYTES}; M=${ACTIVITY_MAX_FILES}
 u=0; k=0; skip=0; bad=0
-size() { stat -c %s "$1" 2>/dev/null; }
+declare -A Z
+first=(); rest=(); mirrors=()
 plain() { [ -f "$1" ] && [ ! -L "$1" ]; }
 emit() {
-  plain "$1" || return 0
-  s=$(size "$1")
-  case "$s" in ''|*[!0-9]*) bad=$((bad+1)); return 0;; esac
+  s=\${Z[$1]:-}
+  if [ -z "$s" ] || [ ! -r "$1" ]; then bad=$((bad+1)); return 0; fi
   [ "$s" -gt 0 ] || return 0
-  [ -r "$1" ] || { bad=$((bad+1)); return 0; }
   n=$s; [ "$n" -le "$C" ] || n=$C
   if [ $((u+n)) -gt "$B" ] || [ "$k" -ge "$M" ]; then skip=$((skip+1)); return 0; fi
   u=$((u+n)); k=$((k+1))
   printf '\\n%s FILE %s %s\\n' "$N" "$s" "\${1#"$A"/}"
-  if [ "$s" -gt "$C" ]; then tail -c "$C" "$1" | sed 1d | tr -d '\\000'; else tail -c "$C" "$1" | tr -d '\\000'; fi
+  if [ "$s" -gt "$C" ]; then tail -c "$C" "$1" | sed 1d; else printf '%s\\n' "$(<"$1")"; fi
 }
 if [ -d "$A" ] && [ ! -L "$A" ]; then
-  set --
   if [ -d "$A/audits" ] && [ ! -L "$A/audits" ]; then
-    for f in mcp-ingress-audit ingress-taint-audit connectivity-guardian; do emit "$A/audits/$f.jsonl"; done
+    for f in mcp-ingress-audit ingress-taint-audit connectivity-guardian; do plain "$A/audits/$f.jsonl" && first+=("$A/audits/$f.jsonl"); done
     for f in "$A"/audits/*.jsonl; do
-      b=\${f##*/}
-      case "$b" in *[!A-Za-z0-9._-]*|mcp-ingress-audit.jsonl|ingress-taint-audit.jsonl|connectivity-guardian.jsonl) continue;; esac
-      plain "$f" || continue
-      case "$b" in *-agent-driver-audit.jsonl)
-        # A mirror is a copy of the append-only live file: nothing new in it.
-        i=\${b%-agent-driver-audit.jsonl}; l="$A/logs/$i/agent-driver-audit.jsonl"
-        if [ ! -L "$A/logs" ] && [ ! -L "$A/logs/$i" ] && plain "$l" && [ -r "$l" ] && [ "$(size "$l")" -ge "$(size "$f")" ]; then continue; fi;;
-      esac
-      set -- "$@" "$f"
+      case "\${f##*/}" in *[!A-Za-z0-9._-]*|mcp-ingress-audit.jsonl|ingress-taint-audit.jsonl|connectivity-guardian.jsonl) continue;; esac
+      plain "$f" && mirrors+=("$f")
     done
   fi
   if [ -d "$A/logs" ] && [ ! -L "$A/logs" ]; then
-    emit "$A/logs/schedule-reconcile.jsonl"
+    plain "$A/logs/schedule-reconcile.jsonl" && first+=("$A/logs/schedule-reconcile.jsonl")
     for d in "$A"/logs/*; do
       case "\${d##*/}" in ''|*[!A-Za-z0-9_-]*) continue;; esac
       [ -d "$d" ] && [ ! -L "$d" ] || continue
       for f in "$d"/agent-driver-audit*.jsonl "$d"/plan-executor-audit.jsonl; do
         case "\${f##*/}" in *[!A-Za-z0-9._-]*) continue;; esac
-        plain "$f" && set -- "$@" "$f"
+        plain "$f" && rest+=("$f")
       done
     done
   fi
-  if [ $# -gt 0 ]; then
+  all=("\${first[@]}" "\${rest[@]}" "\${mirrors[@]}")
+  if [ "\${#all[@]}" -gt 0 ]; then
+    order=()
     set -f; IFS='
 '
-    for f in $(ls -t -- "$@" 2>/dev/null); do emit "$f"; done
+    for f in $(stat -c '%Y %s %n' -- "\${all[@]}" 2>/dev/null | sort -rn); do
+      f=\${f#* }; s=\${f%% *}; f=\${f#* }; Z[$f]=$s; order+=("$f")
+    done
+    for f in "\${first[@]}"; do emit "$f"; done
+    for f in "\${order[@]}"; do
+      case "$f" in
+        "$A"/logs/schedule-reconcile.jsonl|"$A"/audits/mcp-ingress-audit.jsonl|"$A"/audits/ingress-taint-audit.jsonl|"$A"/audits/connectivity-guardian.jsonl) continue;;
+        "$A"/audits/*-agent-driver-audit.jsonl)
+          # A mirror is a copy of the append-only live file: nothing new in it.
+          i=\${f##*/}; l="$A/logs/\${i%-agent-driver-audit.jsonl}/agent-driver-audit.jsonl"
+          [ -n "\${Z[$l]:-}" ] && [ -r "$l" ] && [ "\${Z[$l]}" -ge "\${Z[$f]}" ] && continue;;
+      esac
+      emit "$f"
+    done
+    # A file stat could not read is reported, not skipped in silence.
+    for f in "\${rest[@]}" "\${mirrors[@]}"; do [ -n "\${Z[$f]:-}" ] || bad=$((bad+1)); done
   fi
 fi
 printf '\\n%s END %s %s\\n' "$N" "$skip" "$bad"
@@ -289,6 +301,10 @@ function codeOutcome(code: string): ActivityOutcome {
 
 function ingressLine(kind: string, o: Line): Draft {
   const code = cleanActivityText(o.code, MAX_CODE);
+  // Shelly's own watch over its services: no client asked for it.
+  if (kind === 'mcp_service_control' && !o.principal && code.startsWith('reconcile_')) {
+    return { who: { kind: 'shelly' }, what: 'service_upkeep', outcome: code === 'reconcile_started' ? 'done' : codeOutcome(code), target: o.serviceId, reason: code };
+  }
   const target = o.serviceId || o.pipelineId || o.name;
   const reason = code || o.reason;
   const op = cleanActivityText(o.event, MAX_CODE) || kind;
@@ -389,7 +405,7 @@ function draftOf(o: Line, source: string): Draft | null {
       : result === 'preapproval_off' ? 'denied'
         : result === 'stopped' || result === 'disabled' ? 'stopped' : ['done', 'assist'].includes(result) ? 'done' : 'recorded';
     if (['already', 'ok', 'settled', 'superseded'].includes(result)) return null;
-    return { who: { kind: 'shelly' }, what: kind, outcome, target: o.step, reason: result };
+    return { who: { kind: 'shelly' }, what: kind, outcome, target: o.step === 'sequence' ? '' : o.step, reason: result === 'done' ? '' : result };
   }
   const isPlan = kind === 'plan.executor' || kind === 'plan.recovery';
   const scheduler = source === 'logs/schedule-reconcile.jsonl';

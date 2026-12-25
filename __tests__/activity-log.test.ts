@@ -383,3 +383,19 @@ describe('native records (source checks; Kotlin has no CI unit-test task)', () =
     for (const code of ['"on"', '"on_incomplete"', '"on_failed"', '"off"']) expect(writer).toContain(code);
   });
 });
+
+describe("Shelly's own upkeep", () => {
+  it('is not shown as an MCP client, and says what happened', () => {
+    const line = (o: object) => JSON.stringify({ ts: '2026-12-25T04:00:00.000Z', ...o });
+    const { entries } = parseActivitySections([{
+      path: 'audits/mcp-ingress-audit.jsonl', size: 1, lines: [
+        line({ kind: 'mcp_service_control', event: 'mcp_service_control', action: 'start', serviceId: 'svc', code: 'reconcile_started' }),
+        line({ kind: 'mcp_service_control', event: 'mcp_service_control', action: 'start', serviceId: 'svc', code: 'not_attended', principal: 'a'.repeat(32) }),
+      ],
+    }]);
+    expect(entries.map((e) => [e.who.kind, e.what, e.outcome]).sort()).toEqual([
+      ['mcp', 'mcp_service_control', 'denied'],
+      ['shelly', 'service_upkeep', 'done'],
+    ]);
+  });
+});
