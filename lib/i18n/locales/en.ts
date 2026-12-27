@@ -2831,7 +2831,6 @@ const en: Record<string, string> = {
   'mcp.approval_risk_low': 'Low',
   'mcp.approval_details_show': 'Show details',
   'mcp.approval_details_hide': 'Hide details',
-  'mcp.approval_waiting': 'MCP approval waiting',
   'mcp.approval_risk_label': 'Risk',
   'mcp.approval_hint': 'This came from an MCP client on your network (e.g. Claude Code), not from you tapping something in Shelly.',
   'mcp.approval_deny': 'Deny',

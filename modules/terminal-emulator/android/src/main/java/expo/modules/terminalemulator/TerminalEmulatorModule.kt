@@ -1553,6 +1553,20 @@ class TerminalEmulatorModule : Module() {
             }
         }
 
+        // The dialog is waiting but Shelly is not on screen. False when it cannot be shown.
+        AsyncFunction("postMcpApprovalNotification") { kind: String, expiresAtMs: Double ->
+            val context = appContext.reactContext ?: return@AsyncFunction false
+            if (!expiresAtMs.isFinite()) return@AsyncFunction false
+            McpRawApprovalNotifier.post(
+                context, kind, expiresAtMs.toLong() - System.currentTimeMillis(), McpRawApprovalNotifier.DIALOG_NOTIFICATION_ID,
+            )
+        }
+
+        AsyncFunction("cancelMcpApprovalNotification") {
+            appContext.reactContext?.let { McpRawApprovalNotifier.cancel(it, McpRawApprovalNotifier.DIALOG_NOTIFICATION_ID) }
+            null
+        }
+
         // Settings "Sign out of Codex": OFF + stop the tracked host + sweep
         // every same-uid `remote-control` process (the notification
         // Disconnect path), returning status + remainingRemoteControlProcesses.

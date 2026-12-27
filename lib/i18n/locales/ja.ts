@@ -2794,7 +2794,6 @@ const ja: Record<string, string> = {
   'mcp.approval_risk_low': '低い',
   'mcp.approval_details_show': '詳細を見る',
   'mcp.approval_details_hide': '詳細を閉じる',
-  'mcp.approval_waiting': 'MCPリクエストの承認待ち',
   'mcp.approval_risk_label': 'リスク',
   'mcp.approval_hint': 'この要求は、あなたがShelly上で何か操作したのではなく、同一ネットワーク上のMCPクライアント（例: Claude Code）から届いたものです。',
   'mcp.approval_deny': '拒否',
