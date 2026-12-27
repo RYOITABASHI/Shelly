@@ -421,10 +421,12 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
     private fun startApproval(request: McpTypedOpDecision.Request, name: String, claimed: File, event: String) {
         val now = System.currentTimeMillis()
         val until = McpRawToolDecision.approvalWaitUntil(request.receivedAtMs)
-        if (rnLive() || now >= until || !execOn() || AgentAddHandoff.isForeground()) return handOff(request, name, claimed, event)
+        if (rnLive() || now >= until || !execOn()) return handOff(request, name, claimed, event)
         val w = ApprovalWait(request, name, claimed, event, until, minOf(now + McpInstallOpDecision.FOREGROUND_WAIT_MS, until))
         approvalWaits[request.callId] = w
-        if (!bringToFront(w)) {
+        // Shelly is on screen but RN is still starting: nothing to show, just wait for it.
+        val opening = AgentAddHandoff.isForeground()
+        if (!opening && !bringToFront(w)) {
             w.notified = McpRawApprovalNotifier.post(app, request.tool, until - now)
             if (!w.notified) {
                 approvalWaits.remove(request.callId)
@@ -435,8 +437,9 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
             approvalWaits.remove(request.callId)
             return closeApproval(w)
         }
-        audit("mcp_raw_tool_approval_shown", null, request.principal, if (w.notified) "notification" else "foreground", event)
-        Log.i(TAG, "${request.tool} needs the tap: shown by ${if (w.notified) "notification" else "foreground"}, waiting for RN")
+        val shownBy = if (opening) "opening" else if (w.notified) "notification" else "foreground"
+        audit("mcp_raw_tool_approval_shown", null, request.principal, shownBy, event)
+        Log.i(TAG, "${request.tool} needs the tap: $shownBy, waiting for RN")
         pollApproval(w)
     }
 
@@ -471,7 +474,7 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
         val halted = haltedOnDisk() || IngressHaltCoordinator.halted(app)
         val step = McpRawToolDecision.approvalPoll(halted, rnLive(), now, w.waitUntilMs)
         if (step == McpRawToolDecision.ApprovalPoll.WAIT) {
-            if (!w.notified && now >= w.overlayUntilMs) {
+            if (!w.notified && now >= w.overlayUntilMs && !AgentAddHandoff.isForeground()) {
                 // Shelly did not come up by itself: leave something to tap.
                 w.closeOverlay?.invoke()
                 w.closeOverlay = null

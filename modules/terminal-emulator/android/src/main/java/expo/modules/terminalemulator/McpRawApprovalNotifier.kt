@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 
 /**
@@ -22,6 +23,11 @@ internal object McpRawApprovalNotifier {
     const val CHANNEL_ID = "mcp_raw_approval"
     private const val NOTIFICATION_ID = 0x37C1A04A
     private const val REQUEST_CODE = 0x37C1A04B
+
+    /** Sound / pop-up at most this often; a request in between only updates the shade. */
+    private const val ALERT_COOLDOWN_MS = 30_000L
+    private const val QUIET_GROUP = "mcp_raw_approval_quiet"
+    @Volatile private var lastAlertAt = 0L
 
     /** False when it cannot be shown (notifications or this channel off). */
     fun post(context: Context, tool: String, remainingMs: Long): Boolean = try {
@@ -52,6 +58,15 @@ internal object McpRawApprovalNotifier {
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
                 .setContentIntent(tap)
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+            val now = SystemClock.elapsedRealtime()
+            val quiet = lastAlertAt != 0L && now - lastAlertAt < ALERT_COOLDOWN_MS
+            if (!quiet) {
+                lastAlertAt = now
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // What NotificationCompat.setSilent does: only the (absent) group summary may alert.
+                builder.setGroup(QUIET_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+            }
             nm.notify(NOTIFICATION_ID, builder.build())
             true
         }

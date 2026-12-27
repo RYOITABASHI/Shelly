@@ -212,6 +212,7 @@ describe('opening Shelly while the server already runs (an approval notification
       return JSON.stringify({ ...rest, token: rt }) === asked && JSON.stringify(native.mirror) === asked ? KEY : null;
     });
     (native as Record<string, unknown>).adoptMCPServer = adopt;
+    (globalThis.fetch as jest.Mock).mockResolvedValue({ status: 405 });
     setPersisted({ mcpServerEnabled: true, mcpExecEnabled: true });
     native.mirror = { ...on };
     native.running = { ...on };
@@ -240,6 +241,13 @@ describe('opening Shelly while the server already runs (an approval notification
     expect(revokePendingMCPRequests).toHaveBeenCalled();
     expect(native.startMCPServer).toHaveBeenCalledTimes(1);
     expect(native.running).toEqual(on);
+  });
+
+  it('restarts a process that is alive but does not answer', async () => {
+    (globalThis.fetch as jest.Mock).mockRejectedValue(new Error('hung'));
+    await mount();
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    expect(native.startMCPServer).toHaveBeenCalledTimes(1);
   });
 
   it('restarts when the mirror could not be written (that also stops the server)', async () => {

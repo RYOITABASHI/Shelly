@@ -41,9 +41,10 @@
  * replacement: McpTokenDeps.invalidateMirror)
  * and widened only after the wider state is committed (settings: only to
  * what is on disk, effectiveMirrorSettings; token: after it is saved).
- * Adoption of a server the native side started headless = clean restart:
- * the start below revokes pending requests and passes a fresh bridge key, so
- * MCPBridge restarts the process (a headless server's key never reaches JS).
+ * A server that already runs (started headless, or left by an earlier mount)
+ * with exactly the saved settings, token and mirror is kept, and RN takes its
+ * bridge key (adoptRunningServer); any difference = clean restart with a
+ * fresh key after revoking pending requests.
  * When the root merely unmounts with the settings unchanged, the server is
  * left to the native supervisor instead of being stopped
  * (mcpCleanupAction).
@@ -230,6 +231,11 @@ async function adoptRunningServer(): Promise<string | null> {
       token, wanted.exec, wanted.readTerminal, wanted.diagnostics, wanted.typedOps, wanted.listenScope,
     );
     if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return null;
+    // A process that is alive but no longer answers must be restarted.
+    if (await probeLocalServer(token) !== 405) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (await probeLocalServer(token) !== 405) return null;
+    }
     setMCPBridgeKey(key);
     return token;
   } catch (error) {
