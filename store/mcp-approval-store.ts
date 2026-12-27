@@ -26,10 +26,16 @@ export interface McpApprovalRequest {
   id: string;
   ingressOwner?: string;
   kind: 'run_command' | 'write_file' | 'stage_install' | 'update_delivery_script' | 'update_pipeline_config' | 'run_agent' | 'service_control' | 'request_pipeline_refire' | 'put_stream_feed' | 'submit_instruction' | 'apply_staged_env_secret' | 'put_agent_definition' | 'put_file';
-  /** Short one-line description shown as the modal title. */
+  /** One plain sentence: the modal title, and the body of the waiting
+   *  notification — so never the command, path or content. */
   summary: string;
-  /** Full command / path+content preview shown in the modal body. */
+  /** Everything the request says, for the modal body. */
   detail: string;
+  /** Raw tools: the exact command, or path + content preview, shown on its own
+   *  in place of `detail`, which then goes under "Details". */
+  target?: string;
+  /** Consequences in plain words, most serious first. */
+  effects?: readonly string[];
   /** Deadline of the bridge's existing approval timer, in epoch milliseconds. */
   expiresAt?: number;
   /** Pipelines whose web-search consent binding may be updated by this approval. */

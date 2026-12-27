@@ -62,6 +62,7 @@ import { execCommand } from '@/hooks/use-native-exec';
 import { evaluateMcpCommand, gateCommandWithCwd, gateWriteCommand, resolveWriteTarget, shellQuote, type McpShellRunner } from '@/lib/mcp-ingress-gate';
 import { getCachedUserPolicy, getCachedUserPolicyPin, loadUserPolicy, type LoadedUserPolicy } from '@/lib/agent-user-policy-store';
 import { t } from '@/lib/i18n';
+import { commandApprovalCopy } from '@/lib/mcp-approval-copy';
 import { logError, logInfo } from '@/lib/debug-logger';
 import { getDebugLogEntries } from '@/lib/debug-log-buffer';
 import { redactSecretsText } from '@/lib/redact-secrets';
@@ -772,6 +773,8 @@ type ApprovalRequestInput = {
   webSearchChangedPipelineIds?: McpApprovalRequest['webSearchChangedPipelineIds'];
   summary: string;
   detail: string;
+  target?: McpApprovalRequest['target'];
+  effects?: McpApprovalRequest['effects'];
   riskLevel?: string;
   origin: McpIngress;
   /** Typed ops only: offers "always allow". Raw tools never pass it. */
@@ -1068,10 +1071,13 @@ async function callTool(
         logInfo('MCPBridge', `run_command refused by the gate (${gate.summary})`);
         return trail.refuse('gate', { ok: false, error: `refused by Shelly's agent gate — ${gate.summary}` }, gate.outcome?.verdict.signals);
       }
+      const copy = commandApprovalCopy(command, gate.outcome?.verdict.signals);
       const { decision, timedOut } = await approveRawTool({
         kind: 'run_command',
-        summary: `Run a command via MCP${cwd ? ` in ${cwd}` : ''}?`,
+        summary: t(copy.titleKey),
         detail: `${command}\n\nGate: ${gate.summary}`,
+        target: full,
+        effects: copy.effectKeys.map((key) => t(key)),
         riskLevel: gate.outcome?.verdict.dangerLevel,
         origin: ingress,
       }, callId);
@@ -1132,8 +1138,10 @@ async function callTool(
       const shownPath = realPath === targetPath ? realPath : `${targetPath}\n→ ${realPath}`;
       const { decision, timedOut } = await approveRawTool({
         kind: 'write_file',
-        summary: `Write ${content.length} bytes to a file via MCP?`,
+        summary: t('mcp.approval_do_write'),
         detail: `${shownPath}\n\nGate: ${gates[0].summary}\n\n${preview}`,
+        target: `${shownPath}\n\n${preview}`,
+        effects: [t('mcp.approval_effect_overwrite')],
         origin: ingress,
       }, callId);
       if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
@@ -3390,7 +3398,7 @@ async function runAgentTool(
   const actions = declaredActions(agent).map((a) => a.type).join(', ') || 'none';
   const { decision, timedOut } = await requestApprovalDetailed({
     kind: 'run_agent',
-    summary: `Run agent "${agent.name}" via MCP?`,
+    summary: t('mcp.approval_run_agent', { agent: agent.name }),
     detail: `Agent: ${agent.name} (${agentId})\nDeclared actions: ${actions}\n\n${actionConsentText()}`,
     origin: ingress,
     alwaysAllowable: deny.ruleEligible && deny.policyPin !== null ? { op: 'run_agent', targetLabel: ruleLabel(agent.name) } : undefined,

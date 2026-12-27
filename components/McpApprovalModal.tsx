@@ -25,6 +25,7 @@ import { fonts as F } from '@/theme.config';
 import { withAlpha } from '@/lib/theme-utils';
 import { useMcpApprovalStore } from '@/store/mcp-approval-store';
 import { useLauncherInboxStore } from '@/store/launcher-inbox-store';
+import { riskLevelKey } from '@/lib/mcp-approval-copy';
 import { formatRemaining, remainingMs } from '@/lib/launcher-approval';
 
 const IngressTeardownView = Platform.OS === 'android'
@@ -40,6 +41,11 @@ export const McpApprovalModal = memo(function McpApprovalModal() {
   const openInbox = useLauncherInboxStore((s) => s.open);
   const launcher = current?.kind === 'submit_instruction' ? current.launcher : undefined;
   const [now, setNow] = useState(() => Date.now());
+
+  // "Details" is closed again for every new request.
+  const [detailsFor, setDetailsFor] = useState<string | null>(null);
+  const detailsOpen = !!current && detailsFor === current.id;
+  const riskKey = riskLevelKey(current?.riskLevel);
 
   // The launcher prompt's countdown.
   useEffect(() => {
@@ -131,33 +137,35 @@ export const McpApprovalModal = memo(function McpApprovalModal() {
         <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.error }]}>
           <View style={[styles.header, { borderBottomColor: colors.border }]}>
             <MaterialIcons name="warning" size={20} color={colors.error} />
-            <Text style={[styles.title, { color: colors.foreground }]} numberOfLines={2}>
-              {t('mcp.approval_title')}
-            </Text>
+            <View style={styles.headings}>
+              <Text style={[styles.eyebrow, { color: colors.muted }]}>{t('mcp.approval_title')}</Text>
+              <Text style={[styles.headline, { color: colors.foreground }]}>{current?.summary}</Text>
+            </View>
           </View>
 
           <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
-            <Text style={[styles.summary, { color: colors.foreground }]} selectable>
-              {current?.summary}
-            </Text>
-            {/* MCP ingress (Inc 2): always external; the name is the client's own claim. */}
-            <Text style={[styles.risk, { color: colors.error }]}>{t('mcp.approval_origin')}</Text>
-            {current?.origin ? (
-              <Text style={[styles.detail, { color: colors.muted }]} selectable>
-                {t('mcp.approval_principal', { principal: current.origin.principal })}
-                {'\n'}
-                {current.origin.clientNameSelfReported
-                  ? t('mcp.approval_client_name', { name: current.origin.clientNameSelfReported })
-                  : t('mcp.approval_client_name_none')}
-              </Text>
-            ) : null}
+            {/* Above the request, so a long command cannot push them out of view. */}
+            {current?.effects?.map((effect) => (
+              <Text key={effect} style={[styles.effect, { color: colors.error }]}>{effect}</Text>
+            ))}
             {current?.riskLevel ? (
               <Text style={[styles.risk, { color: colors.error }]}>
-                {t('mcp.approval_risk_label')}: {current.riskLevel}
+                {t('mcp.approval_risk_label')}: {riskKey ? t(riskKey) : current.riskLevel}
               </Text>
             ) : null}
-            <Text style={[styles.detail, { color: colors.muted }]} selectable>
-              {current?.detail}
+            {/* The exact request, always in view: the title is only a reading of it. */}
+            <Text
+              style={[styles.target, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background }]}
+              selectable
+            >
+              {current?.target ?? current?.detail}
+            </Text>
+            {/* MCP ingress (Inc 2): always external; the name is the client's own claim. */}
+            <Text style={[styles.detail, { color: colors.foreground }]}>
+              {t('mcp.approval_origin')}
+              {current?.origin ? `\n${current.origin.clientNameSelfReported
+                ? t('mcp.approval_client_name', { name: current.origin.clientNameSelfReported })
+                : t('mcp.approval_client_name_none')}` : null}
             </Text>
             {current?.kind === 'update_pipeline_config' && !!current.webSearchChangedPipelineIds?.length ? (
               <Text style={[styles.risk, { color: colors.foreground }]} selectable>
@@ -174,9 +182,29 @@ export const McpApprovalModal = memo(function McpApprovalModal() {
                 })}
               </Text>
             ) : null}
-            <Text style={[styles.hint, { color: colors.muted }]}>
-              {t('mcp.approval_hint')}
-            </Text>
+            <Pressable
+              onPress={() => setDetailsFor(detailsOpen ? null : current?.id ?? null)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: detailsOpen }}
+            >
+              <Text style={[styles.link, { color: colors.muted }]}>
+                {t(detailsOpen ? 'mcp.approval_details_hide' : 'mcp.approval_details_show')}
+              </Text>
+            </Pressable>
+            {detailsOpen ? (
+              <>
+                {current?.origin ? (
+                  <Text style={[styles.detail, { color: colors.muted }]} selectable>
+                    {t('mcp.approval_principal', { principal: current.origin.principal })}
+                  </Text>
+                ) : null}
+                {current?.target ? (
+                  <Text style={[styles.detail, { color: colors.muted }]} selectable>{current.detail}</Text>
+                ) : null}
+                <Text style={[styles.hint, { color: colors.muted }]}>{t('mcp.approval_hint')}</Text>
+              </>
+            ) : null}
           </ScrollView>
 
           <View style={[styles.actions, { borderTopColor: colors.border }]}>
@@ -240,6 +268,34 @@ const styles = StyleSheet.create({
     fontFamily: F.family,
     fontSize: 14,
     fontWeight: '700',
+  },
+  headings: {
+    flex: 1,
+    gap: 4,
+  },
+  eyebrow: {
+    fontFamily: F.family,
+    fontSize: 11,
+  },
+  headline: {
+    fontFamily: F.family,
+    fontSize: 18,
+    fontWeight: '800',
+    lineHeight: 25,
+  },
+  target: {
+    fontFamily: F.family,
+    fontSize: 15,
+    lineHeight: 22,
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+  },
+  effect: {
+    fontFamily: F.family,
+    fontSize: 14,
+    fontWeight: '700',
+    lineHeight: 20,
   },
   body: {
     maxHeight: 380,
