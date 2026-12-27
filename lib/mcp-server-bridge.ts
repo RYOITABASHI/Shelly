@@ -757,6 +757,13 @@ const shellRunner: McpShellRunner = async (script) => {
   return { stdout: r.stdout, exitCode: r.exitCode };
 };
 
+/** For read-only checks the approval dialog waits on: not queued behind the
+ *  run-log sync that starts whenever Shelly is opened (ExecLanes "approval"). */
+const beforeDialogRunner: McpShellRunner = async (script) => {
+  const r = await execCommand(script, 10_000, 'approval');
+  return { stdout: r.stdout, exitCode: r.exitCode };
+};
+
 /** POLICY-001 user rules for the gate. Loaded once (the app keeps the cache
  *  current when the rules change); a failed load means "rules unavailable",
  *  which escalates side effects but never refuses on its own. */
@@ -764,7 +771,7 @@ async function userPolicy(): Promise<LoadedUserPolicy | null> {
   const cached = getCachedUserPolicy();
   if (cached) return cached;
   try {
-    return await loadUserPolicy(async (cmd) => (await execCommand(cmd, 10_000)).stdout);
+    return await loadUserPolicy(async (cmd) => (await beforeDialogRunner(cmd)).stdout);
   } catch {
     return null;
   }
@@ -1139,7 +1146,7 @@ async function callTool(
       // stripped so the two match on the same footing.
       const home = homeDir();
       const allowedRoots = [home, ...useSidebarStore.getState().repoPaths];
-      const resolved = await resolveWriteTarget(targetPath, allowedRoots, shellRunner);
+      const resolved = await resolveWriteTarget(targetPath, allowedRoots, beforeDialogRunner);
       if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
       if ('error' in resolved) {
         logInfo('MCPBridge', `write_file refused (${resolved.error})`);

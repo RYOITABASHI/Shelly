@@ -50,12 +50,17 @@ import java.util.zip.ZipInputStream
  * call order, and some rely on it (fire-and-forget `.then` chains, read-after-
  * write on the same file), so ordinary commands stay strictly one at a time.
  * Semaphore waiters are FIFO, and the permit is taken on Expo's queue, so order
- * holds. Only a caller that names the "long" lane leaves that line, and only the
- * Claude Code installer does (lib/managed-cli-update.ts, a test
- * holds it there): it would otherwise stop FileTree and every poller for 45
+ * holds. Only a caller that names a lane leaves that line, and tests hold who does.
+ *
+ * "long" is for the Claude Code installer (lib/managed-cli-update.ts): it would otherwise stop FileTree and every poller for 45
  * minutes, and it touches only ~/.shelly-runtime. The timeout must not decide
  * this: backup restore has a long timeout too, and overwriting $HOME beside the
  * pollers is exactly what the serial lane prevents.
+ *
+ * "approval" is for the short read-only checks that must finish before an MCP
+ * approval dialog can be shown (lib/mcp-server-bridge.ts). Opening Shelly starts
+ * a run-log sync that holds the serial lane for seconds; behind it the owner saw
+ * the app come forward with no dialog. Nothing that writes may use this lane.
  *
  * Process-wide, not per-module: a reload makes a new module while the old
  * command may still be running.
@@ -63,8 +68,13 @@ import java.util.zip.ZipInputStream
 private object ExecLanes {
     private val serial = Semaphore(1)
     private val long = Semaphore(2)
+    private val approval = Semaphore(1)
 
-    fun named(lane: String?): Semaphore = if (lane == "long") long else serial
+    fun named(lane: String?): Semaphore = when (lane) {
+        "long" -> long
+        "approval" -> approval
+        else -> serial
+    }
 }
 
 class TerminalEmulatorModule : Module() {

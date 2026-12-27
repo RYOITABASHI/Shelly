@@ -214,6 +214,8 @@ function contentMatchesHash(text: string, hash: string): boolean {
   return false;
 }
 let chain: Promise<unknown> = Promise.resolve();
+/** Completed writes. A load that began before one must not replace its result. */
+let writes = 0;
 
 /** Last loaded/written state, or null before the first load. */
 export function getCachedUserPolicy(): LoadedUserPolicy | null {
@@ -239,14 +241,20 @@ export function __resetUserPolicyCacheForTests(): void {
 
 export async function loadUserPolicy(run: ShellRunner): Promise<LoadedUserPolicy> {
   let out = '';
+  const startedAt = writes;
+  const newer = () => (writes !== startedAt ? cache : null);
   try {
     out = await run(readCommand());
   } catch (e) {
+    const written = newer();
+    if (written) return written;
     logWarn('Policy', 'policy.json read failed — treating as unavailable', e);
     cache = { data: emptyUserPolicy(), unavailable: true };
     cachePin = null;
     return cache;
   }
+  const afterRead = newer();
+  if (afterRead) return afterRead;
   const { exists, hash, text } = parsePolicyReadOutput(out);
   // The shell hashes and prints the file in two steps: a writer swapping the
   // file in between would get content B evaluated under file A's (sealed)
@@ -266,6 +274,8 @@ export async function loadUserPolicy(run: ShellRunner): Promise<LoadedUserPolicy
   } catch {
     seal = null;
   }
+  const afterSeal = newer();
+  if (afterSeal) return afterSeal;
   const parsed = parseUserPolicyFile(text);
   lastFileHash = exists && SEAL_HASH_RE.test(hash) ? hash : null;
   const pin = exists ? hash : 'absent';
@@ -306,6 +316,7 @@ export function mutateUserPolicy(
     const actualHash = SEAL_HASH_RE.test(written) ? written : newHash;
     await sealPort.write([actualHash]);
     lastFileHash = actualHash;
+    writes += 1;
     cache = { data: bounded, unavailable: false };
     cachePin = actualHash;
     logInfo('Policy', `policy.json written rules=${bounded.rules.length} allows=${bounded.trust.allows.length}`);
@@ -333,6 +344,7 @@ export function resetUserPolicy(run: ShellRunner, now: number = Date.now()): Pro
     const actual = SEAL_HASH_RE.test(written) ? written : predicted;
     await sealPort.write([actual]);
     lastFileHash = actual;
+    writes += 1;
     cache = { data, unavailable: false };
     cachePin = actual;
     logInfo('Policy', 'policy.json reset to an empty, freshly sealed policy (user-confirmed)');

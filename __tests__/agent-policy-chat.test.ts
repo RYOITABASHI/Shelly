@@ -348,6 +348,58 @@ describe('fail-closed persistence + seal (M1, L5)', () => {
     await expect(mutateUserPolicy(run, (d) => d)).rejects.toThrow(/seal/);
   });
 
+  it('a load that began before a write finished never replaces the newer rules', async () => {
+    await seedRule();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const slowLoad = loadUserPolicy(async (cmd) => {
+      const out = await run(cmd);
+      await held;
+      return out;
+    });
+    await mutateUserPolicy(run, (d) => ({ ...d, rules: [] }));
+    release();
+    const loaded = await slowLoad;
+    expect(loaded.unavailable).toBe(false);
+    expect(loaded.data.rules).toEqual([]);
+    expect(getCachedUserPolicy()).toBe(loaded);
+  });
+
+  it('the same holds when the write finishes while the seal is read, or the read fails', async () => {
+    await seedRule();
+    for (const failRead of [false, true]) {
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let reached = () => {};
+      const atHold = new Promise<void>((resolve) => { reached = resolve; });
+      let holdSeal = !failRead;
+      configureUserPolicySealPort({
+        read: async () => {
+          const seal = fileSeal.slice();
+          if (holdSeal) {
+            holdSeal = false;
+            reached();
+            await held;
+          }
+          return seal;
+        },
+        write: async (hashes) => { fileSeal = hashes.slice(); },
+      });
+      const slowLoad = loadUserPolicy(async (cmd) => {
+        if (!failRead) return run(cmd);
+        reached();
+        await held;
+        throw new Error('read failed');
+      });
+      await atHold;
+      await mutateUserPolicy(run, (d) => ({ ...d, rules: d.rules.slice(1) }));
+      const written = getCachedUserPolicy();
+      release();
+      expect(await slowLoad).toBe(written);
+      expect(getCachedUserPolicy()).toBe(written);
+    }
+  });
+
   it('a non-empty file with no seal at all ⇒ unavailable; a missing seal port ⇒ unavailable', async () => {
     fs.mkdirSync(path.dirname(policyFile()), { recursive: true });
     fs.writeFileSync(policyFile(), serializeUserPolicyFile({ rules: [], trust: { counters: {}, allows: [] } }, 1));
