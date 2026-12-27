@@ -102,6 +102,20 @@ it('a handed-off call nobody picks up is answered at once, and only by the side 
   expect(body.slice(0, body.indexOf('"not_attended"'))).toMatch(/catch \(e: Exception\) \{\n\s+return/);
 });
 
+it('asking the owner while Shelly is closed only opens Shelly: it never runs, answers yes, or shows the command', () => {
+  const consumer = fs.readFileSync(path.join(KT_DIR, 'McpRawToolConsumer.kt'), 'utf8').replace(/\r\n/g, '\n');
+  const ask = consumer.slice(consumer.indexOf('private class ApprovalWait('), consumer.indexOf('private fun handOff('));
+  expect(ask).not.toMatch(/runSafely|runCommand|writeFile|execRaw|request\.args|whileMcpSkipOn/);
+  expect(ask).toContain('McpRawApprovalNotifier.post(app, request.tool, until - now)');
+  const notifier = fs.readFileSync(path.join(KT_DIR, 'McpRawApprovalNotifier.kt'), 'utf8');
+  expect(notifier).not.toMatch(/addAction|args|command:|fullScreenIntent/i);
+  expect(consumer).toContain('approvalWaits.remove(id)?.let { closeApproval(it) }');
+  for (const dir of ['values', 'values-ja']) {
+    const xml = fs.readFileSync(path.join(ROOT, 'modules/terminal-emulator/android/src/main/res', dir, 'mcp_approval_strings.xml'), 'utf8');
+    for (const key of ['channel_name', 'channel_description', 'body_command', 'body_write']) expect(xml).toContain(`name="mcp_raw_approval_${key}"`);
+  }
+});
+
 describe('gate helper (lib/mcp-raw-gate.ts, bundled for native)', () => {
   const policy = { text: null, sealOk: true };
   const runCases = [

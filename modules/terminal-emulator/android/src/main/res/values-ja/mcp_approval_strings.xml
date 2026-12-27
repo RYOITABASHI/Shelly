@@ -16,4 +16,10 @@
   <string name="mcp_lock_approve">承認</string>
     <string name="mcp_native_install_detail">%1$s\n%2$s\nSHA-256: %3$s</string>
     <string name="mcp_native_delivery_detail">%1$s\n%2$s → .env.article-delivery.js\nサイズ: %3$d バイト\nSHA-256: %4$s</string>
+
+  <!-- McpRawApprovalNotifier: run_command / write_file while Shelly is not open. -->
+  <string name="mcp_raw_approval_channel_name">AIからの承認依頼</string>
+  <string name="mcp_raw_approval_channel_description">Shellyを開いていないときに、AIがコマンドの実行やファイルの書き込みを求めています</string>
+  <string name="mcp_raw_approval_body_command">AIがコマンドを実行しようとしています。タップして内容を確認してください。承認するまで実行されません。</string>
+  <string name="mcp_raw_approval_body_write">AIがファイルに書き込もうとしています。タップして内容を確認してください。承認するまで書き込まれません。</string>
 </resources>

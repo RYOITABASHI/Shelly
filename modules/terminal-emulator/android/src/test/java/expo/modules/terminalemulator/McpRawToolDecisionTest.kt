@@ -29,6 +29,18 @@ class McpRawToolDecisionTest {
         }
     }
 
+    @Test
+    fun askingWhileShellyIsClosedNeverApprovesAndEndsBeforeTheClient() {
+        val until = McpRawToolDecision.approvalWaitUntil(1_000L)
+        assertEquals(1_000L + McpTypedOpDecision.MAX_REQUEST_AGE_MS - McpRawToolDecision.APPROVAL_RESERVE_MS, until)
+        assertEquals(McpRawToolDecision.ApprovalPoll.WAIT, McpRawToolDecision.approvalPoll(false, false, until - 1, until))
+        assertEquals(McpRawToolDecision.ApprovalPoll.HAND_OFF, McpRawToolDecision.approvalPoll(false, true, until - 1, until))
+        assertEquals(McpRawToolDecision.ApprovalPoll.NOT_ANSWERED, McpRawToolDecision.approvalPoll(false, true, until, until))
+        for (live in listOf(true, false)) for (now in listOf(until - 1, until)) {
+            assertEquals(McpRawToolDecision.ApprovalPoll.HALTED, McpRawToolDecision.approvalPoll(true, live, now, until))
+        }
+    }
+
     // ── Strings shared with TS ──
 
     @Test

@@ -40,8 +40,10 @@ import org.json.JSONObject
  *       switch is off, exec is off, or STOP-ALL is on): the single-use
  *       handoff token `handoffs/<callId>`, then the ORIGINAL file is moved into
  *       `requests/` without overwriting (McpHandoffMove). RN then answers it
- *       exactly as before, with the approval tap — whether or not it is in the
- *       foreground right now (the request waits for it). When RN has
+ *       exactly as before, with the approval tap. While RN is not live
+ *       (Shelly closed, in the background, or the phone locked) the owner is
+ *       asked to open it first ([startApproval]: Shelly brought to the front,
+ *       or a notification), and the call is handed off once RN is live. When RN has
  *       not picked it up after PICKUP_WAIT_MS (Shelly closed), this class
  *       takes it back and answers not_attended: removing the token decides
  *       who owns the call. RN
@@ -167,6 +169,7 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
     private val requestsDir = File(queueDir, "requests")
     private val resultsDir = File(queueDir, "results")
     private val handoffsDir = McpTypedOpConsumer.handoffsDir(app)
+    private val heartbeatFile = File(queueDir, "bridge-heartbeat")
     private val snapshotFile = File(queueDir, "snapshot.json")
     private val agentsDir = File(home, ".shelly/agents")
     private val commitLock = Object()
@@ -234,6 +237,7 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
             workers = null
             th to p
         }
+        for (id in approvalWaits.keys.toList()) approvalWaits.remove(id)?.let { closeApproval(it) }
         // Queued (not started) calls never run; their claimed files are cleared or swept.
         runCatching { pool?.shutdownNow() }
         var finished = true
@@ -367,7 +371,7 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
         when (McpRawToolDecision.route(skipOn(), execOn(), halted)) {
             McpRawToolDecision.Route.HALTED ->
                 finish(request, claimed, event, "mcp_raw_tool_refused", "halted", McpRawToolDecision.errorResult(McpRawToolDecision.STOP_ALL_ERROR))
-            McpRawToolDecision.Route.HAND_OFF -> handOff(request, name, claimed, event)
+            McpRawToolDecision.Route.HAND_OFF -> startApproval(request, name, claimed, event)
             McpRawToolDecision.Route.EXECUTE -> {
                 val pool = synchronized(this) { workers }
                 try {
@@ -384,6 +388,115 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
         "run_command" -> EVENT_RUN
         "write_file" -> EVENT_WRITE
         else -> null
+    }
+
+    // ── Asking the owner to open Shelly (nothing here approves) ──────────
+
+    private class ApprovalWait(
+        val request: McpTypedOpDecision.Request,
+        val name: String,
+        val claimed: File,
+        val event: String,
+        val waitUntilMs: Long,
+        /** The overlay is removed at this time even when RN did not come up. */
+        val overlayUntilMs: Long,
+    ) {
+        @Volatile var closeOverlay: (() -> Unit)? = null
+        var notified = false
+    }
+
+    private val approvalWaits = java.util.concurrent.ConcurrentHashMap<String, ApprovalWait>()
+
+    /**
+     * RN live: hand off now. Otherwise bring Shelly to the front (unlocked,
+     * overlay allowed, no other approval on screen) or post a notification
+     * whose tap opens Shelly (the system asks for the unlock), then poll until
+     * RN is live. Neither possible: hand off as before (answered not_attended
+     * when nobody picks it up).
+     */
+    private fun startApproval(request: McpTypedOpDecision.Request, name: String, claimed: File, event: String) {
+        val now = System.currentTimeMillis()
+        val until = McpRawToolDecision.approvalWaitUntil(request.receivedAtMs)
+        if (rnLive() || now >= until || !execOn() || AgentAddHandoff.isForeground()) return handOff(request, name, claimed, event)
+        val w = ApprovalWait(request, name, claimed, event, until, minOf(now + McpInstallOpDecision.FOREGROUND_WAIT_MS, until))
+        approvalWaits[request.callId] = w
+        if (!bringToFront(w)) {
+            w.notified = McpRawApprovalNotifier.post(app, request.tool, until - now)
+            if (!w.notified) {
+                approvalWaits.remove(request.callId)
+                return handOff(request, name, claimed, event)
+            }
+        }
+        audit("mcp_raw_tool_approval_shown", null, request.principal, if (w.notified) "notification" else "foreground", event)
+        Log.i(TAG, "${request.tool} needs the tap: shown by ${if (w.notified) "notification" else "foreground"}, waiting for RN")
+        pollApproval(w)
+    }
+
+    /** True when the overlay is up and Shelly's activity was started. Holds the one presentation slot meanwhile. */
+    private fun bringToFront(w: ApprovalWait): Boolean {
+        val id = w.request.callId
+        try {
+            if (McpApprovalForeground.blocker(app) != null) return false
+            if (!IngressHaltCoordinator.acquire(app, id, w.overlayUntilMs)) return false
+            val lease = IngressHaltCoordinator.leaseFor(id) ?: return false
+            val release = { IngressHaltCoordinator.teardown(id, lease = lease) }
+            val overlay = McpApprovalForeground.show(
+                app, w.overlayUntilMs,
+                canPresent = { IngressHaltCoordinator.owns(id) },
+                onFailureTeardown = release,
+            )
+            if (overlay == null) {
+                release()
+                return false
+            }
+            val close = { McpApprovalForeground.hide(overlay, release) }
+            w.closeOverlay = close
+            IngressHaltCoordinator.onClose(id, close)
+            return true
+        } catch (e: Exception) {
+            Log.w(TAG, "bringing Shelly to the front failed type=${e.javaClass.simpleName}")
+            return false
+        }
+    }
+
+    private fun pollApproval(w: ApprovalWait) {
+        if (stopped) return // stop() closed it
+        val now = System.currentTimeMillis()
+        val halted = haltedOnDisk() || IngressHaltCoordinator.halted(app)
+        val step = McpRawToolDecision.approvalPoll(halted, rnLive(), now, w.waitUntilMs)
+        if (step == McpRawToolDecision.ApprovalPoll.WAIT) {
+            if (!w.notified && now >= w.overlayUntilMs) {
+                // Shelly did not come up by itself: leave something to tap.
+                w.closeOverlay?.invoke()
+                w.closeOverlay = null
+                w.notified = McpRawApprovalNotifier.post(app, w.request.tool, w.waitUntilMs - now)
+            }
+            synchronized(this) { handler }?.postDelayed({ pollApproval(w) }, McpRawToolDecision.APPROVAL_POLL_MS)
+            return
+        }
+        if (approvalWaits.remove(w.request.callId) == null) return
+        closeApproval(w)
+        when (step) {
+            McpRawToolDecision.ApprovalPoll.HAND_OFF -> handOff(w.request, w.name, w.claimed, w.event)
+            McpRawToolDecision.ApprovalPoll.HALTED -> {
+                turnOffForStopAll()
+                finish(w.request, w.claimed, w.event, "mcp_raw_tool_refused", "halted", McpRawToolDecision.errorResult(McpRawToolDecision.STOP_ALL_ERROR))
+            }
+            else -> finish(w.request, w.claimed, w.event, "mcp_raw_tool_refused", "not_attended", McpRawToolDecision.errorResult(McpRawToolDecision.NOT_ANSWERED_ERROR))
+        }
+    }
+
+    private fun closeApproval(w: ApprovalWait) {
+        w.closeOverlay?.invoke()
+        w.closeOverlay = null
+        if (approvalWaits.isEmpty()) McpRawApprovalNotifier.cancel(app)
+    }
+
+    private fun rnLive(): Boolean = try {
+        val bytes = readRegular(heartbeatFile, 64)
+        McpTypedOpDecision.isRnLive(bytes?.let { String(it, Charsets.US_ASCII) }, System.currentTimeMillis())
+    } catch (e: Exception) {
+        false
     }
 
     private fun handOff(request: McpTypedOpDecision.Request, name: String, claimed: File, event: String) {
