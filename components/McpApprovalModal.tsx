@@ -139,7 +139,7 @@ export const McpApprovalModal = memo(function McpApprovalModal() {
             <MaterialIcons name="warning" size={20} color={colors.error} />
             <View style={styles.headings}>
               <Text style={[styles.eyebrow, { color: colors.muted }]}>{t('mcp.approval_title')}</Text>
-              <Text style={[styles.headline, { color: colors.foreground }]}>{current?.summary}</Text>
+              <Text style={[styles.headline, { color: colors.foreground }]} numberOfLines={3}>{current?.summary}</Text>
             </View>
           </View>
 
@@ -148,11 +148,19 @@ export const McpApprovalModal = memo(function McpApprovalModal() {
             {current?.effects?.map((effect) => (
               <Text key={effect} style={[styles.effect, { color: colors.error }]}>{effect}</Text>
             ))}
-            {current?.riskLevel ? (
+            {riskKey ? (
               <Text style={[styles.risk, { color: colors.error }]}>
-                {t('mcp.approval_risk_label')}: {riskKey ? t(riskKey) : current.riskLevel}
+                {t('mcp.approval_risk_label')}: {t(riskKey)}
               </Text>
             ) : null}
+            {/* MCP ingress (Inc 2): always external; the name is the client's own claim.
+                Above the request, which the client controls. */}
+            <Text style={[styles.risk, { color: colors.error }]}>
+              {t('mcp.approval_origin')}
+              {current?.origin ? `\n${current.origin.clientNameSelfReported
+                ? t('mcp.approval_client_name', { name: current.origin.clientNameSelfReported })
+                : t('mcp.approval_client_name_none')}` : null}
+            </Text>
             {/* The exact request, always in view: the title is only a reading of it. */}
             <Text
               style={[styles.target, { color: colors.foreground, borderColor: colors.border, backgroundColor: colors.background }]}
@@ -160,13 +168,9 @@ export const McpApprovalModal = memo(function McpApprovalModal() {
             >
               {current?.target ?? current?.detail}
             </Text>
-            {/* MCP ingress (Inc 2): always external; the name is the client's own claim. */}
-            <Text style={[styles.detail, { color: colors.foreground }]}>
-              {t('mcp.approval_origin')}
-              {current?.origin ? `\n${current.origin.clientNameSelfReported
-                ? t('mcp.approval_client_name', { name: current.origin.clientNameSelfReported })
-                : t('mcp.approval_client_name_none')}` : null}
-            </Text>
+            {current?.gate && !current.effects?.length ? (
+              <Text style={[styles.detail, { color: colors.muted }]} selectable>{`Gate: ${current.gate}`}</Text>
+            ) : null}
             {current?.kind === 'update_pipeline_config' && !!current.webSearchChangedPipelineIds?.length ? (
               <Text style={[styles.risk, { color: colors.foreground }]} selectable>
                 {t('mcp.approval_update_pipeline_config_web_search', {
@@ -199,8 +203,8 @@ export const McpApprovalModal = memo(function McpApprovalModal() {
                     {t('mcp.approval_principal', { principal: current.origin.principal })}
                   </Text>
                 ) : null}
-                {current?.target ? (
-                  <Text style={[styles.detail, { color: colors.muted }]} selectable>{current.detail}</Text>
+                {current?.gate ? (
+                  <Text style={[styles.detail, { color: colors.muted }]} selectable>{`Gate: ${current.gate}`}</Text>
                 ) : null}
                 <Text style={[styles.hint, { color: colors.muted }]}>{t('mcp.approval_hint')}</Text>
               </>

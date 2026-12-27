@@ -32,8 +32,11 @@ export interface McpApprovalRequest {
   /** Everything the request says, for the modal body. */
   detail: string;
   /** Raw tools: the exact command, or path + content preview, shown on its own
-   *  in place of `detail`, which then goes under "Details". */
+   *  in place of `detail`. */
   target?: string;
+  /** Raw tools: the gate's verdict. Under "Details", unless `effects` is empty:
+   *  then nothing else on the dialog says why it asks. */
+  gate?: string;
   /** Consequences in plain words, most serious first. */
   effects?: readonly string[];
   /** Deadline of the bridge's existing approval timer, in epoch milliseconds. */
