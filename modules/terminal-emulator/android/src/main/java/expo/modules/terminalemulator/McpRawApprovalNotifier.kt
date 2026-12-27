@@ -12,7 +12,9 @@ import android.util.Log
 
 /**
  * "An AI is waiting for your approval": posted by McpRawToolConsumer when a
- * run_command / write_file needs the tap and Shelly is not open. The tap only
+ * run_command / write_file needs the tap and Shelly is not open, and by RN
+ * (lib/mcp-approval-foregrounding.ts) when its dialog is waiting but Shelly is
+ * not on screen. The tap only
  * opens Shelly (on the lock screen the system asks for the unlock first),
  * where RN's dialog shows the request; nothing can be approved from here. The
  * command, path and content are never put in the notification (lock screen,
@@ -22,6 +24,8 @@ internal object McpRawApprovalNotifier {
     private const val TAG = "McpRawApproval"
     const val CHANNEL_ID = "mcp_raw_approval"
     private const val NOTIFICATION_ID = 0x37C1A04A
+    /** RN's own request; separate, so neither side cancels the other's. */
+    const val DIALOG_NOTIFICATION_ID = 0x37C1A04C
     private const val REQUEST_CODE = 0x37C1A04B
 
     /** Sound / pop-up at most this often; a request in between only updates the shade. */
@@ -30,7 +34,7 @@ internal object McpRawApprovalNotifier {
     @Volatile private var lastAlertAt = 0L
 
     /** False when it cannot be shown (notifications or this channel off). */
-    fun post(context: Context, tool: String, remainingMs: Long): Boolean = try {
+    fun post(context: Context, tool: String, remainingMs: Long, id: Int = NOTIFICATION_ID): Boolean = try {
         val nm = context.getSystemService(NotificationManager::class.java)
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
         if (nm == null || launch == null || remainingMs <= 0L || !nm.areNotificationsEnabled() || !channelOn(context, nm)) {
@@ -41,7 +45,11 @@ internal object McpRawApprovalNotifier {
                 context, REQUEST_CODE, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
             val body = context.getString(
-                if (tool == "write_file") R.string.mcp_raw_approval_body_write else R.string.mcp_raw_approval_body_command,
+                when (tool) {
+                    "run_command" -> R.string.mcp_raw_approval_body_command
+                    "write_file", "put_file" -> R.string.mcp_raw_approval_body_write
+                    else -> R.string.mcp_raw_approval_body_other
+                },
             )
             val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(context, CHANNEL_ID).setTimeoutAfter(remainingMs)
@@ -67,7 +75,7 @@ internal object McpRawApprovalNotifier {
                 // What NotificationCompat.setSilent does: only the (absent) group summary may alert.
                 builder.setGroup(QUIET_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
             }
-            nm.notify(NOTIFICATION_ID, builder.build())
+            nm.notify(id, builder.build())
             true
         }
     } catch (e: Exception) {
@@ -75,8 +83,8 @@ internal object McpRawApprovalNotifier {
         false
     }
 
-    fun cancel(context: Context) {
-        runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID) }
+    fun cancel(context: Context, id: Int = NOTIFICATION_ID) {
+        runCatching { context.getSystemService(NotificationManager::class.java)?.cancel(id) }
     }
 
     private fun channelOn(context: Context, nm: NotificationManager): Boolean {

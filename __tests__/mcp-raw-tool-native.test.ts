@@ -112,7 +112,7 @@ it('asking the owner while Shelly is closed only opens Shelly: it never runs, an
   expect(consumer).toContain('approvalWaits.remove(id)?.let { closeApproval(it) }');
   for (const dir of ['values', 'values-ja']) {
     const xml = fs.readFileSync(path.join(ROOT, 'modules/terminal-emulator/android/src/main/res', dir, 'mcp_approval_strings.xml'), 'utf8');
-    for (const key of ['channel_name', 'channel_description', 'body_command', 'body_write']) expect(xml).toContain(`name="mcp_raw_approval_${key}"`);
+    for (const key of ['channel_name', 'channel_description', 'body_command', 'body_write', 'body_other']) expect(xml).toContain(`name="mcp_raw_approval_${key}"`);
   }
 });
 

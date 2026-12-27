@@ -132,6 +132,9 @@ declare class TerminalEmulatorModuleType extends NativeModule {
   completeIngressHandoff(callId: string, body: string): Promise<boolean>;
   attachIngressPresentation(callId: string, deadline: number): Promise<string | null>;
   bringMcpApprovalToForeground(waitUntilMs: number): Promise<string>;
+  /** "Approval needed", without any request content; Android removes it at `expiresAtMs`. False when it cannot be shown. */
+  postMcpApprovalNotification(kind: string, expiresAtMs: number): Promise<boolean>;
+  cancelMcpApprovalNotification(): Promise<void>;
   testExecve(): Promise<{ success: boolean; result?: string; error?: string }>;
   scheduleAgent(agentId: string, intervalMs: number, triggerAtMs: number, cron?: string | null): Promise<void>;
   cancelAgent(agentId: string): Promise<void>;
