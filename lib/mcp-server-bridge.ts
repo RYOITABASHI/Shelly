@@ -62,6 +62,7 @@ import { execCommand } from '@/hooks/use-native-exec';
 import { evaluateMcpCommand, gateCommandWithCwd, gateWriteCommand, resolveWriteTarget, shellQuote, type McpShellRunner } from '@/lib/mcp-ingress-gate';
 import { getCachedUserPolicy, getCachedUserPolicyPin, loadUserPolicy, type LoadedUserPolicy } from '@/lib/agent-user-policy-store';
 import { t } from '@/lib/i18n';
+import { commandApprovalCopy } from '@/lib/mcp-approval-copy';
 import { logError, logInfo } from '@/lib/debug-logger';
 import { getDebugLogEntries } from '@/lib/debug-log-buffer';
 import { redactSecretsText } from '@/lib/redact-secrets';
@@ -772,6 +773,9 @@ type ApprovalRequestInput = {
   webSearchChangedPipelineIds?: McpApprovalRequest['webSearchChangedPipelineIds'];
   summary: string;
   detail: string;
+  target?: McpApprovalRequest['target'];
+  gate?: McpApprovalRequest['gate'];
+  effects?: McpApprovalRequest['effects'];
   riskLevel?: string;
   origin: McpIngress;
   /** Typed ops only: offers "always allow". Raw tools never pass it. */
@@ -1068,10 +1072,14 @@ async function callTool(
         logInfo('MCPBridge', `run_command refused by the gate (${gate.summary})`);
         return trail.refuse('gate', { ok: false, error: `refused by Shelly's agent gate — ${gate.summary}` }, gate.outcome?.verdict.signals);
       }
+      const copy = commandApprovalCopy(command, gate.outcome?.verdict.signals);
       const { decision, timedOut } = await approveRawTool({
         kind: 'run_command',
-        summary: `Run a command via MCP${cwd ? ` in ${cwd}` : ''}?`,
+        summary: t(copy.titleKey),
         detail: `${command}\n\nGate: ${gate.summary}`,
+        target: full,
+        gate: gate.summary,
+        effects: copy.effectKeys.map((key) => t(key)),
         riskLevel: gate.outcome?.verdict.dangerLevel,
         origin: ingress,
       }, callId);
@@ -1130,10 +1138,17 @@ async function callTool(
       }
       const preview = content.length > 400 ? `${content.slice(0, 400)}\n… (${content.length} bytes total)` : content;
       const shownPath = realPath === targetPath ? realPath : `${targetPath}\n→ ${realPath}`;
+      const writesSecret = gates.some((g) => g.outcome?.verdict.signals.includes('secret-read'));
       const { decision, timedOut } = await approveRawTool({
         kind: 'write_file',
-        summary: `Write ${content.length} bytes to a file via MCP?`,
+        summary: t(writesSecret ? 'mcp.approval_do_write_secret' : 'mcp.approval_do_write'),
         detail: `${shownPath}\n\nGate: ${gates[0].summary}\n\n${preview}`,
+        target: `${shownPath}\n\n${preview}`,
+        gate: gates[0].summary,
+        effects: [
+          ...(writesSecret ? [t('mcp.approval_effect_secret_write')] : []),
+          t('mcp.approval_effect_overwrite'),
+        ],
         origin: ingress,
       }, callId);
       if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
@@ -2308,8 +2323,8 @@ async function agentDefinitionTool(
       kind: 'put_agent_definition',
       summary: a.mode === 'create'
         ? t('mcp.approval_agent_definition_create')
-        : t('mcp.approval_agent_definition_update', { agent: existing?.name ?? a.agentId }),
-      detail: t('mcp.approval_agent_definition_detail', {
+        : t('mcp.approval_agent_definition_update', { agent: shortName(existing?.name ?? a.agentId) }),
+      detail: (a.mode === 'create' ? '' : `${existing?.name ?? '—'} (${a.agentId})\n`) + t('mcp.approval_agent_definition_detail', {
         fields: Object.keys(d).join(', '),
         name: d.name ?? existing?.name ?? '—',
         tool: d.tool?.type ?? '—',
@@ -3144,6 +3159,13 @@ function ruleLabel(name: string): string {
   return Array.from(name.replace(UNSAFE_LABEL_CHARS_G, ' ')).slice(0, 64).join('');
 }
 
+/** An agent name for a dialog title: an MCP client may have written it, so it is
+ *  cleaned and short. The full name is in the dialog's `detail`. */
+function shortName(name: string): string {
+  const chars = Array.from(ruleLabel(name));
+  return chars.length > 32 ? `${chars.slice(0, 32).join('')}…` : chars.join('');
+}
+
 async function listRunTickets(principal: string): Promise<McpRunTicket[] | null> {
   if (typeof TerminalEmulator.listMcpRunTickets !== 'function') return null;
   try {
@@ -3390,7 +3412,7 @@ async function runAgentTool(
   const actions = declaredActions(agent).map((a) => a.type).join(', ') || 'none';
   const { decision, timedOut } = await requestApprovalDetailed({
     kind: 'run_agent',
-    summary: `Run agent "${agent.name}" via MCP?`,
+    summary: t('mcp.approval_run_agent', { agent: shortName(agent.name) }),
     detail: `Agent: ${agent.name} (${agentId})\nDeclared actions: ${actions}\n\n${actionConsentText()}`,
     origin: ingress,
     alwaysAllowable: deny.ruleEligible && deny.policyPin !== null ? { op: 'run_agent', targetLabel: ruleLabel(agent.name) } : undefined,
