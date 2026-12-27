@@ -56,6 +56,8 @@ object McpRawToolDecision {
     /** Longer than several of RN's 500 ms polls: a request RN can see has long been picked up. */
     const val PICKUP_WAIT_MS = 8_000L
     const val NOT_PICKED_UP_ERROR = "Shelly is not open on the phone, so nobody can approve this now; nothing was run. Open Shelly and try again (or turn on Settings → \"MCP: Run without approval\")"
+    /** The request was shown on the phone (notification / Shelly brought to the front), but nobody opened Shelly in time. */
+    const val NOT_ANSWERED_ERROR = "Shelly asked on the phone, but nobody opened it to approve this in time; nothing was run"
     const val GATE_PREFIX = "refused by Shelly's agent gate — "
 
     // ── Route ────────────────────────────────────────────────────────────
@@ -71,6 +73,35 @@ object McpRawToolDecision {
         halted -> Route.HALTED
         skipApprovalOn && execOn -> Route.EXECUTE
         else -> Route.HAND_OFF
+    }
+
+    // ── Asking while Shelly is not open ──────────────────────────────────
+
+    /** RN needs at least this much of the client's wait to pick the call up, show its dialog and run it. */
+    const val APPROVAL_RESERVE_MS = 15_000L
+    const val APPROVAL_POLL_MS = 250L
+
+    /** When to stop waiting for the owner to open Shelly; the client itself stops at receivedAt + MAX_REQUEST_AGE_MS. */
+    fun approvalWaitUntil(receivedAtMs: Long): Long =
+        receivedAtMs + McpTypedOpDecision.MAX_REQUEST_AGE_MS - APPROVAL_RESERVE_MS
+
+    /** Shelly is brought to the front by itself at most this often; in between the owner gets the notification. */
+    const val FOREGROUND_COOLDOWN_MS = 120_000L
+
+    /** Both times are elapsedRealtime; [lastMs] 0 = never. */
+    fun mayBringToFront(lastMs: Long, nowMs: Long): Boolean = lastMs == 0L || nowMs - lastMs >= FOREGROUND_COOLDOWN_MS
+
+    enum class ApprovalPoll { WAIT, HAND_OFF, HALTED, NOT_ANSWERED }
+
+    /**
+     * One poll while the owner is being asked to open Shelly. Nothing here
+     * approves: HAND_OFF only passes the call to RN, whose dialog asks.
+     */
+    fun approvalPoll(halted: Boolean, rnLive: Boolean, nowMs: Long, waitUntilMs: Long): ApprovalPoll = when {
+        halted -> ApprovalPoll.HALTED
+        nowMs >= waitUntilMs -> ApprovalPoll.NOT_ANSWERED
+        rnLive -> ApprovalPoll.HAND_OFF
+        else -> ApprovalPoll.WAIT
     }
 
     // ── Arguments ────────────────────────────────────────────────────────

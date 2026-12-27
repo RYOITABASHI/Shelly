@@ -302,7 +302,7 @@ export async function mirrorTokenChange(
  *    or the listen scope — the old process must not keep serving with the old ones.
  *  - 'keep': nothing changed (the root unmounted, e.g. the activity was
  *    destroyed or JS reloaded) — the native supervisor keeps the server up;
- *    the next mount restarts it with a fresh bridge key.
+ *    the next mount keeps it when nothing changed, else restarts it.
  */
 export function mcpCleanupAction(captured: McpBridgeSwitches, current: McpBridgeSwitches): 'stop' | 'keep' {
   if (!current.enabled) return 'stop';

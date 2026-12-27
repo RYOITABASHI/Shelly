@@ -23,7 +23,9 @@
  * While the server runs, the snapshot's device section (device_status) is
  * re-read on every AppState change to active or background — the reading
  * taken as Shelly leaves the screen is the one served while it is in the
- * background — and every DEVICE_REFRESH_MS while it is open. Every start first revokes what is still
+ * background — and every DEVICE_REFRESH_MS while it is open. A server already
+ * running with exactly the saved settings is kept (adoptRunningServer). Every
+ * other start first revokes what is still
  * pending in the queue — the previous process and its clients are gone, so
  * nothing they asked for may still be approved or run.
  *
@@ -39,9 +41,10 @@
  * replacement: McpTokenDeps.invalidateMirror)
  * and widened only after the wider state is committed (settings: only to
  * what is on disk, effectiveMirrorSettings; token: after it is saved).
- * Adoption of a server the native side started headless = clean restart:
- * the start below revokes pending requests and passes a fresh bridge key, so
- * MCPBridge restarts the process (a headless server's key never reaches JS).
+ * A server that already runs (started headless, or left by an earlier mount)
+ * with exactly the saved settings, token and mirror is kept, and RN takes its
+ * bridge key (adoptRunningServer); any difference = clean restart with a
+ * fresh key after revoking pending requests.
  * When the root merely unmounts with the settings unchanged, the server is
  * left to the native supervisor instead of being stopped
  * (mcpCleanupAction).
@@ -209,6 +212,38 @@ async function startNativeServer(token: string): Promise<boolean> {
   );
 }
 
+/**
+ * Shelly was opened while the native server is already running with exactly
+ * the saved settings and token: keep it (and what its clients are waiting
+ * for) instead of restarting it. Runs before anything that could stop it, so
+ * a request whose notification the owner just tapped reaches the dialog.
+ * Returns the token, or null when the normal clean start must run.
+ */
+async function adoptRunningServer(): Promise<string | null> {
+  if (!TerminalEmulator.adoptMCPServer) return null; // an older native build
+  try {
+    const wanted = switchesFromSettings(useSettingsStore.getState().settings);
+    const onDisk = switchesFromSettings(effectiveMirrorSettings(useSettingsStore.getState().settings));
+    if (!wanted.enabled || JSON.stringify(wanted) !== JSON.stringify(onDisk)) return null;
+    const token = await getConnectorSecret(MCP_TOKEN_CONNECTOR_ID, MCP_TOKEN_FIELD);
+    if (!token) return null;
+    const key = await TerminalEmulator.adoptMCPServer(
+      token, wanted.exec, wanted.readTerminal, wanted.diagnostics, wanted.typedOps, wanted.listenScope,
+    );
+    if (typeof key !== 'string' || !/^[0-9a-f]{64}$/.test(key)) return null;
+    // A process that is alive but no longer answers must be restarted.
+    if (await probeLocalServer(token) !== 405) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      if (await probeLocalServer(token) !== 405) return null;
+    }
+    setMCPBridgeKey(key);
+    return token;
+  } catch (error) {
+    logError('MCPBridge', 'could not keep the running server; restarting it', error);
+    return null;
+  }
+}
+
 const serverControl: McpServerControl = {
   isRunning: () => TerminalEmulator.isMCPServerRunning(),
   start: startNativeServer,
@@ -343,7 +378,12 @@ export function useMCPServerBridge(): void {
     void settingsPersistIdle().then(() => withMcpServerLock(async () => {
       if (cancelled) return;
       try {
-        const token = await getReconciledTokenInLock(async (narrow) => {
+        const adopted = await adoptRunningServer();
+        if (cancelled) {
+          if (adopted) setMCPBridgeKey(null);
+          return;
+        }
+        const token = adopted ?? await getReconciledTokenInLock(async (narrow) => {
           if (cancelled) throw new Error('MCP startup cancelled');
           if (!narrow || !mirrorMayBeBroaderThan(switchesFromSettings(effectiveMirrorSettings(useSettingsStore.getState().settings)))) return true;
           try {
@@ -364,13 +404,17 @@ export function useMCPServerBridge(): void {
         if (!mirrored) logError('MCPBridge', 'native MCP auto-start mirror not written; auto-start is off');
         await refreshStageInstallMirror();
         if (cancelled) return;
-        try {
-          await revokePendingMCPRequests();
-        } catch (e) {
-          logError('MCPBridge', 'could not clear the request queue before start', e);
+        // A failed mirror write clears the mirror, which also stops the server.
+        const keep = adopted !== null && mirrored;
+        if (!keep) {
+          try {
+            await revokePendingMCPRequests();
+          } catch (e) {
+            logError('MCPBridge', 'could not clear the request queue before start', e);
+          }
+          if (cancelled) return;
         }
-        if (cancelled) return;
-        const started = await startNativeServer(token);
+        const started = keep || await startNativeServer(token);
         if (cancelled) return;
         if (started) {
           startMCPPoller();

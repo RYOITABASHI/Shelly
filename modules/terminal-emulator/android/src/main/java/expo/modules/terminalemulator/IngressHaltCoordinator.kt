@@ -119,6 +119,9 @@ internal object IngressHaltCoordinator {
 
     fun leaseFor(id: String): String? = synchronized(lock) { slot.owner?.takeIf { it.id == id }?.lease }
 
+    /** Another approval is being presented right now. */
+    fun presenting(): Boolean = synchronized(lock) { slot.owner != null }
+
     fun launcherOwner(): String? = synchronized(lock) { slot.owner?.id?.takeIf(McpRunTickets::isSubmissionId) }
 
     fun owns(id: String): Boolean = synchronized(lock) {

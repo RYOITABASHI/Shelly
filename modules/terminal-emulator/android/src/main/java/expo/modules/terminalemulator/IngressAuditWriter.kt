@@ -218,9 +218,11 @@ object IngressAuditWriter {
         // Headless raw tools (McpRawToolConsumer, "MCP: Run without approval"):
         // about to run (written BEFORE the command / write; a failed write
         // stops it), finished (code ok / failed), refused (code), handed to RN
-        // for the approval tap, or dropped unanswered (bad MAC, stale, replay, orphan).
+        // for the approval tap, shown to the owner while Shelly was not open
+        // (code notification / foreground), or dropped unanswered (bad MAC, stale, replay, orphan).
         "mcp_raw_tool_executing", "mcp_raw_tool_done", "mcp_raw_tool_refused",
         "mcp_raw_tool_handed_off", "mcp_raw_tool_handoff_failed", "mcp_raw_tool_dropped",
+        "mcp_raw_tool_approval_shown",
     )
     /** Events only native lines carry: [MCP_EVENTS] plus the raw tools. No command, path or content is ever written. */
     val NATIVE_MCP_EVENTS: Set<String> = MCP_EVENTS + setOf("mcp_run_command", "mcp_write_file", "mcp_typed_op_lifecycle")

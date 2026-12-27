@@ -19,4 +19,10 @@
   <string name="mcp_lock_approve">Approve</string>
     <string name="mcp_native_install_detail">%1$s\n%2$s\nSHA-256: %3$s</string>
     <string name="mcp_native_delivery_detail">%1$s\n%2$s → .env.article-delivery.js\nSize: %3$d bytes\nSHA-256: %4$s</string>
+
+  <!-- McpRawApprovalNotifier: run_command / write_file while Shelly is not open. -->
+  <string name="mcp_raw_approval_channel_name">AI approval requests</string>
+  <string name="mcp_raw_approval_channel_description">An AI wants to run a command or write a file and Shelly is not open</string>
+  <string name="mcp_raw_approval_body_command">An AI wants to run a command. Tap to review it in Shelly. Nothing runs until you approve.</string>
+  <string name="mcp_raw_approval_body_write">An AI wants to write a file. Tap to review it in Shelly. Nothing is written until you approve.</string>
 </resources>

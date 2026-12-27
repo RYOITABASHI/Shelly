@@ -195,8 +195,28 @@ function execEnabled(): boolean {
 async function approveRawTool(
   request: Omit<ApprovalRequestInput, 'alwaysAllowable'>,
   _callId: string,
+  deadlineMs: number,
 ): Promise<{ decision: McpApprovalDecision; timedOut: boolean }> {
-  return requestApprovalDetailed(request);
+  // Never longer than the client waits: a late tap would run a command whose
+  // caller was already told it timed out. The clock is read again after the
+  // tap because RN timers pause in the background.
+  const budgetMs = Math.min(approvalTimeoutMs, deadlineMs - Date.now() - DIALOG_DEADLINE_MARGIN_MS);
+  if (!(budgetMs > 0)) return { decision: 'deny', timedOut: true };
+  const answer = await requestApprovalDetailed(request, budgetMs);
+  return Date.now() > deadlineMs ? { decision: 'deny', timedOut: true } : answer;
+}
+
+const RAW_EXPIRED_ERROR = 'the request expired before it could run';
+
+/**
+ * How long an approved run_command may run: the client's value (default 30 s),
+ * ending 3 s before the client stops waiting; null when under 1 s is left.
+ * KEEP IN SYNC: McpRawToolDecision.effectiveTimeoutMs. Exported for tests.
+ */
+export function rawCommandTimeoutMs(requested: unknown, deadlineMs: number, nowMs: number): number | null {
+  const asked = typeof requested === 'number' && requested > 0 ? requested : 30_000;
+  const ms = Math.min(asked, 90_000, deadlineMs - nowMs - 3_000);
+  return ms >= 1_000 ? ms : null;
 }
 
 const RAW_AUDIT_FAILED_ERROR = 'not run: the audit line could not be written';
@@ -1082,7 +1102,7 @@ async function callTool(
         effects: copy.effectKeys.map((key) => t(key)),
         riskLevel: gate.outcome?.verdict.dangerLevel,
         origin: ingress,
-      }, callId);
+      }, callId, deadlineMs);
       if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
       // Raw tools never offer "always allow" (no alwaysAllowable); a stray
       // 'always' is treated as 'once'. Rule writing is not done here.
@@ -1095,8 +1115,9 @@ async function callTool(
       if (stoppedMeanwhile) return trail.refuse('halted', stoppedMeanwhile);
       if (!(await trail.executing())) return trail.refuse('audit_failed', { ok: false, error: RAW_AUDIT_FAILED_ERROR });
       if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
+      const timeoutMs = rawCommandTimeoutMs(args.timeoutMs, deadlineMs, Date.now());
+      if (timeoutMs === null) return trail.refuse('expired', { ok: false, error: RAW_EXPIRED_ERROR });
       try {
-        const timeoutMs = typeof args.timeoutMs === 'number' ? args.timeoutMs : 30_000;
         const result = await runMcpCommand(full, timeoutMs, callId, ingress);
         if (result.halted) return trail.done('halted', { ok: false, error: result.started ? STOP_ALL_KILLED_ERROR : STOP_ALL_ERROR, code: 'halted' });
         return trail.done(result.exitCode === 0 ? 'ok' : 'failed', { ok: true, data: { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode } });
@@ -1150,7 +1171,7 @@ async function callTool(
           t('mcp.approval_effect_overwrite'),
         ],
         origin: ingress,
-      }, callId);
+      }, callId, deadlineMs);
       if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
       // Raw tools never offer "always allow" (no alwaysAllowable); a stray
       // 'always' is treated as 'once'. Rule writing is not done here.
@@ -3605,12 +3626,13 @@ async function processRequestFile(name: string): Promise<void> {
       // A raw tool reaches requests/ only by the native raw consumer's handoff
       // (it routes ONCE per callId: run natively, or hand here). Its token is
       // consumed first, so a copied signed request (native owns or ran the
-      // original) is never run here too. No deadline: as before, the call
-      // waits for the tap.
+      // original) is never run here too. The dialog ends before the server
+      // stops waiting (RESULT_TIMEOUT_MS = TYPED_REQUEST_DEADLINE_MS).
       if (!(await consumeHandoffToken(request.callId, request.receivedAtMs))) {
         logError('MCPBridge', `rejected raw request file ${name} (no valid handoff token)`);
         return;
       }
+      deadlineMs = request.receivedAtMs + TYPED_REQUEST_DEADLINE_MS;
     } else if (TYPED_REQUEST_TOOLS.has(request.tool)) {
       // A typed op reaches requests/ only by the native consumer's handoff
       // (PR 6). Its single-use token is consumed first, so a copied signed

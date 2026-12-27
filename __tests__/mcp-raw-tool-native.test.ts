@@ -102,6 +102,33 @@ it('a handed-off call nobody picks up is answered at once, and only by the side 
   expect(body.slice(0, body.indexOf('"not_attended"'))).toMatch(/catch \(e: Exception\) \{\n\s+return/);
 });
 
+it('asking the owner while Shelly is closed only opens Shelly: it never runs, answers yes, or shows the command', () => {
+  const consumer = fs.readFileSync(path.join(KT_DIR, 'McpRawToolConsumer.kt'), 'utf8').replace(/\r\n/g, '\n');
+  const ask = consumer.slice(consumer.indexOf('private class ApprovalWait('), consumer.indexOf('private fun handOff('));
+  expect(ask).not.toMatch(/runSafely|runCommand|writeFile|execRaw|request\.args|whileMcpSkipOn/);
+  expect(ask).toContain('McpRawApprovalNotifier.post(app, request.tool, until - now)');
+  const notifier = fs.readFileSync(path.join(KT_DIR, 'McpRawApprovalNotifier.kt'), 'utf8');
+  expect(notifier).not.toMatch(/addAction|args|command:|fullScreenIntent/i);
+  expect(consumer).toContain('approvalWaits.remove(id)?.let { closeApproval(it) }');
+  for (const dir of ['values', 'values-ja']) {
+    const xml = fs.readFileSync(path.join(ROOT, 'modules/terminal-emulator/android/src/main/res', dir, 'mcp_approval_strings.xml'), 'utf8');
+    for (const key of ['channel_name', 'channel_description', 'body_command', 'body_write']) expect(xml).toContain(`name="mcp_raw_approval_${key}"`);
+  }
+});
+
+it('RN clamps an approved command to the client deadline exactly like native', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const src = fs.readFileSync(path.join(ROOT, 'lib/mcp-server-bridge.ts'), 'utf8');
+  const kt = fs.readFileSync(path.join(KT_DIR, 'McpRawToolDecision.kt'), 'utf8');
+  const body = /export function rawCommandTimeoutMs\([^)]*\)[^{]*\{([\s\S]*?)\r?\n\}/.exec(src)![1];
+  const clamp = new Function('requested', 'deadlineMs', 'nowMs', body) as (r: unknown, d: number, n: number) => number | null;
+  expect(clamp(undefined, 100_000, 0)).toBe(30_000);
+  expect(clamp(500_000, 1_000_000, 0)).toBe(90_000);
+  expect(clamp(20_000, 100_000, 90_000)).toBe(7_000);
+  expect(clamp(20_000, 100_000, 97_000)).toBeNull();
+  for (const c of ['DEFAULT_TIMEOUT_MS = 30_000L', 'MAX_TIMEOUT_MS = 90_000L', 'DEADLINE_MARGIN_MS = 3_000L', 'MIN_RUN_MS = 1_000L']) expect(kt).toContain(c);
+});
+
 describe('gate helper (lib/mcp-raw-gate.ts, bundled for native)', () => {
   const policy = { text: null, sealOk: true };
   const runCases = [
