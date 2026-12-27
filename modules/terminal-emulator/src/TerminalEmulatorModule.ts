@@ -639,6 +639,12 @@ declare class TerminalEmulatorModuleType extends NativeModule {
    */
   startMCPServer(token: string, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean, listenScope: 'device' | 'tailscale' | 'network', bridgeKey: string): Promise<boolean>;
   /**
+   * Keeps a server that already runs with exactly these settings (and whose
+   * auto-start mirror says the same) and resolves its bridge key; null when it
+   * must be started with startMCPServer instead. Never log the key.
+   */
+  adoptMCPServer?(token: string, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean, listenScope: 'device' | 'tailscale' | 'network'): Promise<string | null>;
+  /**
    * Non-identifying device status for the MCP `device_status` tool
    * (DeviceStatusBridge.mcpDeviceStatus): battery, thermal, memory, storage,
    * app version, uptimes, plus capturedAtMs. A section the device can't

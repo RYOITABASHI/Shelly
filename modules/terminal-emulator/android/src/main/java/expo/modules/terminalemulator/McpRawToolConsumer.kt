@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.FileObserver
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import android.os.ParcelFileDescriptor
 import android.system.Os
 import android.system.OsConstants
@@ -80,6 +81,8 @@ import org.json.JSONObject
  */
 class McpRawToolConsumer(context: Context, private val bridgeKey: String, private val token: String) {
     companion object {
+        /** elapsedRealtime of the last time a raw call brought Shelly to the front; 0 = never. Survives a consumer change. */
+        private val lastForegroundAt = java.util.concurrent.atomic.AtomicLong(0L)
         private const val TAG = "McpRawToolConsumer"
         private const val RESCAN_MS = 5_000L
         private const val STOP_JOIN_MS = 3_000L
@@ -248,6 +251,7 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
                 finished = !t.isAlive
             }
         }
+        for (id in approvalWaits.keys.toList()) approvalWaits.remove(id)?.let { closeApproval(it) }
         if (clearPending && finished) clearPending(app)
         Log.i(TAG, "stopped clearPending=$clearPending finished=$finished")
     }
@@ -427,31 +431,33 @@ class McpRawToolConsumer(context: Context, private val bridgeKey: String, privat
                 return handOff(request, name, claimed, event)
             }
         }
+        if (stopped) { // stop() may have closed the waits before this one was shown
+            approvalWaits.remove(request.callId)
+            return closeApproval(w)
+        }
         audit("mcp_raw_tool_approval_shown", null, request.principal, if (w.notified) "notification" else "foreground", event)
         Log.i(TAG, "${request.tool} needs the tap: shown by ${if (w.notified) "notification" else "foreground"}, waiting for RN")
         pollApproval(w)
     }
 
-    /** True when the overlay is up and Shelly's activity was started. Holds the one presentation slot meanwhile. */
+    /**
+     * True when the overlay is up and Shelly's activity was started. At most
+     * once per FOREGROUND_COOLDOWN_MS, so a looping client cannot keep pulling
+     * Shelly over what the owner is doing (a notification then), and never
+     * over another approval that is on screen. The presentation slot itself
+     * is not taken: it belongs to the approvals that are shown natively.
+     */
     private fun bringToFront(w: ApprovalWait): Boolean {
-        val id = w.request.callId
         try {
-            if (McpApprovalForeground.blocker(app) != null) return false
-            if (!IngressHaltCoordinator.acquire(app, id, w.overlayUntilMs)) return false
-            val lease = IngressHaltCoordinator.leaseFor(id) ?: return false
-            val release = { IngressHaltCoordinator.teardown(id, lease = lease) }
+            if (IngressHaltCoordinator.presenting() || McpApprovalForeground.blocker(app) != null) return false
+            val now = SystemClock.elapsedRealtime()
+            val last = lastForegroundAt.get()
+            if (!McpRawToolDecision.mayBringToFront(last, now) || !lastForegroundAt.compareAndSet(last, now)) return false
             val overlay = McpApprovalForeground.show(
                 app, w.overlayUntilMs,
-                canPresent = { IngressHaltCoordinator.owns(id) },
-                onFailureTeardown = release,
-            )
-            if (overlay == null) {
-                release()
-                return false
-            }
-            val close = { McpApprovalForeground.hide(overlay, release) }
-            w.closeOverlay = close
-            IngressHaltCoordinator.onClose(id, close)
+                canPresent = { !stopped && approvalWaits.containsKey(w.request.callId) && !IngressHaltCoordinator.presenting() },
+            ) ?: return false
+            w.closeOverlay = { McpApprovalForeground.hide(overlay) }
             return true
         } catch (e: Exception) {
             Log.w(TAG, "bringing Shelly to the front failed type=${e.javaClass.simpleName}")

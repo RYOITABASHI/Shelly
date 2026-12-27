@@ -197,6 +197,58 @@ function setPersisted(settings: Record<string, unknown>): void {
   noteSettingsLoaded(settings);
 }
 
+describe('opening Shelly while the server already runs (an approval notification was tapped)', () => {
+  const KEY = 'ab'.repeat(32);
+  const T = 'T'.repeat(43);
+  const on = { exec: true, readTerminal: false, diagnostics: false, typedOps: false, listenScope: 'device', token: T };
+  let adopt: jest.Mock;
+  const bridge = jest.requireMock('@/lib/mcp-server-bridge');
+
+  beforeEach(() => {
+    // Mirrors McpServerSupervisor.adoptFromApp: the key only on an exact match.
+    adopt = jest.fn(async (token: string, exec: boolean, readTerminal: boolean, diagnostics: boolean, typedOps: boolean, listenScope: string) => {
+      const asked = JSON.stringify({ exec, readTerminal, diagnostics, typedOps, listenScope, token });
+      const { token: rt, ...rest } = native.running ?? { token: '' };
+      return JSON.stringify({ ...rest, token: rt }) === asked && JSON.stringify(native.mirror) === asked ? KEY : null;
+    });
+    (native as Record<string, unknown>).adoptMCPServer = adopt;
+    setPersisted({ mcpServerEnabled: true, mcpExecEnabled: true });
+    native.mirror = { ...on };
+    native.running = { ...on };
+  });
+  afterEach(() => { delete (native as Record<string, unknown>).adoptMCPServer; });
+
+  it('keeps it: nothing revoked, stopped or restarted, and RN uses its key', async () => {
+    await mount();
+    expect(revokePendingMCPRequests).not.toHaveBeenCalled();
+    expect(native.startMCPServer).not.toHaveBeenCalled();
+    expect(native.log).toEqual(['mirror:on exec=true read=false']);
+    expect(bridge.setMCPBridgeKey).toHaveBeenLastCalledWith(KEY);
+    expect(bridge.startMCPPoller).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['other switches', () => { native.running = { ...on, readTerminal: true }; }],
+    ['a broader mirror', () => { native.mirror = { ...on, readTerminal: true }; }],
+    ['another token', () => { native.running = { ...on, token: 'U'.repeat(43) }; }],
+    ['no server', () => { native.running = null; }],
+    ['a native error', () => { adopt.mockRejectedValue(new Error('x')); }],
+    ['a malformed key', () => { adopt.mockResolvedValue('zz'); }],
+  ])('%s: revokes and restarts as before', async (_name, arrange) => {
+    arrange();
+    await mount();
+    expect(revokePendingMCPRequests).toHaveBeenCalled();
+    expect(native.startMCPServer).toHaveBeenCalledTimes(1);
+    expect(native.running).toEqual(on);
+  });
+
+  it('restarts when the mirror could not be written (that also stops the server)', async () => {
+    native.setMCPAutostartMirror.mockResolvedValueOnce(false);
+    await mount();
+    expect(native.startMCPServer).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('bridge startup narrows the mirror before fallible token work (finding 3)', () => {
   it('fresh process, both permissions OFF, token READ fails: the old broader mirror is cleared', async () => {
     native.mirror = { exec: true, readTerminal: true, diagnostics: true, typedOps: true, listenScope: 'network', token: 'T'.repeat(43) }; // left by an earlier process

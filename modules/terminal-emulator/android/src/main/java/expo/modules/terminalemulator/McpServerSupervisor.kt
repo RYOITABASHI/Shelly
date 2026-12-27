@@ -20,7 +20,7 @@ import java.security.SecureRandom
  *    of McpServerService after the app process died. Settings and token come
  *    from McpAutostartStore (the Keystore-encrypted mirror RN writes); the
  *    bridge key is generated here and never leaves this process (not logged,
- *    not exposed to JS, passed to node on stdin by MCPBridge). Requests the
+ *    given to JS only by [adoptFromApp], passed to node on stdin by MCPBridge). Requests the
  *    headless server queues can therefore not be verified by anyone until RN
  *    starts; that is intended: exec / write need RN's approval UI and simply
  *    wait (and time out) while Shelly is not open — unless the owner turned
@@ -212,6 +212,35 @@ object McpServerSupervisor {
         }
         if (ok) ensureWatching(app)
         return ok
+    }
+
+    /**
+     * RN came up (app opened, or its root mounted again) while a server is
+     * already running with exactly this token, these switches and this listen
+     * scope, and the mirror says the same: keep it, and return its bridge key
+     * so RN can verify its requests. Restarting it instead would drop the
+     * client's open call, e.g. the run_command whose approval notification
+     * the owner just tapped. Null in every other case: RN then does the clean
+     * restart ([startFromApp]). RN already holds the token, so the key gives
+     * it nothing new; it is never logged.
+     */
+    fun adoptFromApp(context: Context, token: String, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, listenScope: String): String? {
+        val app = context.applicationContext
+        return synchronized(lock) {
+            val d = desired ?: return null
+            val scope = McpAutostartStore.normalizeListenScope(listenScope)
+            if (d.token != token || d.exec != exec || d.readTerminal != readTerminal || d.diagnostics != diagnostics ||
+                d.typedOps != typedOps || d.listenScope != scope) return null
+            if (!MCPBridge.isRunning() || MCPBridge.runningToken() != token) return null
+            if (!McpTokenFingerprintStore.matches(app, token)) return null
+            val m = McpAutostartStore.read(app) ?: return null
+            if (m.token != token || m.exec != exec || m.readTerminal != readTerminal || m.diagnostics != diagnostics ||
+                m.typedOps != typedOps || m.listenScope != scope) return null
+            generation += 1
+            desired = Desired(token, exec, readTerminal, diagnostics, typedOps, scope, d.bridgeKey, fromApp = true)
+            Log.i(TAG, "running MCP server kept by the app (was fromApp=${d.fromApp})")
+            d.bridgeKey
+        }
     }
 
     /** In-app stop, or the setting turned OFF. Returns whether listener exit was confirmed. */

@@ -736,11 +736,19 @@ class TerminalEmulatorModule : Module() {
         // (who may reach the port). bridgeKey: RN's per-start key
         // that signs queue requests (never logged). A server started headless
         // (boot / update) has a native key and is restarted here with RN's
-        // key ("adoption" = clean restart).
+        // key, unless adoptMCPServer below kept it.
         AsyncFunction("startMCPServer") { token: String, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, listenScope: String, bridgeKey: String ->
             val context = appContext.reactContext
                 ?: throw IllegalStateException("no react context")
             McpServerSupervisor.startFromApp(context, token, exec, readTerminal, diagnostics, typedOps, listenScope, bridgeKey)
+        }
+
+        // The bridge key of a server already running with exactly these
+        // settings, or null (then RN restarts it): McpServerSupervisor.adoptFromApp.
+        AsyncFunction("adoptMCPServer") { token: String, exec: Boolean, readTerminal: Boolean, diagnostics: Boolean, typedOps: Boolean, listenScope: String ->
+            val context = appContext.reactContext
+                ?: throw IllegalStateException("no react context")
+            McpServerSupervisor.adoptFromApp(context, token, exec, readTerminal, diagnostics, typedOps, listenScope)
         }
 
         // Device status for the MCP device_status tool (snapshot section,

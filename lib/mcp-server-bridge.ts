@@ -206,6 +206,19 @@ async function approveRawTool(
   return Date.now() > deadlineMs ? { decision: 'deny', timedOut: true } : answer;
 }
 
+const RAW_EXPIRED_ERROR = 'the request expired before it could run';
+
+/**
+ * How long an approved run_command may run: the client's value (default 30 s),
+ * ending 3 s before the client stops waiting; null when under 1 s is left.
+ * KEEP IN SYNC: McpRawToolDecision.effectiveTimeoutMs. Exported for tests.
+ */
+export function rawCommandTimeoutMs(requested: unknown, deadlineMs: number, nowMs: number): number | null {
+  const asked = typeof requested === 'number' && requested > 0 ? requested : 30_000;
+  const ms = Math.min(asked, 90_000, deadlineMs - nowMs - 3_000);
+  return ms >= 1_000 ? ms : null;
+}
+
 const RAW_AUDIT_FAILED_ERROR = 'not run: the audit line could not be written';
 
 /**
@@ -1102,8 +1115,9 @@ async function callTool(
       if (stoppedMeanwhile) return trail.refuse('halted', stoppedMeanwhile);
       if (!(await trail.executing())) return trail.refuse('audit_failed', { ok: false, error: RAW_AUDIT_FAILED_ERROR });
       if (epoch !== queueEpoch) return trail.refuse('revoked', { ok: false, error: REVOKED_ERROR });
+      const timeoutMs = rawCommandTimeoutMs(args.timeoutMs, deadlineMs, Date.now());
+      if (timeoutMs === null) return trail.refuse('expired', { ok: false, error: RAW_EXPIRED_ERROR });
       try {
-        const timeoutMs = typeof args.timeoutMs === 'number' ? args.timeoutMs : 30_000;
         const result = await runMcpCommand(full, timeoutMs, callId, ingress);
         if (result.halted) return trail.done('halted', { ok: false, error: result.started ? STOP_ALL_KILLED_ERROR : STOP_ALL_ERROR, code: 'halted' });
         return trail.done(result.exitCode === 0 ? 'ok' : 'failed', { ok: true, data: { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode } });

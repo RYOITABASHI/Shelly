@@ -41,6 +41,13 @@ class McpRawToolDecisionTest {
         }
     }
 
+    @Test
+    fun shellyIsBroughtToTheFrontAtMostOncePerCooldown() {
+        assertTrue(McpRawToolDecision.mayBringToFront(0L, 5L))
+        assertFalse(McpRawToolDecision.mayBringToFront(10L, 10L + McpRawToolDecision.FOREGROUND_COOLDOWN_MS - 1))
+        assertTrue(McpRawToolDecision.mayBringToFront(10L, 10L + McpRawToolDecision.FOREGROUND_COOLDOWN_MS))
+    }
+
     // ── Strings shared with TS ──
 
     @Test

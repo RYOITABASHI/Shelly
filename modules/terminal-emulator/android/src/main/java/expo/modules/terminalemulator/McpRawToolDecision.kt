@@ -85,6 +85,12 @@ object McpRawToolDecision {
     fun approvalWaitUntil(receivedAtMs: Long): Long =
         receivedAtMs + McpTypedOpDecision.MAX_REQUEST_AGE_MS - APPROVAL_RESERVE_MS
 
+    /** Shelly is brought to the front by itself at most this often; in between the owner gets the notification. */
+    const val FOREGROUND_COOLDOWN_MS = 120_000L
+
+    /** Both times are elapsedRealtime; [lastMs] 0 = never. */
+    fun mayBringToFront(lastMs: Long, nowMs: Long): Boolean = lastMs == 0L || nowMs - lastMs >= FOREGROUND_COOLDOWN_MS
+
     enum class ApprovalPoll { WAIT, HAND_OFF, HALTED, NOT_ANSWERED }
 
     /**
