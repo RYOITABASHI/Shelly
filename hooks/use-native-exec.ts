@@ -48,7 +48,7 @@ function shQuote(s: string): string {
   return `'${s.replace(/'/g, "'\\''")}'`;
 }
 
-export async function execCommand(command: string, timeoutMs?: number, lane?: 'long', ingressCallId?: string): Promise<ExecResult> {
+export async function execCommand(command: string, timeoutMs?: number, lane?: 'long' | 'approval', ingressCallId?: string): Promise<ExecResult> {
   logInfo('NativeExec', 'exec len=' + command.length);
   try {
     const result = await (ingressCallId

@@ -48,20 +48,27 @@ jest.mock('@/modules/terminal-emulator/src/TerminalEmulatorModule', () => ({
   },
 }));
 // POLICY-001 user rules: one keyword deny rule, already loaded (sealed).
+let mockPolicyCached = true;
 jest.mock('@/lib/agent-user-policy-store', () => ({
   getCachedUserPolicyPin: () => null,
-  getCachedUserPolicy: () => ({
+  getCachedUserPolicy: () => (!mockPolicyCached ? null : {
     unavailable: false,
     data: {
       rules: [{ id: 'r1', effect: 'deny', match: { keywords: ['payroll-export'] }, source: 'never touch payroll', createdAt: 0 }],
       trust: { allows: [], counts: {} },
     },
   }),
-  loadUserPolicy: jest.fn(),
+  loadUserPolicy: async (run: (cmd: string) => Promise<string>) => {
+    await run('read policy.json');
+    return { unavailable: false, data: { rules: [], trust: { allows: [], counts: {} } } };
+  },
 }));
 // Resolution output per write target (see resolveWriteTarget's script).
 let mockResolve: (script: string) => string = () => '';
-const mockExecCommand = jest.fn(async (cmd: string) => {
+// Set to hold every command in the serial lane, as the run-log sync does right after Shelly opens.
+let mockSerialLane: Promise<void> | null = null;
+const mockExecCommand = jest.fn(async (cmd: string, _timeoutMs?: number, lane?: string) => {
+  if (mockSerialLane && lane !== 'approval') await mockSerialLane;
   if (cmd.includes('RP_ANCESTOR')) return { stdout: mockResolve(cmd), stderr: '', exitCode: 0 };
   return { stdout: 'ran', stderr: '', exitCode: 0 };
 });
@@ -163,6 +170,30 @@ describe('evaluateMcpCommand (pure)', () => {
     const plain = evaluateMcpCommand('ls -la', HOME, null);
     expect(plain.refused).toBe(false);
     expect(plain.summary).toMatch(/^(allow|gray): /);
+  });
+});
+
+describe('the dialog does not wait for the serial lane', () => {
+  let release: () => void;
+  beforeEach(() => {
+    mockPolicyCached = false;
+    mockSerialLane = new Promise((resolve) => { release = resolve; });
+  });
+  afterEach(() => {
+    release();
+    mockSerialLane = null;
+    mockPolicyCached = true;
+  });
+
+  it.each([
+    ['run_command', { command: 'ls -la' }],
+    ['write_file', { path: `${HOME}/notes.txt`, content: 'x' }],
+  ])('%s asks while another command still runs, and a refusal runs nothing', async (tool, args) => {
+    const { result, shown } = await call(tool, args, { approve: false });
+    expect(shown).not.toBeNull();
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('denied') });
+    expect(mockExecCommand.mock.calls.length).toBeGreaterThan(0);
+    expect(mockExecCommand.mock.calls.every((c) => c[2] === 'approval')).toBe(true);
   });
 });
 

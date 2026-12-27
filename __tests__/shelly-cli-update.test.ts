@@ -1374,11 +1374,20 @@ describe('execCommand and the Expo queue', () => {
   it('a timeout never picks the lane: only the name does', () => {
     expect(module).toContain('private val serial = Semaphore(1)');
     expect(module).toContain('private val long = Semaphore(2)');
-    expect(module).toContain('if (lane == "long") long else serial');
+    expect(module).toContain('private val approval = Semaphore(1)');
+    expect(module).toMatch(/when \(lane\) \{\n\s+"long" -> long\n\s+"approval" -> approval\n\s+else -> serial\n/);
     expect(module).not.toMatch(/timeoutMs >=|LONG_TIMEOUT/);
   });
 
-  it('only the CLI installer asks for the long lane, and only for install and auto', () => {
+  it('only the MCP bridge asks for the approval lane, in one read-only runner', () => {
+    const bridge = fs.readFileSync(path.join(root, 'lib/mcp-server-bridge.ts'), 'utf8');
+    expect(filesNaming(/execCommand\(.*, 'approval'\)/)).toEqual(['lib/mcp-server-bridge.ts']);
+    // The policy read and the first target check; the re-check after the tap stays in line.
+    expect(bridge.match(/beforeDialogRunner\b/g)).toHaveLength(3);
+    expect(bridge).toContain('const again = await resolveWriteTarget(targetPath, allowedRoots, shellRunner);');
+  });
+
+  const filesNaming = (pattern: RegExp): string[] => {
     const skip = new Set(['node_modules', '.git', 'android', '__tests__', 'docs', 'assets', 'build']);
     const hits: string[] = [];
     const walk = (dir: string) => {
@@ -1389,13 +1398,17 @@ describe('execCommand and the Expo queue', () => {
         } else if (/\.tsx?$/.test(name)) {
           const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
           for (const line of lines) {
-            if (/execCommand\(.*, 'long'\)/.test(line)) hits.push(path.relative(root, file).replace(/\\/g, '/'));
+            if (pattern.test(line)) hits.push(path.relative(root, file).replace(/\\/g, '/'));
           }
         }
       }
     };
     for (const dir of ['app', 'components', 'hooks', 'lib', 'store']) walk(path.join(root, dir));
-    expect(hits).toEqual(['lib/managed-cli-update.ts', 'lib/managed-cli-update.ts']);
+    return hits;
+  };
+
+  it('only the CLI installer asks for the long lane, and only for install and auto', () => {
+    expect(filesNaming(/execCommand\(.*, 'long'\)/)).toEqual(['lib/managed-cli-update.ts', 'lib/managed-cli-update.ts']);
   });
 });
 

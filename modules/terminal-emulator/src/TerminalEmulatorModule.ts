@@ -141,8 +141,8 @@ declare class TerminalEmulatorModuleType extends NativeModule {
    *  older ones are recorded as missed and re-armed. Resolves true when the
    *  service start was accepted. Optional: absent on builds without it. */
   reconcileAgentSchedules?(): Promise<boolean>;
-  /** `lane: 'long'` is for the CLI installer only; everything else runs one at a time. See ExecLanes. */
-  execCommand(command: string, timeoutMs?: number, lane?: 'long', ingressCallId?: string): Promise<{ exitCode: number; stdout: string; stderr: string }>;
+  /** `lane: 'long'` is for the CLI installer only, `'approval'` for the read-only checks before an MCP approval dialog; everything else runs one at a time. See ExecLanes. */
+  execCommand(command: string, timeoutMs?: number, lane?: 'long' | 'approval', ingressCallId?: string): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   readDir(path: string): Promise<string>;
   getHomeDir(): Promise<string>;
   getAppVersionInfo(): Promise<{ packageName: string; versionName: string; versionCode: number }>;
