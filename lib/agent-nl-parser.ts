@@ -387,6 +387,24 @@ export interface ParsedTime {
 // plural extractTimes() call them, so JP/EN AM-PM arithmetic can never drift
 // between the two paths.
 
+/** "夜2時" / "every night at 2" is 02:00, not 14:00: past midnight people keep
+ *  saying "night". 12 is midnight, 0-4 stay as they are, 5-11 are PM. */
+function nightHour(hour: number): number {
+  if (hour === 12) return 0;
+  return hour >= 5 && hour < 12 ? hour + 12 : hour;
+}
+
+const EN_NIGHTLY_RE = /\b(?:every|each)\s*night\b|\bnightly\s+at\b/i;
+const EN_EVERY_EVENING_RE = /\b(?:every|each)\s*evening\b/i;
+
+/** An EN hour without am/pm, read in the light of "every night / evening". */
+function withEnRecurringContext(t: ParsedTime, hasMeridiem: boolean, text: string): ParsedTime {
+  if (hasMeridiem) return t;
+  if (EN_NIGHTLY_RE.test(text)) return { ...t, hour: nightHour(t.hour) };
+  if (EN_EVERY_EVENING_RE.test(text) && t.hour > 0 && t.hour < 12) return { ...t, hour: t.hour + 12 };
+  return t;
+}
+
 /** Interpret a match of the JP `(meridiem)? N時 (半|M分)?` pattern. */
 function interpretJpMatch(match: RegExpMatchArray): ParsedTime | null {
   let hour = parseInt(match[2], 10);
@@ -394,7 +412,9 @@ function interpretJpMatch(match: RegExpMatchArray): ParsedTime | null {
   if (match[3] === '半') minute = 30;
   else if (match[4] !== undefined) minute = parseInt(match[4], 10);
   const meridiem = match[1];
-  if ((meridiem === '午後' || meridiem === '夜' || meridiem === '夕方' || meridiem === '晩' || meridiem === '昼') && hour < 12) {
+  if (meridiem === '夜' || meridiem === '晩') {
+    hour = nightHour(hour);
+  } else if ((meridiem === '午後' || meridiem === '夕方' || meridiem === '昼') && hour < 12) {
     // 昼1時=13:00 … 昼3時=15:00; 昼12時 stays 12:00 (guarded by hour < 12).
     hour += 12;
   } else if ((meridiem === '午前' || meridiem === '朝' || meridiem === '深夜') && hour === 12) {
@@ -447,7 +467,7 @@ function extractTime(text: string): ParsedTime | null {
   const m = at || colon;
   if (m) {
     const t = interpretEnHourMinuteMatch(m);
-    if (t) return t;
+    if (t) return withEnRecurringContext(t, !!m[3], text);
   } else if (meridiemOnly) {
     const t = interpretEnMeridiemOnlyMatch(meridiemOnly);
     if (t) return t;
@@ -487,11 +507,11 @@ function extractTimes(text: string): ParsedTime[] {
   }
   for (const m of text.matchAll(new RegExp(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/.source, 'gi'))) {
     const t = interpretEnHourMinuteMatch(m);
-    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 1, time: t });
+    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 1, time: withEnRecurringContext(t, !!m[3], text) });
   }
   for (const m of text.matchAll(new RegExp(/\b(\d{1,2}):(\d{2})\s*(am|pm)?\b/.source, 'gi'))) {
     const t = interpretEnHourMinuteMatch(m);
-    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 2, time: t });
+    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 2, time: withEnRecurringContext(t, !!m[3], text) });
   }
   for (const m of text.matchAll(new RegExp(/\b(\d{1,2})\s*(am|pm)\b/.source, 'gi'))) {
     const t = interpretEnMeridiemOnlyMatch(m);
@@ -891,7 +911,13 @@ export function detectOneShotSchedule(text: string): OneShotDetection | null {
 
   let { hour } = tm.time;
   const { minute } = tm.time;
-  if (!tm.explicitMeridiem && hour < 12 && PM_CONTEXT_RE.test(text)) hour += 12;
+  const nightContext = /\b(?:tonight|night)\b|今夜|今晩|(?:夜|晩)の?\s*\d/i.test(text);
+  if (!tm.explicitMeridiem) {
+    if (nightContext) hour = nightHour(hour);
+    else if (hour < 12 && PM_CONTEXT_RE.test(text)) hour += 12;
+  }
+  // "明日の夜2時" is the small hours that follow tomorrow's night.
+  if (nightContext && hour <= 4 && dayOffset !== null && !/\bam\b|午前|深夜/i.test(text)) dayOffset += 1;
 
   return {
     schedule: encodeAtOneShot(hour, minute, dayOffset),
@@ -1098,7 +1124,7 @@ export function parseSchedule(text: string): ScheduleResult {
   const dailyMarker =
     /毎日|毎朝|毎晩|毎夕|日次/.test(text) ||
     dailyOnce ||
-    /\b(every\s*day|everyday|daily|each\s+day|once\s+a\s+day|every\s*morning|every\s*evening|every\s*night)\b/.test(
+    /\b(every\s*day|everyday|daily|each\s+day|once\s+a\s+day|every\s*morning|every\s*evening|every\s*night|nightly(?=\s+at\b))\b/.test(
       lower,
     );
 
