@@ -9,20 +9,20 @@
  * extension types can be added in one place.
  *
  * The target pane is always made visible first: an existing pane is
- * focused (promoting the preset / un-maximizing as needed), otherwise one
+ * focused (promoting the preset as needed), otherwise one
  * is added — or, when the 4-pane grid is full, a non-terminal slot is
  * repurposed. Earlier versions called openMarkdownFile directly, which
  * returned silently when no MarkdownPane was mounted, so "↗ Open <file>.md"
  * links on agent completion notices did nothing for users without a
  * Markdown pane already open. If nothing can be shown we toast instead of
- * silently no-op'ing.
+ * silently no-op'ing. If one pane fills the screen, the viewer fills it too.
  */
 
 import { ToastAndroid } from 'react-native';
 import { openMarkdownFile } from '@/components/panes/MarkdownPane';
 import { usePreviewStore } from '@/store/preview-store';
 import { useMultiPaneStore } from '@/hooks/use-multi-pane';
-import { ensurePaneByTab } from '@/lib/pane-focus';
+import { ensureViewerPane } from '@/lib/pane-focus';
 import { t } from '@/lib/i18n';
 import { logInfo } from '@/lib/debug-logger';
 
@@ -51,7 +51,7 @@ export async function openFile(path: string): Promise<void> {
   const ext = getExtension(path);
 
   if (MARKDOWN_EXTS.has(ext)) {
-    if (!ensurePaneByTab('markdown')) {
+    if (!ensureViewerPane('markdown')) {
       toastCannotOpen(path);
       return;
     }
@@ -73,7 +73,7 @@ export async function openFile(path: string): Promise<void> {
     // The focused terminal pane hosts the inline preview (split on wide,
     // overlay on compact) once isOpen flips.
     store.openPreview();
-  } else if (!ensurePaneByTab('preview')) {
+  } else if (!ensureViewerPane('preview')) {
     toastCannotOpen(path);
     return;
   } else {

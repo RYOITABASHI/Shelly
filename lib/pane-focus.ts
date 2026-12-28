@@ -15,8 +15,9 @@
  * (bug: terminal `@agent` registration used to skip the mandatory confirm
  * flow entirely — see that file's onBlockCompleted) is the second caller.
  */
+import { Dimensions } from 'react-native';
 import { logInfo } from '@/lib/debug-logger';
-import { PRESET_CAPACITY, useMultiPaneStore, type PaneTab, type PresetId } from '@/hooks/use-multi-pane';
+import { PRESET_CAPACITY, resolveSinglePaneSlot, useMultiPaneStore, type PaneTab, type PresetId } from '@/hooks/use-multi-pane';
 import { usePaneStore } from '@/store/pane-store';
 
 function visiblePresetForSlot(currentPreset: PresetId, slotIndex: number): PresetId {
@@ -110,5 +111,28 @@ export function ensurePaneByTab(tab: FocusableTab): boolean {
   const isViewer = tab === 'preview' || tab === 'markdown';
   setSlotTab(pick as 0 | 1 | 2 | 3, tab, isViewer ? replaced.returnTab ?? replaced.tab : null);
   focusExistingSlot(pick);
+  return true;
+}
+
+/** Below this width (dp) one pane at a time fills the screen (use-device-layout's "wide"). */
+const WIDE_DP = 600;
+
+/**
+ * ensurePaneByTab for a file viewer. When one pane fills the screen (maximized,
+ * or the one-pane preset on a phone), the viewer fills it too, and closing the
+ * viewer brings that pane back.
+ */
+export function ensureViewerPane(tab: 'markdown' | 'preview'): boolean {
+  const { slots, focusedSlot, maximizedSlot, preset } = useMultiPaneStore.getState();
+  const maximized = maximizedSlot === null ? null : slots[maximizedSlot];
+  const viaPreset = !maximized && preset === 'p1' && Dimensions.get('window').width < WIDE_DP;
+  const covered = maximized ?? (viaPreset ? slots[resolveSinglePaneSlot(slots, focusedSlot)] : null);
+  if (!ensurePaneByTab(tab)) return false;
+  if (!covered) return true;
+  const after = useMultiPaneStore.getState();
+  const viewer = after.focusedSlot;
+  // The viewer was already the full-screen pane: keep what it covers.
+  const returnFullId = covered.tab === tab ? covered.returnFullId : covered.id;
+  after.showViewerFull(viewer, returnFullId, viaPreset);
   return true;
 }
