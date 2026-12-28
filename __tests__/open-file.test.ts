@@ -95,7 +95,7 @@ describe('openFile — markdown', () => {
     await openFile('/home/out/first.md');
 
     const { slots, focusedSlot } = useMultiPaneStore.getState();
-    expect(slots[2]).toEqual({ id: 'pane-browser', tab: 'markdown' });
+    expect(slots[2]).toEqual({ id: 'pane-browser', tab: 'markdown', returnTab: 'browser' });
     expect(focusedSlot).toBe(2);
     expect(slots[0]?.tab).toBe('terminal');
     expect(slots[1]?.tab).toBe('ai');
@@ -118,6 +118,30 @@ describe('openFile — markdown', () => {
 });
 
 describe('openFile — non-markdown', () => {
+  it('borrows the other chat pane when all four are in use, and closing gives it back', async () => {
+    const before: [Slot, Slot, Slot, Slot] = [
+      { id: 't1', tab: 'terminal', sessionId: 's1' },
+      { id: 'ai1', tab: 'ai' },
+      { id: 't2', tab: 'terminal', sessionId: 's2' },
+      { id: 'ai2', tab: 'ai' },
+    ];
+    setLayout('p4', before, 1);
+    await openFile('/home/hello/cafe.html');
+    expect(useMultiPaneStore.getState().slots[3]).toEqual({ id: 'ai2', tab: 'preview', returnTab: 'ai' });
+    await openFile('/home/hello/notes.md');
+    expect(useMultiPaneStore.getState().slots[3]?.tab).toBe('preview');
+
+    useMultiPaneStore.getState().removePane('ai2');
+    expect(useMultiPaneStore.getState().slots[3]).toEqual({ id: 'ai2', tab: 'ai' });
+  });
+
+  it('removes a viewer whose slot was changed by hand', () => {
+    setLayout('p2h', [{ id: 'a', tab: 'ai' }, { id: 'b', tab: 'preview', returnTab: 'ai' }, null, null], 0);
+    useMultiPaneStore.getState().setLeafTab('b', 'markdown');
+    useMultiPaneStore.getState().removePane('b');
+    expect(useMultiPaneStore.getState().slots.filter(Boolean)).toHaveLength(1);
+  });
+
   it('adds a Preview pane on the Code tab when no preview pane / focused terminal exists', async () => {
     setLayout('p1', [{ id: 'pane-ai', tab: 'ai' }, null, null, null], 0);
     await openFile('/home/src/app.ts');

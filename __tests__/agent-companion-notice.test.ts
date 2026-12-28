@@ -164,6 +164,21 @@ describe('agent completion notice preview strips markdown', () => {
   });
 });
 
+describe('offerMadeFile', () => {
+  it('adds the link to the notice already posted for that run', async () => {
+    const { offerMadeFile } = require('@/lib/agent-companion-notice');
+    const page = `/data/user/0/dev.shelly.terminal/files/home/hello/cafe.html`;
+    const log = { agentId: 'maker', timestamp: 1_000_000_000, status: 'success', outputPreview: 'ok', durationMs: 60_000, toolUsed: 'codex' } as const;
+    useAgentStore.setState({
+      agents: [{ id: 'maker', name: 'Maker', prompt: '~/hello/cafe.html', workspaceRoot: `/data/user/0/dev.shelly.terminal/files/home/hello` }] as never,
+    });
+    expect(postAgentCompanionNotice(log, 'Maker', 'Done.')).toBe(true);
+    await offerMadeFile(log, '/data/user/0/dev.shelly.terminal/files/home', async () => `999990 ${page}\n`);
+    const { messages } = useAIPaneStore.getState().conversations[COMPANION_CONVERSATION_KEY];
+    expect(messages.at(-1)?.openFileOffer).toEqual({ path: page });
+  });
+});
+
 describe('runResultFallbackKey', () => {
   it.each([
     ['error', 'agentplan.run_now_error'],

@@ -55,6 +55,7 @@ import { useAgentChatStore, type AgentChatSession } from '@/store/agent-chat-sto
 import { useAgentStore } from '@/store/agent-store';
 import {
   AgentRunLogNoticeTracker,
+  offerMadeFile,
   postAgentCompanionNotice,
   postAgentHandoffDigest,
   postSeededAgentsOffNotice,
@@ -824,6 +825,7 @@ export default function RootLayout() {
           const refusedNote = await readRefusedCommandsNote(log, runNativeShell);
           if (disposed) return;
           postAgentCompanionNotice(log, agentName, t(runResultFallbackKey(log.status)), refusedNote);
+          void offerMadeFile(log, getHomePath(), runNativeShell);
           // Unattended multi-step runs: replay the log's per-step records as
           // one hand-off digest in the agent's own thread (lib/agent-handoff.ts).
           // Own try/catch: a narration failure must never skip the remaining

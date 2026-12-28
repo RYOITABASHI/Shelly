@@ -3,6 +3,7 @@ import { useAgentStore } from '@/store/agent-store';
 import type { AgentRunLog, ChatMessage } from '@/store/types';
 import { buildHandoffDigest, type HandoffTranslate } from '@/lib/agent-handoff';
 import { logInfo } from '@/lib/debug-logger';
+import { findMadeFile } from '@/lib/agent-made-file';
 import { agentRunOpenPath } from '@/lib/agent-run-output';
 import { markdownToPlainPreview } from '@/lib/markdown-plain';
 import { stopMessageKey } from '@/lib/agent-stop-message';
@@ -79,6 +80,22 @@ export function postAgentCompanionNotice(
     buildAgentCompanionNotice(log, agentName, fallbackText, note),
   );
   return true;
+}
+
+/** Put an Open link under the posted result when the run made a file. The link follows the notice, so it never delays it. */
+export async function offerMadeFile(
+  log: AgentRunLog | undefined,
+  homePath: string,
+  run: (command: string, timeoutMs: number) => Promise<string>,
+): Promise<void> {
+  if (!log) return;
+  const agent = useAgentStore.getState().agents.find((item) => item.id === log.agentId);
+  const path = await findMadeFile(agent, log, homePath, run);
+  if (!path) return;
+  const store = useAIPaneStore.getState();
+  const runIdentity = agentRunLogIdentity(log);
+  const message = store.conversations[COMPANION_CONVERSATION_KEY]?.messages.find((item) => item.agentRunLogId === runIdentity);
+  if (message && !message.openFileOffer) store.updateMessage(COMPANION_CONVERSATION_KEY, message.id, { openFileOffer: { path } });
 }
 
 /** Sidebar attended-run success hook: surface the latest log synchronized by runAgentNow. */
