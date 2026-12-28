@@ -31,4 +31,30 @@ describe('hours said together with "night"', () => {
   ])('%s → %s', (text, expected) => {
     expect(parseSchedule(`${text} run the check`).schedule).toBe(expected);
   });
+
+  it.each([
+    ['毎週金曜の夜2時に確認して', '0 2 * * 6'],
+    ['毎週土曜の夜12時に確認して', '0 0 * * 0'],
+    ['毎週金曜の夜9時に確認して', '0 21 * * 5'],
+    ['every Friday night at 11, check the logs', '0 23 * * 5'],
+    ['every Friday night at 2, check the logs', '0 2 * * 6'],
+  ])('weekly: %s → %s', (text, expected) => {
+    expect(parseSchedule(text).schedule).toBe(expected);
+  });
+
+  // The night word belongs to another time or to the task.
+  it.each([
+    ['every morning at 7 and every night at 11, check the logs', '0 7,23 * * *'],
+    ['every morning at 7, check the backup that runs every night', '0 7 * * *'],
+    ['every day at 9, summarize the job that runs every night', '0 9 * * *'],
+    ['every evening at 6 and every morning at 7 write', '0 7,18 * * *'],
+    ['今日12時に今晩の献立を考えて', '@at 12:00'],
+    ['明日12時に、今夜の予定をまとめて', '@at 12:00 +1'],
+    ["tomorrow at 12, summarize last night's alerts", '@at 12:00 +1'],
+    ["tomorrow at 9, summarize last night's alerts", '@at 9:00 +1'],
+    ['明日10時に、昨夜2時のエラーを調べて', '@at 10:00 +1'],
+    ['明日2時に、夜8時の会議の準備をして', '@at 2:00 +1'],
+  ])('not a night hour: %s → %s', (text, expected) => {
+    expect(parseSchedule(text).schedule).toBe(expected);
+  });
 });

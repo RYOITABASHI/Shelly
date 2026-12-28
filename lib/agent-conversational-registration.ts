@@ -71,7 +71,7 @@ import type { ParsedAgentDraft } from './agent-nl-parser';
 // normalization is deterministic code's job).
 import { manualScheduleLabel, normalizeBrowserPaneUrl, parseSchedule } from './agent-nl-parser';
 import type { AgentAction, SocialConnectorMeta } from '@/store/types';
-import { localAgentToolForSteps, suggestToolForDraft, toolChoiceToLabel } from './agent-tool-router';
+import { localAgentToolForSteps, soleCliSuggestion, suggestToolForDraft, toolChoiceToLabel } from './agent-tool-router';
 // Reused verbatim, NOT re-implemented: this is the one deterministic
 // destination resolver in the codebase, and a mirrored copy here would
 // silently drift from detectSocialPost()'s own matching rules the first time
@@ -1705,6 +1705,14 @@ export function mergeConversationalExtractionIntoDraft(
       m.tool = allLocal.tool;
       m.toolLabel = allLocal.label ?? toolChoiceToLabel(allLocal.tool);
     }
+    m.toolExplicit = true;
+  }
+
+  const soleCli = touched && !allLocal ? soleCliSuggestion(merged.orchestrationSteps, draft.rawText) : undefined;
+  if (soleCli) {
+    const m = next();
+    m.tool = soleCli.tool;
+    m.toolLabel = soleCli.label ?? toolChoiceToLabel(soleCli.tool);
     m.toolExplicit = true;
   }
 

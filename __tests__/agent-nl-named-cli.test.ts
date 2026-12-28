@@ -9,12 +9,16 @@ describe('the CLI named in the request does the whole job', () => {
     ['毎晩2時に、Codexで ~/projects/demo のテストを実行して、失敗を教えて', CODEX],
     ['毎朝8時に、Claude Codeで ~/projects/demo のテストを実行して、失敗したら教えて', CLAUDE],
     ['Codexで ~/projects/demo のテストを実行して、結果を報告して', CODEX],
+    ['毎晩2時に、Codexで ~/demo の main と feature を比較して、結果を教えて', CODEX],
+    ['Codexに ~/demo のテストを実行させて、結果を教えて', CODEX],
+    ['every day at 9am, use Codex to compare ~/demo/a.txt with ~/demo/b.txt, then tell me what changed', CODEX],
+    ['Codex should run the tests in ~/demo, then tell me what failed', CODEX],
     ['every night at 2am, using Codex, run the tests in ~/projects/demo, then tell me what failed', CODEX],
   ])('%s → one prompt on that CLI', (text, tool) => {
     const d = parseAgentNL(text);
     expect(d.tool).toEqual(tool);
     expect(d.orchestrationSteps).toBeUndefined();
-    expect(d.prompt).toMatch(/教えて|報告して|tell me what failed/);
+    expect(d.prompt).toMatch(/教えて|報告して|tell me what/);
   });
 
   it('a further real step stays a step, on the same CLI', () => {
@@ -31,6 +35,13 @@ describe('the CLI named in the request does the whole job', () => {
     expect(parseAgentNL('ニュースを集めて、Codexで記事を直して').tool).not.toEqual(CODEX);
   });
 });
+
+it.each(['毎朝Codexの新機能を調べて、要約して', 'collect news about Codex, then summarize it'])(
+  'a CLI that is only the topic does not take over the agent: %s',
+  (text) => {
+    expect(parseAgentNL(text).tool).not.toEqual(CODEX);
+  },
+);
 
 describe('README first steps', () => {
   it.each([

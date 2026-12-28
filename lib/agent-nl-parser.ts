@@ -394,14 +394,30 @@ function nightHour(hour: number): number {
   return hour >= 5 && hour < 12 ? hour + 12 : hour;
 }
 
-const EN_NIGHTLY_RE = /\b(?:every|each)\s*night\b|\bnightly\s+at\b/i;
-const EN_EVERY_EVENING_RE = /\b(?:every|each)\s*evening\b/i;
+/** `nextDay`: said as "night" but past midnight, so it belongs to the calendar
+ *  day after the named one ("金曜の夜2時" is Saturday 02:00). */
+type MatchedTime = ParsedTime & { nextDay?: boolean };
 
-/** An EN hour without am/pm, read in the light of "every night / evening". */
-function withEnRecurringContext(t: ParsedTime, hasMeridiem: boolean, text: string): ParsedTime {
-  if (hasMeridiem) return t;
-  if (EN_NIGHTLY_RE.test(text)) return { ...t, hour: nightHour(t.hour) };
-  if (EN_EVERY_EVENING_RE.test(text) && t.hour > 0 && t.hour < 12) return { ...t, hour: t.hour + 12 };
+const EN_NIGHT_BEFORE_RE = /(?:\b(?:every|each)\s*(?:[a-z]+day\s+)?night|\bnightly)\s*,?\s*$/i;
+const EN_NIGHT_AFTER_RE = /^\s*,?\s*(?:every|each)\s*(?:[a-z]+day\s+)?night\b/i;
+const EN_EVENING_BEFORE_RE = /\b(?:every|each)\s*(?:[a-z]+day\s+)?evening\s*,?\s*$/i;
+const EN_EVENING_AFTER_RE = /^\s*,?\s*(?:every|each)\s*(?:[a-z]+day\s+)?evening\b/i;
+
+/** An EN hour without am/pm, read by the "every night / evening" attached to it.
+ *  Only the adjacent phrase counts: "every morning at 7, check the job that runs
+ *  every night" stays 07:00. */
+function withEnRecurringContext(t: ParsedTime, m: RegExpMatchArray, text: string): MatchedTime {
+  if (m[3]) return t;
+  const start = m.index ?? 0;
+  const before = text.slice(0, start);
+  const after = text.slice(start + m[0].length);
+  if (EN_NIGHT_BEFORE_RE.test(before) || EN_NIGHT_AFTER_RE.test(after)) {
+    const hour = nightHour(t.hour);
+    return { ...t, hour, ...(hour <= 4 ? { nextDay: true } : {}) };
+  }
+  if ((EN_EVENING_BEFORE_RE.test(before) || EN_EVENING_AFTER_RE.test(after)) && t.hour > 0 && t.hour < 12) {
+    return { ...t, hour: t.hour + 12 };
+  }
   return t;
 }
 
@@ -447,13 +463,13 @@ function interpretEnMeridiemOnlyMatch(match: RegExpMatchArray): ParsedTime | nul
 }
 
 /** Extract a time-of-day from JP or EN text. Returns null when none is found. */
-function extractTime(text: string): ParsedTime | null {
+function extractTime(text: string): MatchedTime | null {
   // JP: optional meridiem + N時 + (半 | M分)
   //   "午後8時半" "夜8時" "朝7時30分" "8時"
   const jp = text.match(/(午前|午後|朝|夜|夕方|晩|深夜|昼)?\s*(\d{1,2})\s*時\s*(半|(\d{1,2})\s*分)?/);
   if (jp) {
     const t = interpretJpMatch(jp);
-    if (t) return t;
+    if (t) return (jp[1] === '夜' || jp[1] === '晩') && t.hour <= 4 ? { ...t, nextDay: true } : t;
   }
 
   // EN/numeric. Ordered branches; a bare standalone number is NOT a time (ambiguous).
@@ -467,7 +483,7 @@ function extractTime(text: string): ParsedTime | null {
   const m = at || colon;
   if (m) {
     const t = interpretEnHourMinuteMatch(m);
-    if (t) return withEnRecurringContext(t, !!m[3], text);
+    if (t) return withEnRecurringContext(t, m, text);
   } else if (meridiemOnly) {
     const t = interpretEnMeridiemOnlyMatch(meridiemOnly);
     if (t) return t;
@@ -507,11 +523,11 @@ function extractTimes(text: string): ParsedTime[] {
   }
   for (const m of text.matchAll(new RegExp(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/.source, 'gi'))) {
     const t = interpretEnHourMinuteMatch(m);
-    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 1, time: withEnRecurringContext(t, !!m[3], text) });
+    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 1, time: withEnRecurringContext(t, m, text) });
   }
   for (const m of text.matchAll(new RegExp(/\b(\d{1,2}):(\d{2})\s*(am|pm)?\b/.source, 'gi'))) {
     const t = interpretEnHourMinuteMatch(m);
-    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 2, time: withEnRecurringContext(t, !!m[3], text) });
+    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 2, time: withEnRecurringContext(t, m, text) });
   }
   for (const m of text.matchAll(new RegExp(/\b(\d{1,2})\s*(am|pm)\b/.source, 'gi'))) {
     const t = interpretEnMeridiemOnlyMatch(m);
@@ -911,10 +927,15 @@ export function detectOneShotSchedule(text: string): OneShotDetection | null {
 
   let { hour } = tm.time;
   const { minute } = tm.time;
-  const nightContext = /\b(?:tonight|night)\b|今夜|今晩|(?:夜|晩)の?\s*\d/i.test(text);
+  // Only a night word attached to this very time counts; "今夜の献立" or "last
+  // night's alerts" elsewhere is what the task is about.
+  const nightContext =
+    /^(?:夜|晩)/.test(text.slice(tm.start)) ||
+    /(?:\btonight|\b(?:tomorrow|this)\s+night|今夜|今晩)\s*(?:の|,|、)?\s*$/i.test(text.slice(0, tm.start)) ||
+    /^\s*(?:tonight|tomorrow\s+night)\b/i.test(text.slice(tm.end));
   if (!tm.explicitMeridiem) {
     if (nightContext) hour = nightHour(hour);
-    else if (hour < 12 && PM_CONTEXT_RE.test(text)) hour += 12;
+    else if (hour < 12 && PM_CONTEXT_RE.test(text.replace(/\blast\s+night\b/gi, ''))) hour += 12;
   }
   // "明日の夜2時" is the small hours that follow tomorrow's night.
   if (nightContext && hour <= 4 && dayOffset !== null && !/\bam\b|午前|深夜/i.test(text)) dayOffset += 1;
@@ -1105,7 +1126,8 @@ export function parseSchedule(text: string): ScheduleResult {
     return { schedule: null, confident: false, label: '未設定（この周期は非対応・要選択）' };
   }
 
-  const time = extractTime(text);
+  const matchedTime = extractTime(text);
+  const time: ParsedTime | null = matchedTime && { hour: matchedTime.hour, minute: matchedTime.minute };
 
   // "1日1回 / 1日に1回 / 一日一回 / 1日1度" = once per day → daily. The leading "1日"
   // run is REQUIRED (no bare 日 alternative): that both rejects a DATE context
@@ -1158,7 +1180,7 @@ export function parseSchedule(text: string): ScheduleResult {
       if (re.test(lower)) dows.add(d);
     }
   }
-  const dowList = [...dows].sort((a, b) => a - b);
+  const dowList = [...dows].map((d) => (matchedTime?.nextDay ? (d + 1) % 7 : d)).sort((a, b) => a - b);
   if (dowList.length > 0) {
     const dowField = dowList.join(',');
     const dayLabel = dowList.map((d) => JP_DOW_LABEL[d]).join('・');
@@ -2906,9 +2928,12 @@ export function parseAgentNL(
     (explicitSteps.length >= 2
       ? tagStepsWithToolMentions(explicitSteps)
       : detectToolPinnedSteps(prompt || workText) ?? undefined);
+  // One step left = an ordinary single-prompt agent (the prompt keeps the
+  // clause) on the CLI that step was pinned to.
+  let foldedCli: ToolChoice | undefined;
   if (detectedSteps && detectedSteps.length >= 2) {
     const folded = foldReportBackClause(detectedSteps);
-    // One step left = an ordinary single-prompt agent; the prompt keeps the clause.
+    if (folded.length === 1 && typeof folded[0] !== 'string') foldedCli = folded[0].tool;
     detectedSteps = folded.length >= 2 ? folded : undefined;
   }
   // Drop a trailing pure-delivery step ("通知して") when the resolved action is
@@ -2977,11 +3002,13 @@ export function parseAgentNL(
   // suggestToolForDraft). rawText is checked too: derivePrompt may have
   // stripped the mention out of `prompt`. A ≥2-step chain keeps today's
   // agent-level routing (its clauses carry their own `.tool` pins).
-  const suggestion = suggestToolForDraft(prompt || rawText, {
-    mentionText: rawText,
-    orchestrated: !!orchestrationSteps && orchestrationSteps.length >= 2,
-    steps: orchestrationSteps,
-  });
+  const suggestion = foldedCli
+    ? { tool: foldedCli, label: toolChoiceToLabel(foldedCli), explicit: true }
+    : suggestToolForDraft(prompt || rawText, {
+        mentionText: rawText,
+        orchestrated: !!orchestrationSteps && orchestrationSteps.length >= 2,
+        steps: orchestrationSteps,
+      });
 
   // 2026-10-30: an utterance that names NO schedule at all defaults to a
   // manual-only agent instead of asking "いつ実行しますか？". Any partial
