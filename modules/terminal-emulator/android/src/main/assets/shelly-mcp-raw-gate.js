@@ -1576,16 +1576,29 @@ function isLoopbackOnlyNetworkCommand(command) {
   return hosts.every((h) => LOOPBACK_HOST_RE.test(h));
 }
 var QUOTED_CLOSING_TAG_RE = /(^|\s)(['"])<\/(?:html|head|body|title|main|section|article|header|footer|nav|div|p|ul|ol|li|h[1-6]|table|style|script|svg)>\2(?=\s|$)/gi;
-var SED_PRINT_PATTERN_RE = /((?:^|&&|\|\||[;|])\s*sed\s+-n\s+)(['"])\/[^/\s'"`$\\]+\/p\2(?=\s|$)/g;
+var SED_PRINT_PATTERN_RE = /((?:^|&&|\|\||[;|])\s*sed\s+-n\s+)(['"])\/[^/\s'"`$\\]+\/p\2(?=(?:[ \t]+[\w./~][\w./~-]*)*[ \t]*(?:$|&&|[;|]))/g;
 function withoutSearchPatterns(command) {
   return command.replace(QUOTED_CLOSING_TAG_RE, "$1''").replace(SED_PRINT_PATTERN_RE, "$1''");
 }
 var APP_HOME_PREFIX_RE = /^\/data\/(?:user\/\d+|data)\/[^/]+\/files\/home(?=\/)/;
 var HOME_REBIND_CHARS_RE = /[\n\r`\\<>(){}=]/;
+var HOME_READ_RE = /^\s*(?:cat|head|tail|grep|ls|stat|wc|file|diff)\s/;
+var PLAIN_HOME_PATH_RE = /^(?:~|\$HOME)(?:\/[\w.,@%+:\-\u0080-\uffff]+)+\/?$/;
 function homeExpander(command, workspaceRoot) {
   const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
-  if (!home || HOME_REBIND_CHARS_RE.test(command) || !isPureReadCommand(command)) return (p) => p;
-  return (p) => p.split("/").includes("..") ? p : p.replace(/^(?:~|\$HOME)(?=\/)/, () => home);
+  if (!home || HOME_REBIND_CHARS_RE.test(command)) return (p) => p;
+  if (!command.split(/\|\||&&|[|;&]/).every((s) => HOME_READ_RE.test(s))) return (p) => p;
+  return (p) => PLAIN_HOME_PATH_RE.test(p) && !p.split("/").includes("..") ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
+}
+function hidesParentSegment(path) {
+  if (path.includes("{") && /[{,](?:\/|~|\.\.(?:[/,}]|$))/.test(path.replace(/['"\\]/g, ""))) return true;
+  return path.split("/").some((segment) => {
+    if (segment === "..") return false;
+    const word = segment.replace(/['"\\]/g, "").replace(/\$(?:\{[^}]*\}|\w+|[@*#?!$-])/g, "");
+    const brace = /^([^{}]*)\{([^{}]*)\}([^{}]*)$/.exec(word);
+    if (brace && brace[2].split(",").some((alt) => `${brace[1]}${alt}${brace[3]}` === "..")) return true;
+    return word === ".." || /^(?:\.[?*[{]|[?*[{][^/]*$)/.test(word) && /^[.?*[\]{},!^]+$/.test(word) && word !== "*" && word !== "**";
+  });
 }
 function classifyProposedCommand(command, ctx) {
   const signals = [];
@@ -1602,12 +1615,12 @@ function classifyProposedCommand(command, ctx) {
   }
   if (safety.level === "HIGH") signals.push("destructive");
   const paths = extractPaths(command);
-  if (paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s))) || readsDeviceSecret(command)) {
+  if (paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s) || normalizePath(p.replace(/['"\\]/g, "")).includes(s))) || readsDeviceSecret(command)) {
     signals.push("secret-read");
   }
   const pathView = withoutSearchPatterns(command);
   const expandHome2 = homeExpander(pathView, ctx.workspaceRoot);
-  if (extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hasUnsafeCd(command, ctx.workspaceRoot)) {
+  if (extractPaths(pathView).some((p) => hidesParentSegment(p) || !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hasUnsafeCd(command, ctx.workspaceRoot)) {
     signals.push("leaves-root");
   }
   if (sendsOverNetwork(command)) {

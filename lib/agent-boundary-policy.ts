@@ -1006,8 +1006,12 @@ function isLoopbackOnlyNetworkCommand(command: string): boolean {
 
 /** Quoted closing tag as a whole word (`grep -c '</html>' a.html`): not a redirect plus the path `/html`. */
 const QUOTED_CLOSING_TAG_RE = /(^|\s)(['"])<\/(?:html|head|body|title|main|section|article|header|footer|nav|div|p|ul|ol|li|h[1-6]|table|style|script|svg)>\2(?=\s|$)/gi;
-/** `sed -n '/text/p' a.html`: the address is a pattern, not the path `/text/p`. Only at a command start. */
-const SED_PRINT_PATTERN_RE = /((?:^|&&|\|\||[;|])\s*sed\s+-n\s+)(['"])\/[^/\s'"`$\\]+\/p\2(?=\s|$)/g;
+/**
+ * `sed -n '/text/p' a.html`: the address is a pattern, not the path `/text/p`.
+ * Only at a command start and only with plain operands after it: a later
+ * `-e` / `-f` (also quoted or from a brace) would make the word a file name.
+ */
+const SED_PRINT_PATTERN_RE = /((?:^|&&|\|\||[;|])\s*sed\s+-n\s+)(['"])\/[^/\s'"`$\\]+\/p\2(?=(?:[ \t]+[\w./~][\w./~-]*)*[ \t]*(?:$|&&|[;|]))/g;
 
 /** The command without the quoted search patterns above, for path checks only. */
 function withoutSearchPatterns(command: string): string {
@@ -1019,16 +1023,40 @@ const APP_HOME_PREFIX_RE = /^\/data\/(?:user\/\d+|data)\/[^/]+\/files\/home(?=\/
 /** Anything that could run before the read and change what `~` / `$HOME` means. */
 const HOME_REBIND_CHARS_RE = /[\n\r`\\<>(){}=]/;
 
+/** Tools that can only read, whatever their options (`find`, `less`, `rg` and `git` can write or run programs). */
+const HOME_READ_RE = /^\s*(?:cat|head|tail|grep|ls|stat|wc|file|diff)\s/;
+/** Plain words only: a quote, variable or glob could still turn into `..` in the shell. */
+const PLAIN_HOME_PATH_RE = /^(?:~|\$HOME)(?:\/[\w.,@%+:\-\u0080-\uffff]+)+\/?$/;
+
 /**
  * `~/x` / `$HOME/x` → absolute, so reading a workspace file by its home path is
  * checked like the same absolute path (a worker told to write `~/hello/a.html`
- * reads it back that way). Pure reads only: a write keeps the old "outside"
- * answer. `..` is left alone, because a quoted `'$HOME'` is a literal name.
+ * reads it back that way). Plain reads of plain paths only; everything else
+ * keeps the old "outside" answer.
  */
 function homeExpander(command: string, workspaceRoot: string): (path: string) => string {
   const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
-  if (!home || HOME_REBIND_CHARS_RE.test(command) || !isPureReadCommand(command)) return (p) => p;
-  return (p) => (p.split('/').includes('..') ? p : p.replace(/^(?:~|\$HOME)(?=\/)/, () => home));
+  if (!home || HOME_REBIND_CHARS_RE.test(command)) return (p) => p;
+  if (!command.split(/\|\||&&|[|;&]/).every((s) => HOME_READ_RE.test(s))) return (p) => p;
+  return (p) =>
+    PLAIN_HOME_PATH_RE.test(p) && !p.split('/').includes('..') ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
+}
+
+/**
+ * A segment the shell can turn into `..` although the text does not say so:
+ * `x/".."/y`, `.\./y`, `.$UNSET./y`, `.?/y`, `.[.]/y`. Such a path cannot be
+ * placed inside the workspace by looking at it.
+ */
+function hidesParentSegment(path: string): boolean {
+  // Brace alternatives that are absolute, home or parent paths: `{/etc/x,a}`, `{~/x,a}`, `{..,a}/x`.
+  if (path.includes('{') && /[{,](?:\/|~|\.\.(?:[/,}]|$))/.test(path.replace(/['"\\]/g, ''))) return true;
+  return path.split('/').some((segment) => {
+    if (segment === '..') return false; // plain: normalizePath resolves it
+    const word = segment.replace(/['"\\]/g, '').replace(/\$(?:\{[^}]*\}|\w+|[@*#?!$-])/g, '');
+    const brace = /^([^{}]*)\{([^{}]*)\}([^{}]*)$/.exec(word);
+    if (brace && brace[2].split(',').some((alt) => `${brace[1]}${alt}${brace[3]}` === '..')) return true;
+    return word === '..' || /^(?:\.[?*[{]|[?*[{][^/]*$)/.test(word) && /^[.?*[\]{},!^]+$/.test(word) && word !== '*' && word !== '**';
+  });
 }
 
 /**
@@ -1066,7 +1094,7 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   // 3. Boundary signals.
   const paths = extractPaths(command);
   if (
-    paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s))) ||
+    paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s) || normalizePath(p.replace(/['"\\]/g, '')).includes(s))) ||
     readsDeviceSecret(command)
   ) {
     signals.push('secret-read');
@@ -1074,7 +1102,7 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   const pathView = withoutSearchPatterns(command);
   const expandHome = homeExpander(pathView, ctx.workspaceRoot);
   if (
-    extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome(p))) ||
+    extractPaths(pathView).some((p) => hidesParentSegment(p) || !isWithinRoot(ctx.workspaceRoot, expandHome(p))) ||
     hasUnsafeCd(command, ctx.workspaceRoot)
   ) {
     signals.push('leaves-root');

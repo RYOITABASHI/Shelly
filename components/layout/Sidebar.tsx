@@ -1128,7 +1128,7 @@ export function Sidebar() {
     // shows its single fire time as "next run".
     const oneShot = oneShotState(agent, Date.now());
     const meta = [
-      humanizeAgentSchedule(agent, locale, Date.now(), lastLog) ?? t('sidebar.agent_manual'),
+      humanizeAgentSchedule(agent, locale, Date.now(), runHistory) ?? t('sidebar.agent_manual'),
       agent.action?.type ?? 'draft',
       toolChoiceToLabel(agent.tool),
       agent.autonomous ? t('sidebar.agent_autonomous') : null,
@@ -1185,7 +1185,7 @@ export function Sidebar() {
       relLines.push(`${t('sidebar.agent_last_run')}: ${formatWhen(lastLog.timestamp)} · ${lastLog.status}${dur}`);
       if ((lastLog.status === 'error' || lastLog.status === 'unavailable') && lastLog.errorMessage) {
         relLines.push(`${t('sidebar.agent_last_error')}: ${lastLog.errorMessage.slice(0, 160)}`);
-      } else if (lastLog.outputPreview) {
+      } else if (stopMessageKey(lastLog) || lastLog.outputPreview) {
         const stopKey = stopMessageKey(lastLog);
         relLines.push(`— ${stopKey ? t(stopKey) : lastLog.outputPreview.slice(0, 120)}`);
       }
@@ -1766,7 +1766,7 @@ export function Sidebar() {
                       {agent.name || ''}
                     </Text>
                     <Text style={styles.taskMeta} numberOfLines={1}>
-                      {agent.autonomous ? '⛓ ' : ''}{humanizeAgentSchedule(agent, locale, Date.now(), agentRunHistory[agent.id]?.at(-1)) ?? t('sidebar.agent_manual')} · {agent.action?.type ?? 'draft'} · {agentApprovalLabel(agent)}
+                      {agent.autonomous ? '⛓ ' : ''}{humanizeAgentSchedule(agent, locale, Date.now(), agentRunHistory[agent.id]) ?? t('sidebar.agent_manual')} · {agent.action?.type ?? 'draft'} · {agentApprovalLabel(agent)}
                     </Text>
                   </Pressable>
                   {/* 2026-08-10 bug-2 fix (docs/superpowers/DEFERRED.md, code-audit

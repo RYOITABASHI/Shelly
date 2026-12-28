@@ -22,11 +22,23 @@ describe('a worker can read back the file it wrote', () => {
   it.each([
     'cat ~/.bashrc', 'cat ~/hello/../.bashrc', "cat '$HOME/hello/../../../x'", 'cat ~/hello-other/a', 'cat ~', 'ls $HOME',
     'cat ~/.codex/auth.json', 'cat $HOMEX/hello/a', 'cat ~root/hello/a',
+    'cat ~/hello/".."/.bashrc', 'cat ~/hello/"../.bashrc"', "cat ~/hello/''../.bashrc", "cat $HOME/hello/'..'/x", 'cat ~/hello/.$Q./.bashrc', 'cat ~/hello/.?/.bashrc', 'cat ~/hello/.*/a', 'cat ~/hello/.[.]/a',
+    'grep -r . ~/hello/".."', 'cat ~/hello/".."/.co"dex"/auth.json', 'find ~/hello/".." -name x -delete', 'git diff --output ~/hello/".."/bin/x',
+    'find ~/hello -delete', 'find ~/hello -exec touch pwn +', 'less +!id ~/hello/a', 'rg --pre sh x ~/hello',
+    'cat x/".."/".."/a', 'cat .$Q./.bashrc', 'cat .?/.bashrc', 'cat .\\./a', 'cat a/.[.]/../x', 'cat ??/a', 'cat ".."/a', 'cat {..,a}/b', 'cat .{.,a}/b', 'cat {/etc/hosts,a}', 'cat {~/x,a}', 'cat {../x,a}',
+    "sed -n '/sdcard/p' -e p", "sed -n '/sdcard/p' -i -e d", "sed -n '/sdcard/p' -f a.sed", "sed -n '/sdcard/p' a \"-e\" p", "sed -n '/sdcard/p' {-e,p}",
     'HOME=/sdcard; cat ~/hello/a', 'cat a\nHOME=/sdcard\ncat ~/hello/a', 'export HOME=/sdcard && cat ~/hello/a', 'cat $(HOME=/ ; cat ~/hello/a)',
     'echo x > ~/hello/a', 'cp a ~/hello/b', 'rm ~/hello/a',
     'cat </html>', "cat '</html>/x'", "cat '</data>' x", "echo 'a '</html>' /sdcard/x'", "grep '</html>' /sdcard/a",
     "cat '/etc/p'", "cat sed -n '/etc/p'", "sed -n '/a/w' /sdcard/x", "sed -n '/x/p' /sdcard/a", "sed -n '/data/local/p' a",
   ])('still asks for %j', (c) => expect(decide(c)).not.toBe('allow'));
+
+  it.each(['cat *.html', 'ls src/*.ts', 'ls src/*/', 'ls src/*.{ts,tsx}', 'mkdir -p src/{a,b}/c', 'cat src/$NAME.ts', 'cat "a b/c"', 'grep -rn "a/b" src', "ls .github/*", "grep -n 'x' a/b?.ts", 'cat .env.example'])(
+    'adds no question for %s', (c) => expect(decide(c)).toBe('allow'));
+
+  it('reads a split secret name', () => {
+    expect(classifyProposedCommand('cat x/.co"dex"/auth.json', { workspaceRoot: `${HOME}/hello`, level: 'L2' }).signals).toContain('secret-read');
+  });
 
   it('keeps the strictest level closed for the rest of the home', () => {
     expect(decide('cat ~/.ssh/id_rsa', 'L3')).toBe('deny');
@@ -46,6 +58,20 @@ describe('commas inside one piece of work', () => {
     expect(steps('Codexで長い物語のページを、1章ずつ作って、ローカルLLMで要約して')).toEqual(['長い物語のページを1章ずつ作って', '要約して']);
     expect(steps('Use Codex to write story.html with 10 chapters, each over 1000 words')).toBeNull();
   });
+  it.each([
+    ['パープレで、最新ニュースを、ローカルLLMで要約して', 2],
+    ['Codexで、ログインページを、Claude Codeでレビューして', 2],
+    ['Codexで記事を、Xに投稿して', 2],
+    ['Use Perplexity to collect papers, each day post to X', 2],
+    ['Use Codex to write a story, adding it to Obsidian, notify me', 3],
+    ['Codexで記事を、同時に春について書いて、夏について書いて、最後にまとめて', 4],
+    ['同時に、ローカルLLMで春の詩を、夏の詩を、秋の詩を書いて、最後に3つをまとめて', 4],
+    ['並行して、Codexでログイン画面を、設定画面を、一覧画面を作って、最後にClaude Codeでレビューして', 4],
+  ] as const)('does not merge %s', (text, n) => expect(steps(text)).toHaveLength(n));
+  it('does not swallow a sequencing word', () => {
+    expect(steps('ローカルLLMで詩を書いて、全5行、その後、Xに投稿して')).not.toContain('全5行、その後');
+    expect(steps('ローカルLLMで春の詩を、その後、夏の詩を書いて、通知して')).not.toContain('春の詩をその後');
+  });
   it('leaves real steps apart', () => {
     expect(steps('パープレで論文を集めて、ローカルLLMで要約して、Xに投稿して')).toHaveLength(3);
     expect(steps('ローカルLLMで記事を書いて、タイトルを3案、Xに投稿して')).toHaveLength(3);
@@ -58,11 +84,13 @@ describe('a one-time job stopped midway', () => {
   const now = new Date(2026, 11, 28, 15, 0).getTime();
   const at = new Date(2026, 11, 28, 14, 20).getTime();
   const agent = { schedule: `@once ${at}`, enabled: false, lastRun: at, oneShotStatus: 'done' as const };
-  const stopped = { status: 'skipped' as const, outputPreview: 'All agents are stopped (global kill-switch is on).' };
+  const stopped = { timestamp: at + 1000, status: 'skipped' as const, outputPreview: 'All agents are stopped (global kill-switch is on).' };
+  const ok = { timestamp: at + 1000, status: 'success' as const, outputPreview: 'ok' };
   it('is not shown as done', () => {
-    expect(humanizeAgentSchedule(agent, 'ja', now, stopped)).toBe('途中で停止（今日 14:20）');
-    expect(humanizeAgentSchedule(agent, 'en', now, stopped)).toBe('Stopped midway (today 14:20)');
-    expect(humanizeAgentSchedule(agent, 'ja', now, { status: 'success', outputPreview: 'ok' })).toBe('完了 · 1回実行済み（今日 14:20）');
+    expect(humanizeAgentSchedule(agent, 'ja', now, [stopped])).toBe('途中で停止（今日 14:20）');
+    expect(humanizeAgentSchedule(agent, 'en', now, [stopped])).toBe('Stopped midway (today 14:20)');
+    expect(humanizeAgentSchedule(agent, 'ja', now, [ok, { ...stopped, timestamp: at + 9000 }])).toBe('完了 · 1回実行済み（今日 14:20）');
+    expect(humanizeAgentSchedule(agent, 'ja', now, [stopped, { ...ok, timestamp: at + 9000 }])).toBe('途中で停止（今日 14:20）');
   });
   it('translates only a whole stop line of a skipped run', () => {
     expect(stopMessageKey(stopped)).toBe('agentplan.stopped_all');

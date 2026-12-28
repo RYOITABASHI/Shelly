@@ -49,6 +49,7 @@ function runWithoutApprovalHonored(draft: ParsedAgentDraft): boolean {
 import { t, tFor, type Locale } from './i18n';
 import {
   formatOneShotLabel,
+  oneShotRunLog,
   oneShotState,
   parseOneShotSchedule,
   resolveOneShotAt,
@@ -283,18 +284,18 @@ export function humanizeCronSchedule(schedule: string, locale: Locale, now: numb
  * Schedule label for a REGISTERED agent: like humanizeCronSchedule, but a
  * one-shot reflects its lifecycle ("Done · ran once (today 14:55)" /
  * "Missed · was due …") instead of a stale countdown. Used by the Sidebar row
- * and the agent detail popup. `lastLog` (the newest run log) tells a one-shot
- * that was stopped midway from one that finished.
+ * and the agent detail popup. `logs` (oldest first) tells a one-shot that was
+ * stopped midway from one that finished; a later Run now does not count.
  */
 export function humanizeAgentSchedule(
   agent: OneShotAgentLike,
   locale: Locale,
   now: number = Date.now(),
-  lastLog?: Pick<AgentRunLog, 'status' | 'outputPreview' | 'errorMessage'> | null,
+  logs?: ReadonlyArray<Pick<AgentRunLog, 'status' | 'outputPreview' | 'errorMessage' | 'timestamp'>>,
 ): string | null {
   if (!agent.schedule) return null;
   const state = oneShotState(agent, now);
-  if (state !== null) return formatOneShotLabel(agent.schedule, locale, now, state, stopMessageKey(lastLog) !== null);
+  if (state !== null) return formatOneShotLabel(agent.schedule, locale, now, state, stopMessageKey(oneShotRunLog(agent.schedule, logs)) !== null);
   return humanizeCronSchedule(agent.schedule, locale, now);
 }
 

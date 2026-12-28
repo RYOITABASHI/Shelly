@@ -157,6 +157,13 @@ export function oneShotHasFired(
   return (lastRun != null && lastRun >= min) || (firedAt != null && firedAt >= min);
 }
 
+/** The log of the scheduled run itself: the first one at/after its instant. */
+export function oneShotRunLog<T extends { timestamp: number }>(schedule: string | null | undefined, logs: readonly T[] | undefined): T | null {
+  const at = oneShotAtMs(schedule);
+  if (at === null) return null;
+  return logs?.find((log) => log.timestamp >= at - FIRED_EARLY_TOLERANCE_MS) ?? null;
+}
+
 /** Effective lifecycle state of a one-shot agent (null when not a one-shot).
  *  Persisted status wins; otherwise derived from the clock + run history so a
  *  stale in-memory store (native marked it done while JS slept) still reads
