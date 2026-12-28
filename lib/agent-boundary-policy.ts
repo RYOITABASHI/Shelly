@@ -562,6 +562,10 @@ const OPAQUE_SCRIPT_RE =
 const SHELL_SCRIPT_FILE_RE =
   /(?:^|[\s;&|(])(?:ba|z|k|da)?sh\s+(?:-[A-Za-z]+\s+)*(?!-)[^\s;&|]*\.(?:sh|bash|zsh|ksh)\b/;
 
+/** A page run as a script (`sh notes.txt`, `. ./a.md`): its text was not checked when it was written. */
+const PAGE_AS_SCRIPT_RE =
+  /(?:^|[\n;&|({!]|\b(?:then|do|else|command|exec|env|time|nohup|nice|toybox|busybox|timeout[ \t]{1,20}\w{1,9})[ \t]|(?:^|[\s;&|(])[A-Za-z_]\w{0,40}=\w{0,40}[ \t]|\b(?:ba|z|k|da|mk|a)?sh[ \t]{1,20}(?:-[a-z]{1,20}[ \t]{1,20}){0,5}-[a-z]{0,10}c[ \t]{1,20}['\"]?)[ \t]{0,20}(?:(?:[^\s;&|'\"]{0,200}\/)?(?:ba|z|k|da|mk|a)?sh|source|\.)(?:[ \t]{0,20}<|[ \t])[ \t]{0,20}(?:[-+][oO][ \t]{1,20}\w{1,40}[ \t]{1,20}|[-+][^\s]{1,40}[ \t]{1,20}){0,9}<?[ \t]{0,20}['\"]?[^\s;&|'\"]{1,500}\.(?:html?|css|md|txt|svg)\b/;
+
 /**
  * Adversarial review 2026-07-28 — gap 2 of 2.
  *
@@ -1026,7 +1030,7 @@ const HOME_REBIND_CHARS_RE = /[\n\r`\\<>(){}=]/;
 /** Tools that can only read, whatever their options (`find`, `less`, `rg` and `git` can write or run programs). */
 const HOME_READ_RE = /^\s*(?:cat|head|tail|grep|ls|stat|wc|file|diff)\s/;
 /** Plain words only: a quote, variable or glob could still turn into `..` in the shell. */
-const PLAIN_HOME_PATH_RE = /^(?:~|\$HOME)(?:\/[\w.,@%+:\-\u0080-\uffff]+)+\/?$/;
+const PLAIN_HOME_PATH_RE = /^(?:~|\$HOME)(?:\/[\w.,@%+:\-\u00c0-\u167f\u1e00-\u1fff\u3001-\ud7ff\uf900-\ufdff\uff01-\uff9f]+)+\/?$/;
 
 /**
  * `~/x` / `$HOME/x` → absolute, so reading a workspace file by its home path is
@@ -1041,6 +1045,90 @@ function homeExpander(command: string, workspaceRoot: string): (path: string) =>
   return (p) =>
     PLAIN_HOME_PATH_RE.test(p) && !p.split('/').includes('..') ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
 }
+
+/** One plain word (no quote, variable, glob, escape, option or odd space), or `~/…` / `$HOME/…`. */
+const PLAIN_WORD = '(?!-)(?:(?:~|\\$HOME)(?=/))?[\\w./+@%:,=\\-\\u00c0-\\u167f\\u1e00-\\u1fff\\u3001-\\ud7ff\\uf900-\\ufdff\\uff01-\\uff9f]+';
+/** Text for people to read, in one plain or simply quoted path. */
+const PAGE_WORD = `(["']?)(${PLAIN_WORD}\\.(?:html?|css|svg|md|txt))\\Q`;
+const PAGE_DELIMITER = `<<[ \\t]*(['"])([A-Z][A-Z0-9_]*)\\D`; // upper case, so never a command name
+const LOOK_ARG = `(?:${PLAIN_WORD}|-[\\w=,.:+%-]*|'(?!-)[^'\\n]*'|"(?!-)[^"$\`\\\\\\n]*")`;
+const pageHead = (body: string, q: number, d: number): RegExp =>
+  new RegExp(`^[ \\t\\n]*(?:mkdir[ \\t]+-p[ \\t]+(${PLAIN_WORD})[ \\t]*&&[ \\t]*)?${body.replace('\\Q', `\\${q}`).replace('\\D', `\\${d}`)}(?:[ \\t]*&&[ \\t]*((?:echo|ls|wc)(?:[ \\t]+${LOOK_ARG})*))?[ \\t]*\\n`);
+const PAGE_HEADS: readonly { re: RegExp; path: number; delimiter: number }[] = [
+  { re: pageHead(`(?:cat[ \\t]*>{1,2}|tee(?:[ \\t]+-a)?[ \\t])[ \\t]*${PAGE_WORD}[ \\t]*${PAGE_DELIMITER}`, 2, 4), path: 3, delimiter: 5 },
+  { re: pageHead(`cat[ \\t]*${PAGE_DELIMITER}[ \\t]*>{1,2}[ \\t]*${PAGE_WORD}`, 4, 2), path: 5, delimiter: 3 },
+];
+const PAGE_CD_RE = new RegExp(`^[ \\t\\n]*cd[ \\t]+(${PLAIN_WORD})[ \\t]*&&`);
+/** What may follow the page in the same command: looking at files, nothing else. */
+const LOOK_RE = new RegExp(`^[ \\t]*(?:(?:ls|wc|cat|head|tail|grep|stat|echo|test)(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\1(?:[ \\t]+${PLAIN_WORD})+)(?:[ \\t]+2>(?:&1|/dev/null))?[ \\t]*$`);
+const MAX_PAGES = 20;
+
+/**
+ * `cat > page.html <<'EOF' … EOF`, without the page: its text is data, and any
+ * closing tag, comment or style rule in it (`</p>`, `/* a *\u002f`,
+ * `body{font:16px/1.6 x}`) read as a path or a glob (device check 2026-12-28).
+ * Null for every command that is not exactly this shape (several pages in a row
+ * and a look at the result are fine), so everything else keeps the full reading.
+ */
+function pageWriteView(command: string, workspaceRoot = ''): string | null {
+  if (!command.includes('<<') || command.includes('\0')) return null;
+  const wrapped = SHELL_C_PREFIX_RE.exec(command);
+  const payload = wrapped ? singleWordShellPayload(wrapped[2]) : command;
+  if (payload === null) return null;
+  // A bare shell name or Android's own: another path could be any program called `sh`.
+  const shell = wrapped?.[1] ?? '';
+  if (/^\s*(?!\/system\/bin\/sh\s)\S*\//.test(shell)) return null;
+  let rest = payload === undefined ? wrapped![2] : payload;
+  const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
+  const absolute = (path: string): string =>
+    home && PLAIN_HOME_PATH_RE.test(path) && !path.split('/').includes('..') ? path.replace(/^(?:~|\$HOME)/, () => home) : path;
+  const view: string[] = [];
+  const cd = PAGE_CD_RE.exec(rest);
+  if (cd) {
+    if (!workspaceRoot && (NAMES_SHELLY_DIR_RE.test(cd[1]) || /\bagents\b/.test(cd[1]))) return null;
+    if (workspaceRoot && normalizePath(absolute(cd[1])).replace(/\/$/, '') !== normalizePath(workspaceRoot).replace(/\/$/, '')) return null;
+    view.push(`cd ${absolute(cd[1])}`);
+    rest = rest.slice(cd[0].length);
+  }
+  let pages = 0;
+  for (;;) {
+    let found = false;
+    for (const { re, path, delimiter } of PAGE_HEADS) {
+      const head = re.exec(rest);
+      if (!head) continue;
+      // `~` is not expanded inside quotes, nor `$HOME` inside single ones.
+      const quote = head[path - 1];
+      if ((quote && head[path].startsWith('~')) || (quote === "'" && head[path].startsWith('$'))) return null;
+      const lines = rest.slice(head[0].length).split('\n');
+      const end = lines.indexOf(head[delimiter]);
+      if (end < 0) return null;
+      const text = lines.slice(0, end).join('\n');
+      if (++pages > MAX_PAGES || text.startsWith('#!') || NAMES_SHELLY_DIR_RE.test(text.replace(/['"\\]/g, ''))) return null;
+      // Text that does not look like a page can be fed to a shell, make or a later worker.
+      if (/(?:^|\/)(?:\.(?!\.?\/)|(?:CMakeLists|CLAUDE|AGENTS|GEMINI|SKILL|requirements)\b)/i.test(head[path])) return null;
+      const markup = /\.css$/i.test(head[path]) || (!/\.(?:md|txt)$/i.test(head[path]) && /^\s*</.test(text));
+      if (!markup && (touchesAgentsDirGlob(`cp ${text}`) || (text.includes('$') && /\bagents\b/.test(text)))) return null;
+      if (head[1]) view.push(`mkdir -p ${absolute(head[1])}`);
+      view.push(`cat > ${absolute(head[path])}`);
+      if (head[6]) view.push(head[6].replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before: string, word: string) => before + absolute(word)));
+      rest = lines.slice(end + 1).join('\n');
+      found = true;
+      break;
+    }
+    if (!found) break;
+  }
+  if (pages === 0) return null;
+  if (rest.trim()) {
+    if (/[^\S \t\n]/.test(rest)) return null;
+    for (const part of rest.split(/\n|&&|\|\||[;|]/)) {
+      if (!part.trim()) continue;
+      if (!LOOK_RE.test(part)) return null;
+    }
+    view.push(rest.replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before: string, path: string) => before + absolute(path)));
+  }
+  return shell + view.join('\n');
+}
+const NAMES_SHELLY_DIR_RE = /(?<!\/dev)\.shelly\b/; // not the app id in every absolute path
 
 /** Stands for a quoted character that would be special outside quotes. */
 const LITERAL = '\u0001';
@@ -1190,12 +1278,13 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   ) {
     signals.push('secret-read');
   }
-  const pathView = withoutSearchPatterns(command);
+  const pageless = pageWriteView(command, ctx.workspaceRoot) ?? command;
+  const pathView = withoutSearchPatterns(pageless);
   const expandHome = homeExpander(pathView, ctx.workspaceRoot);
   if (
     extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome(p))) ||
     hidesParentPath(pathView) ||
-    hasUnsafeCd(command, ctx.workspaceRoot)
+    hasUnsafeCd(pageless, ctx.workspaceRoot)
   ) {
     signals.push('leaves-root');
   }
@@ -1205,6 +1294,7 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   if (
     OPAQUE_SCRIPT_RE.test(command) ||
     SHELL_SCRIPT_FILE_RE.test(command) ||
+    PAGE_AS_SCRIPT_RE.test(pageless) ||
     PIPED_INTERPRETER_RE.test(command)
   ) {
     signals.push('opaque-script-exec');
@@ -1354,11 +1444,17 @@ export function touchesProtectedPolicyFiles(command: string): boolean {
   // written and on the command with them removed.
   const joined = c.replace(/['"\\]/g, '');
   if (protectedPolicyMatch(c) || (joined !== c && protectedPolicyMatch(joined))) return true;
+  // The two checks below guess from globs and variables, so they read what the
+  // shell runs, not the text of a page it writes (device check 2026-12-28: a CSS
+  // comment or `body{font:16px/1.6 …}` in a page counted as a glob).
+  const run = pageWriteView(c) ?? c;
+  if (touchesAgentsDirGlob(run) || touchesAgentsDirGlob(run.replace(/['"\\]/g, ''))) return true;
   // A word the shell expands at run time ($f, $(…), `…`) can become any of the
   // protected names, so under a command that can write, near ~/.shelly or an
   // `agents` folder, it is refused rather than guessed.
-  const canWrite = NARROW_MUTATOR_RE.test(joined) || NARROW_INTERPRETER_RE.test(joined) || AGENTS_WRITER_RE.test(joined);
-  if (canWrite && /[$`]/.test(c) && /\.shelly\b|\bagents\b/.test(joined)) return true;
+  const runJoined = run.replace(/['"\\]/g, '');
+  const canWrite = NARROW_MUTATOR_RE.test(runJoined) || NARROW_INTERPRETER_RE.test(runJoined) || AGENTS_WRITER_RE.test(runJoined);
+  if (canWrite && /[$`]/.test(run) && /\.shelly\b|\bagents\b/.test(runJoined)) return true;
   return false;
 }
 
@@ -1377,7 +1473,6 @@ function protectedPolicyMatch(c: string): boolean {
   const destinationsBasename = DRAFT_DESTINATIONS_BASENAME_RE.test(c) && /\.shelly\b|\bagents\b/.test(c);
   if (destinationsBasename && (REDIRECT_TO_DRAFT_DESTINATIONS_BASENAME_RE.test(c) || NARROW_MUTATOR_RE.test(c) || NARROW_INTERPRETER_RE.test(c))) return true;
   if (AFTER_DRAFT_HOOK_RE.test(c) && !AFTER_DRAFT_HOOK_PLAIN_READ_RE.test(c)) return true;
-  if (touchesAgentsDirGlob(c)) return true;
   const overridesFile = OVERRIDES_FILE_RE.test(c) && /\.shelly\b|\bagents\b|\blogs\b/.test(c);
   if (overridesFile && (/>{1,2}/.test(c) || NARROW_MUTATOR_RE.test(c) || NARROW_INTERPRETER_RE.test(c))) return true;
   if (NARROW_MUTATOR_RE.test(c) && (PROTECTED_POLICY_FILE_RE.test(c) || policyBasename)) return true;

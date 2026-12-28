@@ -1186,6 +1186,7 @@ var READ_ONLY_RE = /^\s*(cat|less|more|head|tail|grep|rg|ls|find|stat|file|wc|di
 var LOOPBACK_HOST_RE = /^(127(?:\.\d{1,3}){3}|localhost|\[?::1\]?)$/i;
 var OPAQUE_SCRIPT_RE = /\b(?:python\d?(?:\.\d+)*|pypy\d*|node(?:js)?|ruby|perl|php|deno|bun|lua(?:jit)?|Rscript|julia|tclsh)\b\s+\S/;
 var SHELL_SCRIPT_FILE_RE = /(?:^|[\s;&|(])(?:ba|z|k|da)?sh\s+(?:-[A-Za-z]+\s+)*(?!-)[^\s;&|]*\.(?:sh|bash|zsh|ksh)\b/;
+var PAGE_AS_SCRIPT_RE = /(?:^|[\n;&|({!]|\b(?:then|do|else|command|exec|env|time|nohup|nice|toybox|busybox|timeout[ \t]{1,20}\w{1,9})[ \t]|(?:^|[\s;&|(])[A-Za-z_]\w{0,40}=\w{0,40}[ \t]|\b(?:ba|z|k|da|mk|a)?sh[ \t]{1,20}(?:-[a-z]{1,20}[ \t]{1,20}){0,5}-[a-z]{0,10}c[ \t]{1,20}['\"]?)[ \t]{0,20}(?:(?:[^\s;&|'\"]{0,200}\/)?(?:ba|z|k|da|mk|a)?sh|source|\.)(?:[ \t]{0,20}<|[ \t])[ \t]{0,20}(?:[-+][oO][ \t]{1,20}\w{1,40}[ \t]{1,20}|[-+][^\s]{1,40}[ \t]{1,20}){0,9}<?[ \t]{0,20}['\"]?[^\s;&|'\"]{1,500}\.(?:html?|css|md|txt|svg)\b/;
 var PIPED_INTERPRETER_RE = /\|\s*(?:sudo\s+)?(?:[^\s|;&]*\/)?(?:python\d?(?:\.\d+)*|pypy\d*|node(?:js)?|ruby|perl|php|deno|bun|lua(?:jit)?|Rscript|julia|tclsh|sh|bash|zsh|ksh|dash)\b/;
 var INDIRECT_EXEC_RE = /\$\(|`|\beval\b|\bxargs\b\s+\S|\benv\b\s+(?:-\S+\s+)*(?:\w+=\S*\s+)*\S/;
 var RG_RUNS_PROGRAM_RE = /(?:^|[\s;&|(])(?:[^\s;&|]*\/)?rg\b[^;&|]*\s--(?:pre|pre-glob|hostname-bin)(?:[=\s]|$)|\bRIPGREP_CONFIG_PATH\b/;
@@ -1563,13 +1564,80 @@ function withoutSearchPatterns(command) {
 var APP_HOME_PREFIX_RE = /^\/data\/(?:user\/\d+|data)\/[^/]+\/files\/home(?=\/)/;
 var HOME_REBIND_CHARS_RE = /[\n\r`\\<>(){}=]/;
 var HOME_READ_RE = /^\s*(?:cat|head|tail|grep|ls|stat|wc|file|diff)\s/;
-var PLAIN_HOME_PATH_RE = /^(?:~|\$HOME)(?:\/[\w.,@%+:\-\u0080-\uffff]+)+\/?$/;
+var PLAIN_HOME_PATH_RE = /^(?:~|\$HOME)(?:\/[\w.,@%+:\-\u00c0-\u167f\u1e00-\u1fff\u3001-\ud7ff\uf900-\ufdff\uff01-\uff9f]+)+\/?$/;
 function homeExpander(command, workspaceRoot) {
   const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
   if (!home || HOME_REBIND_CHARS_RE.test(command)) return (p) => p;
   if (!command.split(/\|\||&&|[|;&]/).every((s) => HOME_READ_RE.test(s))) return (p) => p;
   return (p) => PLAIN_HOME_PATH_RE.test(p) && !p.split("/").includes("..") ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
 }
+var PLAIN_WORD = "(?!-)(?:(?:~|\\$HOME)(?=/))?[\\w./+@%:,=\\-\\u00c0-\\u167f\\u1e00-\\u1fff\\u3001-\\ud7ff\\uf900-\\ufdff\\uff01-\\uff9f]+";
+var PAGE_WORD = `(["']?)(${PLAIN_WORD}\\.(?:html?|css|svg|md|txt))\\Q`;
+var PAGE_DELIMITER = `<<[ \\t]*(['"])([A-Z][A-Z0-9_]*)\\D`;
+var LOOK_ARG = `(?:${PLAIN_WORD}|-[\\w=,.:+%-]*|'(?!-)[^'\\n]*'|"(?!-)[^"$\`\\\\\\n]*")`;
+var pageHead = (body, q, d) => new RegExp(`^[ \\t\\n]*(?:mkdir[ \\t]+-p[ \\t]+(${PLAIN_WORD})[ \\t]*&&[ \\t]*)?${body.replace("\\Q", `\\${q}`).replace("\\D", `\\${d}`)}(?:[ \\t]*&&[ \\t]*((?:echo|ls|wc)(?:[ \\t]+${LOOK_ARG})*))?[ \\t]*\\n`);
+var PAGE_HEADS = [
+  { re: pageHead(`(?:cat[ \\t]*>{1,2}|tee(?:[ \\t]+-a)?[ \\t])[ \\t]*${PAGE_WORD}[ \\t]*${PAGE_DELIMITER}`, 2, 4), path: 3, delimiter: 5 },
+  { re: pageHead(`cat[ \\t]*${PAGE_DELIMITER}[ \\t]*>{1,2}[ \\t]*${PAGE_WORD}`, 4, 2), path: 5, delimiter: 3 }
+];
+var PAGE_CD_RE = new RegExp(`^[ \\t\\n]*cd[ \\t]+(${PLAIN_WORD})[ \\t]*&&`);
+var LOOK_RE = new RegExp(`^[ \\t]*(?:(?:ls|wc|cat|head|tail|grep|stat|echo|test)(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\1(?:[ \\t]+${PLAIN_WORD})+)(?:[ \\t]+2>(?:&1|/dev/null))?[ \\t]*$`);
+var MAX_PAGES = 20;
+function pageWriteView(command, workspaceRoot = "") {
+  if (!command.includes("<<") || command.includes("\0")) return null;
+  const wrapped = SHELL_C_PREFIX_RE.exec(command);
+  const payload = wrapped ? singleWordShellPayload(wrapped[2]) : command;
+  if (payload === null) return null;
+  const shell = wrapped?.[1] ?? "";
+  if (/^\s*(?!\/system\/bin\/sh\s)\S*\//.test(shell)) return null;
+  let rest = payload === void 0 ? wrapped[2] : payload;
+  const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
+  const absolute = (path) => home && PLAIN_HOME_PATH_RE.test(path) && !path.split("/").includes("..") ? path.replace(/^(?:~|\$HOME)/, () => home) : path;
+  const view = [];
+  const cd = PAGE_CD_RE.exec(rest);
+  if (cd) {
+    if (!workspaceRoot && (NAMES_SHELLY_DIR_RE.test(cd[1]) || /\bagents\b/.test(cd[1]))) return null;
+    if (workspaceRoot && normalizePath(absolute(cd[1])).replace(/\/$/, "") !== normalizePath(workspaceRoot).replace(/\/$/, "")) return null;
+    view.push(`cd ${absolute(cd[1])}`);
+    rest = rest.slice(cd[0].length);
+  }
+  let pages = 0;
+  for (; ; ) {
+    let found = false;
+    for (const { re, path, delimiter } of PAGE_HEADS) {
+      const head = re.exec(rest);
+      if (!head) continue;
+      const quote = head[path - 1];
+      if (quote && head[path].startsWith("~") || quote === "'" && head[path].startsWith("$")) return null;
+      const lines = rest.slice(head[0].length).split("\n");
+      const end = lines.indexOf(head[delimiter]);
+      if (end < 0) return null;
+      const text = lines.slice(0, end).join("\n");
+      if (++pages > MAX_PAGES || text.startsWith("#!") || NAMES_SHELLY_DIR_RE.test(text.replace(/['"\\]/g, ""))) return null;
+      if (/(?:^|\/)(?:\.(?!\.?\/)|(?:CMakeLists|CLAUDE|AGENTS|GEMINI|SKILL|requirements)\b)/i.test(head[path])) return null;
+      const markup = /\.css$/i.test(head[path]) || !/\.(?:md|txt)$/i.test(head[path]) && /^\s*</.test(text);
+      if (!markup && (touchesAgentsDirGlob(`cp ${text}`) || text.includes("$") && /\bagents\b/.test(text))) return null;
+      if (head[1]) view.push(`mkdir -p ${absolute(head[1])}`);
+      view.push(`cat > ${absolute(head[path])}`);
+      if (head[6]) view.push(head[6].replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before, word) => before + absolute(word)));
+      rest = lines.slice(end + 1).join("\n");
+      found = true;
+      break;
+    }
+    if (!found) break;
+  }
+  if (pages === 0) return null;
+  if (rest.trim()) {
+    if (/[^\S \t\n]/.test(rest)) return null;
+    for (const part of rest.split(/\n|&&|\|\||[;|]/)) {
+      if (!part.trim()) continue;
+      if (!LOOK_RE.test(part)) return null;
+    }
+    view.push(rest.replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before, path) => before + absolute(path)));
+  }
+  return shell + view.join("\n");
+}
+var NAMES_SHELLY_DIR_RE = /(?<!\/dev)\.shelly\b/;
 var LITERAL = "";
 var PARENT_GLOB_RE = /^\.(?:\*+|\**\?\**|\**\[(?![!^]\.\]).+\]\**)$/;
 var PARENT_EXTGLOB_RE = /[@+?*!]\([^()]*\.[^()]*\)[^\s;&|]*\/|\.[@+?*!]\([^()]*\.[^()]*\)/;
@@ -1675,15 +1743,16 @@ function classifyProposedCommand(command, ctx) {
   if (paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s) || normalizePath(p.replace(/['"\\]/g, "")).includes(s))) || readsDeviceSecret(command)) {
     signals.push("secret-read");
   }
-  const pathView = withoutSearchPatterns(command);
+  const pageless = pageWriteView(command, ctx.workspaceRoot) ?? command;
+  const pathView = withoutSearchPatterns(pageless);
   const expandHome2 = homeExpander(pathView, ctx.workspaceRoot);
-  if (extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hidesParentPath(pathView) || hasUnsafeCd(command, ctx.workspaceRoot)) {
+  if (extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hidesParentPath(pathView) || hasUnsafeCd(pageless, ctx.workspaceRoot)) {
     signals.push("leaves-root");
   }
   if (sendsOverNetwork(command)) {
     signals.push("network-send");
   }
-  if (OPAQUE_SCRIPT_RE.test(command) || SHELL_SCRIPT_FILE_RE.test(command) || PIPED_INTERPRETER_RE.test(command)) {
+  if (OPAQUE_SCRIPT_RE.test(command) || SHELL_SCRIPT_FILE_RE.test(command) || PAGE_AS_SCRIPT_RE.test(pageless) || PIPED_INTERPRETER_RE.test(command)) {
     signals.push("opaque-script-exec");
   }
   if (INDIRECT_EXEC_RE.test(command) && INDIRECT_EXEC_RE.test(indirectExecView(command)) || rgRunsProgram(command)) {
@@ -1764,8 +1833,11 @@ function touchesProtectedPolicyFiles(command) {
   const c = String(command || "");
   const joined = c.replace(/['"\\]/g, "");
   if (protectedPolicyMatch(c) || joined !== c && protectedPolicyMatch(joined)) return true;
-  const canWrite = NARROW_MUTATOR_RE.test(joined) || NARROW_INTERPRETER_RE.test(joined) || AGENTS_WRITER_RE.test(joined);
-  if (canWrite && /[$`]/.test(c) && /\.shelly\b|\bagents\b/.test(joined)) return true;
+  const run = pageWriteView(c) ?? c;
+  if (touchesAgentsDirGlob(run) || touchesAgentsDirGlob(run.replace(/['"\\]/g, ""))) return true;
+  const runJoined = run.replace(/['"\\]/g, "");
+  const canWrite = NARROW_MUTATOR_RE.test(runJoined) || NARROW_INTERPRETER_RE.test(runJoined) || AGENTS_WRITER_RE.test(runJoined);
+  if (canWrite && /[$`]/.test(run) && /\.shelly\b|\bagents\b/.test(runJoined)) return true;
   return false;
 }
 function protectedPolicyMatch(c) {
@@ -1780,7 +1852,6 @@ function protectedPolicyMatch(c) {
   const destinationsBasename = DRAFT_DESTINATIONS_BASENAME_RE.test(c) && /\.shelly\b|\bagents\b/.test(c);
   if (destinationsBasename && (REDIRECT_TO_DRAFT_DESTINATIONS_BASENAME_RE.test(c) || NARROW_MUTATOR_RE.test(c) || NARROW_INTERPRETER_RE.test(c))) return true;
   if (AFTER_DRAFT_HOOK_RE.test(c) && !AFTER_DRAFT_HOOK_PLAIN_READ_RE.test(c)) return true;
-  if (touchesAgentsDirGlob(c)) return true;
   const overridesFile = OVERRIDES_FILE_RE.test(c) && /\.shelly\b|\bagents\b|\blogs\b/.test(c);
   if (overridesFile && (/>{1,2}/.test(c) || NARROW_MUTATOR_RE.test(c) || NARROW_INTERPRETER_RE.test(c))) return true;
   if (NARROW_MUTATOR_RE.test(c) && (PROTECTED_POLICY_FILE_RE.test(c) || policyBasename)) return true;
