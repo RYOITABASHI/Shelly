@@ -1752,20 +1752,34 @@ function hidesParentPath(command, depth = 0) {
   });
 }
 var PRINTF_ASSIGN_RE = /\bprintf['"]?[ \t]+['"\\]*-['"\\]*v/;
+var SHELL_HERE_STRING_RE = /\b(?:ba|da|a|z|k|mk)?sh\b[^\n;&|]{0,200}<<</;
+var MAX_INNER_SCRIPTS = 20;
 function innerScripts(command, depth = 0) {
   const wrapped = SHELL_C_PREFIX_RE.exec(command);
   const whole = wrapped ? singleWordShellPayload(wrapped[2]) : void 0;
-  const found = whole ? [whole] : [];
+  const found = new Set(whole ? [whole] : []);
   const words = shellWords(command) ?? [];
   words.forEach((word, at) => {
-    if (!/(?:^|\/)(?:ba|da|a|z|k|mk)?sh$/.test(word.text)) return;
-    let i = words.findIndex((w, k) => k > at && /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text));
-    if (i < 0) return;
-    for (i++; i < words.length && /^[-+]/.test(words[i].text); i++) if (/^[-+][oO]$/.test(words[i].text)) i++;
-    if (i < words.length && /['"\\]/.test(words[i].raw)) found.push(dequoteShellWords(words[i].raw));
+    if (!/(?:^|[/(`])(?:ba|da|a|z|k|mk)?sh$/.test(word.text)) return;
+    let script = false;
+    let i = at + 1;
+    for (; i < words.length && /^[-+]/.test(words[i].text); i++) {
+      const option = words[i].text;
+      if (/^--(?:rcfile|init-file)$/.test(option)) i++;
+      if (option.startsWith("--")) continue;
+      if (/^-\w*c/.test(option)) script = true;
+      i += (option.match(/o/gi) ?? []).length;
+    }
+    if (script && i < words.length && /['"\\]/.test(words[i].raw)) found.add(dequoteShellWords(words[i].raw));
   });
-  const scripts = [...new Set(found)].slice(0, 20);
-  return depth >= 2 ? scripts : scripts.flatMap((script) => [script, ...innerScripts(script, depth + 1)]);
+  if (found.size > MAX_INNER_SCRIPTS || found.size > 0 && depth >= 3) return null;
+  const all = [];
+  for (const script of found) {
+    const nested = innerScripts(script, depth + 1);
+    if (nested === null || all.length + nested.length >= MAX_INNER_SCRIPTS) return null;
+    all.push(script, ...nested);
+  }
+  return all;
 }
 function classifyProposedCommand(command, ctx) {
   const signals = [];
@@ -1792,13 +1806,13 @@ function classifyProposedCommand(command, ctx) {
     const expandHome2 = homeExpander(pathView, ctx.workspaceRoot);
     return extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hidesParentPath(pathView) || hasUnsafeCd(script, ctx.workspaceRoot);
   };
-  if (leaves(pageless) || plain === null && innerScripts(command).some(leaves)) {
+  if (leaves(pageless) || plain === null && (innerScripts(command)?.some(leaves) ?? true)) {
     signals.push("leaves-root");
   }
   if (sendsOverNetwork(command)) {
     signals.push("network-send");
   }
-  if (OPAQUE_SCRIPT_RE.test(command) || SHELL_SCRIPT_FILE_RE.test(command) || PAGE_AS_SCRIPT_RE.test(pageless) || PRINTF_ASSIGN_RE.test(pageless) || PIPED_INTERPRETER_RE.test(command)) {
+  if (OPAQUE_SCRIPT_RE.test(command) || SHELL_SCRIPT_FILE_RE.test(command) || PAGE_AS_SCRIPT_RE.test(pageless) || PRINTF_ASSIGN_RE.test(pageless) || SHELL_HERE_STRING_RE.test(pageless) || PIPED_INTERPRETER_RE.test(command)) {
     signals.push("opaque-script-exec");
   }
   if (INDIRECT_EXEC_RE.test(command) && INDIRECT_EXEC_RE.test(indirectExecView(command)) || rgRunsProgram(command)) {

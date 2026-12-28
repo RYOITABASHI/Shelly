@@ -1275,22 +1275,39 @@ function hidesParentPath(command: string, depth = 0): boolean {
 /** `printf -v HOME …` sets a variable: `~` and `$HOME`, or where programs are found, then mean something else. */
 const PRINTF_ASSIGN_RE = /\bprintf['"]?[ \t]+['"\\]*-['"\\]*v/;
 
-/** Every script handed to a shell's `-c`, wherever that shell stands in the command. */
-function innerScripts(command: string, depth = 0): string[] {
+/** `bash <<< '…'`: a script that no path check reads. */
+const SHELL_HERE_STRING_RE = /\b(?:ba|da|a|z|k|mk)?sh\b[^\n;&|]{0,200}<<</;
+const MAX_INNER_SCRIPTS = 20;
+
+/** Every quoted script handed to a shell's `-c`, wherever that shell stands; null when there are too many to read. */
+function innerScripts(command: string, depth = 0): string[] | null {
   const wrapped = SHELL_C_PREFIX_RE.exec(command);
   const whole = wrapped ? singleWordShellPayload(wrapped[2]) : undefined;
-  const found = whole ? [whole] : [];
+  const found = new Set<string>(whole ? [whole] : []);
   const words = shellWords(command) ?? [];
   words.forEach((word, at) => {
-    if (!/(?:^|\/)(?:ba|da|a|z|k|mk)?sh$/.test(word.text)) return;
-    let i = words.findIndex((w, k) => k > at && /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text));
-    if (i < 0) return;
-    for (i++; i < words.length && /^[-+]/.test(words[i].text); i++) if (/^[-+][oO]$/.test(words[i].text)) i++;
+    if (!/(?:^|[/(`])(?:ba|da|a|z|k|mk)?sh$/.test(word.text)) return;
+    // Only options stand between the shell and its script; each `o` takes one more word.
+    let script = false;
+    let i = at + 1;
+    for (; i < words.length && /^[-+]/.test(words[i].text); i++) {
+      const option = words[i].text;
+      if (/^--(?:rcfile|init-file)$/.test(option)) i++;
+      if (option.startsWith('--')) continue;
+      if (/^-\w*c/.test(option)) script = true;
+      i += (option.match(/o/gi) ?? []).length;
+    }
     // A word without quotes hides nothing: it is read as part of the command.
-    if (i < words.length && /['"\\]/.test(words[i].raw)) found.push(dequoteShellWords(words[i].raw));
+    if (script && i < words.length && /['"\\]/.test(words[i].raw)) found.add(dequoteShellWords(words[i].raw));
   });
-  const scripts = [...new Set(found)].slice(0, 20);
-  return depth >= 2 ? scripts : scripts.flatMap((script) => [script, ...innerScripts(script, depth + 1)]);
+  if (found.size > MAX_INNER_SCRIPTS || (found.size > 0 && depth >= 3)) return null;
+  const all: string[] = [];
+  for (const script of found) {
+    const nested = innerScripts(script, depth + 1);
+    if (nested === null || all.length + nested.length >= MAX_INNER_SCRIPTS) return null;
+    all.push(script, ...nested);
+  }
+  return all;
 }
 
 /**
@@ -1346,7 +1363,7 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
       hasUnsafeCd(script, ctx.workspaceRoot)
     );
   };
-  if (leaves(pageless) || (plain === null && innerScripts(command).some(leaves))) {
+  if (leaves(pageless) || (plain === null && (innerScripts(command)?.some(leaves) ?? true))) {
     signals.push('leaves-root');
   }
   if (sendsOverNetwork(command)) {
@@ -1357,6 +1374,7 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
     SHELL_SCRIPT_FILE_RE.test(command) ||
     PAGE_AS_SCRIPT_RE.test(pageless) ||
     PRINTF_ASSIGN_RE.test(pageless) ||
+    SHELL_HERE_STRING_RE.test(pageless) ||
     PIPED_INTERPRETER_RE.test(command)
   ) {
     signals.push('opaque-script-exec');

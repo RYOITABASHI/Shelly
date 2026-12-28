@@ -190,11 +190,15 @@ describe('reading a page back', () => {
     expect(answer(wrap(command))).not.toBe('y');
     expect(answer(`bash -lc "${command.replace(/[$"\\`]/g, '\\$&')}"`)).not.toBe('y');
   });
+  it.each(["command -v bash && grep -c '</html>' a.html", "which sh; wc -l a.html; grep -c '</p>' a.html", "bash -lc 'ls -la' && bash -c 'wc -c a.html'"])(
+    'a shell that runs nothing is no reason to ask: %s', (command) => expect(answer(command)).toBe('y'));
   it('looks into every shell -c, wherever it stands', () => {
     const P = wrap("cat '/sdcard/x'").slice('bash -lc '.length);
     for (const c of [
       `bash -lc ${P} 2>&1`, `bash -lc ${P} | head`, `bash -lc ${P}; ls`, `bash -lc ${P} x`, `ls; bash -lc ${P}`, `cd . && bash -lc ${P}`, `X=1 bash -lc ${P}`,
       `timeout 5 bash -lc ${P}`, `bash --login -c ${P}`, `bash -o pipefail -c ${P}`, `bash -c -o pipefail ${P}`, `bash -lc -- ${P}`, `"bash" -lc ${P}`, `mksh -c ${P}`,
+      `bash -ceo pipefail ${P}`, `bash -lceuo pipefail ${P}`, `(bash -lc ${P})`, `bash --rcfile a -c ${P}`, `bash <<< ${P}`,
+      `${Array.from({ length: 21 }, (_, n) => `bash -c 'a${n}'`).join('; ')}; bash -lc ${P}`, wrap(wrap(wrap(wrap("cat '/sdcard/x'")))),
       wrap(`bash -lc ${P}`), `ls; ${wrap(`bash -lc ${P}`)}`,
     ]) expect([c, answer(c)]).not.toEqual([c, 'y']);
   });
