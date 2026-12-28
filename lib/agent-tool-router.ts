@@ -138,6 +138,8 @@ export function suggestToolForDraft(
   // (and keeps decideAttendedRoute from choosing the parallel executor route).
   const allLocal = opts.orchestrated ? localAgentToolForSteps(opts.steps) : undefined;
   if (allLocal) return allLocal;
+  const onlyCli = opts.orchestrated ? soleCliSuggestion(opts.steps) : undefined;
+  if (onlyCli) return onlyCli;
   if (!opts.orchestrated) {
     const pinned = detectExplicitToolUsage(prompt) ?? detectExplicitToolUsage(opts.mentionText);
     if (pinned) {
@@ -150,6 +152,25 @@ export function suggestToolForDraft(
     }
   }
   return suggestTool(prompt);
+}
+
+/** A chain that starts on a CLI worker and names no other tool ("Codexで直して、
+ *  要約して") stays on that CLI throughout: the unpinned steps must not hand its
+ *  results to an API the user never named. Parallel fan-outs are decided earlier
+ *  (cliFanOutLocalSuggestion). */
+export function soleCliSuggestion(
+  steps: ReadonlyArray<string | { tool?: ToolChoice; toolPinned?: boolean; apiCall?: unknown }> | null | undefined,
+): ToolSuggestion | undefined {
+  if (!steps || steps.length < 2) return undefined;
+  const first = steps[0];
+  const cli = typeof first === 'string' || first.toolPinned !== true ? undefined : cliIdOf(first.tool);
+  if (!cli) return undefined;
+  for (const s of steps) {
+    if (typeof s === 'string') continue;
+    if (s.apiCall || (s.tool && cliIdOf(s.tool) !== cli)) return undefined;
+  }
+  const tool: ToolChoice = { type: 'cli', cli };
+  return { tool, label: toolChoiceToLabel(tool), reason: 'The only tool named in the request', explicit: true };
 }
 
 /** The local agent-level tool for a chain of >= 2 steps that are ALL pinned

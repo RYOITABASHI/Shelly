@@ -48,19 +48,35 @@ Updates arrive inside the app and are checked against a published SHA-256. Shell
 
 ## First steps
 
-**1. Add a model that runs on the phone.** Open **Settings → Local LLM**, run the llama.cpp setup, and download a model from the catalog. Qwen3.5-2B (1.3 GB) suits short writing; Qwen3.5-0.8B (0.6 GB) is lighter. This is the only step that needs a connection.
+**1. Sign in to an AI.** In the terminal, run `codex` and follow the sign-in page. It uses your ChatGPT plan; no API key is needed. Prefer Claude Code? See [Claude Code](docs/REFERENCE.md#claude-code).
 
 **2. Give it a job.** In an AI pane, type:
+
+```text
+@agent in 2 minutes, use Codex to make a short self-introduction page at ~/hello/index.html
+```
+
+Shelly reads back the time, the AI and the folder it will work in. Reply `OK` and it registers an Android alarm.
+
+**3. See the result.** A notification tells you when it ends, and the result appears in the AI pane. The page is in `~/hello`. The **Agent Runs** pane lists what ran, when, and how it ended. **STOP ALL** in the sidebar stops everything, including runs in progress.
+
+**4. Make it a routine.** Use a repeating time instead:
+
+```text
+@agent every morning at 7, use Codex to look at ~/hello/index.html and list what to improve
+```
+
+Reading and editing files in that folder runs without you. A step that needs your approval, such as running a script it just wrote, is refused while you are away.
+
+### Without an account or a network
+
+Open **Settings → Local LLM**, run the llama.cpp setup, and download a model. Qwen3.5-2B (1.3 GB) suits short writing; Qwen3.5-0.8B (0.6 GB) is lighter. After the download, jobs that only write text run on the phone, offline:
 
 ```text
 @agent autonomously write a short good-morning message every day at 7am
 ```
 
-Shelly reads the time and the task, registers an Android alarm, and saves each result as a draft. "Autonomously" means it may run while you are away. A task that only writes text uses the model on the phone.
-
-**3. Check on it.** The **Agent Runs** pane lists what ran, when, and how it ended. **STOP ALL** in the sidebar stops everything, including runs in progress.
-
-Tasks that need files, commands or live information go to a connected service such as Codex or a web-search API, so they need a network. See [Set up AI services](docs/REFERENCE.md#configure-ai).
+Other AI services and web search are covered in [Set up AI services](docs/REFERENCE.md#configure-ai).
 
 ## How it stays safe
 

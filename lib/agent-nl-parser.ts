@@ -18,7 +18,7 @@
  */
 import { Agent, AgentAction, AgentMemoryConfig, AgentOrchestrationStep, SocialConnectorMeta, SocialPlatform, ToolChoice } from '@/store/types';
 import { suggestTool, suggestToolForDraft, toolChoiceToLabel } from './agent-tool-router';
-import { detectApiCallSteps, parseStepsFromText, normalizeSteps, detectToolPinnedSteps, detectParallelSteps, pruneIneffectiveParallelGroups, isNotifyOnlyClause, tagStepsWithToolMentions, extractNamePrefix, saveOnlyClauseLabel, trailingSaveClauseLabel } from './agent-orchestration';
+import { detectApiCallSteps, parseStepsFromText, normalizeSteps, detectToolPinnedSteps, detectParallelSteps, pruneIneffectiveParallelGroups, isNotifyOnlyClause, foldReportBackClause, tagStepsWithToolMentions, extractNamePrefix, saveOnlyClauseLabel, trailingSaveClauseLabel } from './agent-orchestration';
 import { buildCollectionPipeline, isArticlePipelineRequest, type PipelinePreset } from './agent-pipeline-presets';
 import { redactSecretsText } from './redact-secrets';
 import { detectRunWithoutApprovalLevel, stripRunWithoutApprovalPhrases } from './agent-run-without-approval';
@@ -2906,6 +2906,11 @@ export function parseAgentNL(
     (explicitSteps.length >= 2
       ? tagStepsWithToolMentions(explicitSteps)
       : detectToolPinnedSteps(prompt || workText) ?? undefined);
+  if (detectedSteps && detectedSteps.length >= 2) {
+    const folded = foldReportBackClause(detectedSteps);
+    // One step left = an ordinary single-prompt agent; the prompt keeps the clause.
+    detectedSteps = folded.length >= 2 ? folded : undefined;
+  }
   // Drop a trailing pure-delivery step ("通知して") when the resolved action is
   // already 'notify' — the action performs that delivery AFTER the chain, so
   // keeping the step as its own model call just makes the last step regenerate

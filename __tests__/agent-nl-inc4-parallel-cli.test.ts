@@ -201,7 +201,7 @@ describe('agent-level local rule (cliFanOutLocalSuggestion)', () => {
     expect(cliFanOutLocalSuggestion([codexSerial, { instruction: 'x', parallelGroup: 'p1' } as AgentOrchestrationStep, { instruction: 'y', parallelGroup: 'p1' } as AgentOrchestrationStep, 'merge'])).toBeUndefined();
   });
 
-  it('serial NL 「Codexで…、要約して」 / "using Codex …, then summarize" keeps keyword scoring (not pinned local)', () => {
+  it('serial NL 「Codexで…、要約して」 / "using Codex …, then summarize" stays on the one named CLI', () => {
     for (const u of [
       'Codexで~/demoのgit logを確認して、要約して',
       'Right now, using Codex, check the git log in ~/demo, then summarize it in 3 lines',
@@ -210,7 +210,8 @@ describe('agent-level local rule (cliFanOutLocalSuggestion)', () => {
       const steps = objSteps(d.orchestrationSteps);
       expect(steps[0]).toMatchObject({ tool: { type: 'cli', cli: 'codex' } });
       expect(steps.some((s) => s.parallelGroup !== undefined)).toBe(false);
-      expect(d.toolExplicit).toBeUndefined();
+      expect(d.tool).toEqual({ type: 'cli', cli: 'codex' });
+      expect(d.toolExplicit).toBe(true);
       expect(cliFanOutLocalSuggestion(d.orchestrationSteps)).toBeUndefined();
     }
   });

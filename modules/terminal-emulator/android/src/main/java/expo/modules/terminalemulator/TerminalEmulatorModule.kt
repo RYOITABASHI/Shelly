@@ -118,6 +118,14 @@ class TerminalEmulatorModule : Module() {
         @Volatile
         private var activeInstanceRef: WeakReference<TerminalEmulatorModule>? = null
 
+        /** Tells RN, when it is alive, that an unattended run ended, so the UI
+         *  does not show "not run yet" until the next periodic log sync. Best
+         *  effort: without RN the next foreground sync reads the same log. */
+        fun notifyAgentRunFinished(agentId: String) {
+            runCatching { activeInstanceRef?.get()?.emitEvent("onAgentRunFinished", mapOf("agentId" to agentId)) }
+                .onFailure { Log.w("TerminalEmulator", "onAgentRunFinished not delivered", it) }
+        }
+
         internal fun stageInstallActivity(): Activity? {
             val activity = activeInstanceRef?.get()?.appContext?.currentActivity ?: return null
             // Only surface the OS confirmation while the activity is resumed.
@@ -617,6 +625,8 @@ class TerminalEmulatorModule : Module() {
             "onImeInsets",
             // Attended-run keep-alive tick (startAgentKeepAlive).
             "onAgentKeepAliveTick",
+            // An unattended run returned; its log is on disk (notifyAgentRunFinished).
+            "onAgentRunFinished",
         )
 
         // Module (re-)instantiation: rewire emitEvent on any sessions that

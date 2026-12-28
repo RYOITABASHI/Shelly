@@ -1254,6 +1254,29 @@ const JA_NOTIFY_ONLY_CLAUSE_RE =
 const EN_NOTIFY_ONLY_CLAUSE_RE =
   /^(?:(?:please\s+)?notify(?:\s+me)?|send(?:\s+me)?\s+(?:a\s+)?(?:push\s+)?notification)\.?$/i;
 
+// "失敗を教えて" / "tell me what failed": asks for the previous step's own findings.
+const JA_REPORT_BACK_CLAUSE_RE =
+  /^(?:(?:その|それの|もし)\s*)?(?:結果|失敗(?:した(?:もの|テスト|箇所|理由|原因))?|エラー|問題(?:点)?|原因|不具合|変更(?:点|内容|箇所)|差分|件数|状況)?(?:を|だけ|だけを|が(?:あれば|あったら|出たら)|したら|していたら)?\s*(?:教えて|知らせて|報告して|伝えて)(?:ね|ください|下さい|くれ)?$/;
+const EN_REPORT_BACK_CLAUSE_RE =
+  /^(?:and\s+)?(?:please\s+)?(?:tell\s+me|let\s+me\s+know|report(?:\s+back)?)(?:\s+(?:about\s+)?(?:(?:what|which(?:\s+(?:ones?|tests?))?)\s+(?:failed|broke|changed|went\s+wrong|you\s+(?:found|changed|did))|(?:the\s+|any\s+)?(?:results?|failures?|errors?|problems?|issues?|changes?)|if\s+(?:anything|something|any(?:\s+tests?)?|it)\s+(?:failed|fails|broke|breaks|changed|went\s+wrong|goes\s+wrong)))?$/i;
+
+/** Fold a trailing report-back clause into the CLI step it asks about; running it
+ *  as a step of its own would start a second worker just to repeat the first. */
+export function foldReportBackClause(
+  steps: Array<string | AgentOrchestrationStep>,
+): Array<string | AgentOrchestrationStep> {
+  if (steps.length < 2) return steps;
+  const last = steps[steps.length - 1];
+  const prev = steps[steps.length - 2];
+  const lastText = stripTrailingClausePunct(typeof last === 'string' ? last : last.instruction);
+  if (typeof prev === 'string' || prev.tool?.type !== 'cli' || prev.parallelGroup) return steps;
+  if (typeof last !== 'string' && (last.parallelGroup || (last.tool && (last.tool.type !== 'cli' || last.tool.cli !== prev.tool.cli)))) return steps;
+  if (!lastText || !(JA_REPORT_BACK_CLAUSE_RE.test(lastText) || EN_REPORT_BACK_CLAUSE_RE.test(lastText))) return steps;
+  const joiner = /[぀-ヿ一-鿿]/.test(lastText) ? '、' : ', and ';
+  const merged = { ...prev, instruction: `${stripTrailingClausePunct(prev.instruction)}${joiner}${lastText.replace(/^and\s+/i, '')}` };
+  return [...steps.slice(0, -2), merged];
+}
+
 /** Strip trailing sentence punctuation before the anchored checks — callers
  *  may hand this a full-sentence clause ("通知して。"). */
 function stripTrailingClausePunct(text: string): string {
