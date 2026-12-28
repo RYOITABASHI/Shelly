@@ -78,8 +78,9 @@ export type Slot = {
   tab: PaneTab;
   /** Terminal session id bound to this pane (only for terminal panes). */
   sessionId?: string;
-  /** Set only while a MONITOR widget tap borrowed this slot (no free slot):
-   *  the tab to go back to (lib/monitor-widget-link.ts). Cleared by any
+  /** Set only while a MONITOR widget tap or an opened file borrowed this slot
+   *  (no free slot): the tab to go back to (lib/monitor-widget-link.ts; for a
+   *  file viewer, closing the pane goes back). Cleared by any
    *  other tab change. Persisted with the slot. */
   returnTab?: PaneTab;
 } | null;
@@ -830,6 +831,13 @@ export const useMultiPaneStore = create<MultiPaneStore>()(
         removePane: (leafId) => {
           const idx = findSlotIndexById(leafId);
           if (idx === null) return;
+          // A file viewer that borrowed this slot gives it back when closed.
+          const slot = get().slots[idx];
+          if (slot?.returnTab && (slot.tab === 'preview' || slot.tab === 'markdown')) {
+            get().setSlotTab(idx, slot.returnTab);
+            if (get().maximizedSlot === idx) set({ maximizedSlot: null });
+            return;
+          }
           doRemoveBySlot(idx);
         },
 
@@ -840,7 +848,8 @@ export const useMultiPaneStore = create<MultiPaneStore>()(
           const s = slots[idx];
           if (!s) return;
           const newSlots = slots.slice() as [Slot, Slot, Slot, Slot];
-          newSlots[idx] = { ...s, tab };
+          const { returnTab: _previousReturn, ...rest } = s;
+          newSlots[idx] = { ...rest, tab };
           set({ slots: newSlots });
         },
 

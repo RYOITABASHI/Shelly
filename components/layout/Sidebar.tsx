@@ -97,7 +97,7 @@ import { usePaneStore } from '@/store/pane-store';
 import { selectRunAgent } from '@/lib/agent-runs-selection';
 import { openAgentChatThread } from '@/lib/agent-thread-open';
 import { useAIPaneStore } from '@/store/ai-pane-store';
-import { postAgentRunStartedNotice, postLatestAgentRunToCompanion, runResultFallbackKey } from '@/lib/agent-companion-notice';
+import { offerMadeFile, postAgentRunStartedNotice, postLatestAgentRunToCompanion, runResultFallbackKey } from '@/lib/agent-companion-notice';
 import { agentToParsedAgentDraft } from '@/lib/agent-draft-patch';
 import { summarizeAgentDraftAsText, hasDraftAssumptions, humanizeAgentSchedule } from '@/lib/agent-plan-summary';
 import { stopMessageKey } from '@/lib/agent-stop-message';
@@ -944,6 +944,7 @@ export function Sidebar() {
       postAgentRunStartedNotice(agentId, agentName, t('agentplan.run_now_running'));
       await runAgentNow(agentId, runCommandForAgentSync);
       postLatestAgentRunToCompanion(agentId, agentName, t(runResultFallbackKey(useAgentStore.getState().getRunHistory(agentId).at(-1)?.status)));
+      void offerMadeFile(useAgentStore.getState().getRunHistory(agentId).at(-1), getHomePath(), runCommandForAgentSync);
       offerSkillSave(agentId);
       // Complementary to the save offer (which is skipped for agents already
       // reusing a skill): a skill-reusing run may have staged a body-learning

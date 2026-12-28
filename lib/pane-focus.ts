@@ -90,7 +90,8 @@ const PRESERVE_ON_REPLACE = new Set<string>(['terminal', 'ai', 'agent-chat']);
  * non-focused slot whose tab isn't a terminal/chat, then any non-focused
  * non-terminal slot, then the focused non-terminal slot. Terminal slots are
  * never repurposed (they own a live PTY session). Returns false only when
- * no pane could be made visible at all.
+ * no pane could be made visible at all. A file viewer remembers what it
+ * replaced, so closing it brings that pane back.
  */
 export function ensurePaneByTab(tab: FocusableTab): boolean {
   if (focusPaneByTab(tab)) return true;
@@ -105,7 +106,9 @@ export function ensurePaneByTab(tab: FocusableTab): boolean {
     return false;
   }
   logInfo('PaneFocus', `layout full — repurposing slot ${pick} (${slots[pick]!.tab}) as ${tab}`);
-  setSlotTab(pick as 0 | 1 | 2 | 3, tab);
+  const replaced = slots[pick]!;
+  const isViewer = tab === 'preview' || tab === 'markdown';
+  setSlotTab(pick as 0 | 1 | 2 | 3, tab, isViewer ? replaced.returnTab ?? replaced.tab : null);
   focusExistingSlot(pick);
   return true;
 }
