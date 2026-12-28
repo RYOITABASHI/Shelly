@@ -835,6 +835,7 @@ export const useMultiPaneStore = create<MultiPaneStore>()(
           const slot = get().slots[idx];
           if (slot?.returnTab && (slot.tab === 'preview' || slot.tab === 'markdown')) {
             get().setSlotTab(idx, slot.returnTab);
+            if (get().maximizedSlot === idx) set({ maximizedSlot: null });
             return;
           }
           doRemoveBySlot(idx);

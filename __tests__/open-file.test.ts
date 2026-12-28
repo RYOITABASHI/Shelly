@@ -131,7 +131,9 @@ describe('openFile — non-markdown', () => {
     await openFile('/home/hello/notes.md');
     expect(useMultiPaneStore.getState().slots[3]?.tab).toBe('preview');
 
+    useMultiPaneStore.setState({ maximizedSlot: 3 });
     useMultiPaneStore.getState().removePane('ai2');
+    expect(useMultiPaneStore.getState().maximizedSlot).toBeNull();
     expect(useMultiPaneStore.getState().slots[3]).toEqual({ id: 'ai2', tab: 'ai' });
   });
 

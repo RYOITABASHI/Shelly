@@ -15,7 +15,7 @@ const READ_TIMEOUT_MS = 3_000;
 /** Run logs are stamped in whole seconds. */
 const CLOCK_SLACK_MS = 2_000;
 /** A path or a bare file name with an extension. Japanese text may follow it without a space. */
-const PATH_RE = /(^|[^\w.@+\-/~$}])((?:~\/|\$HOME\/|\$\{HOME\}\/|\/)?[A-Za-z0-9_@+-][\w.@+\-/]*\.[A-Za-z0-9]{1,8})(?![A-Za-z0-9])/g;
+const PATH_RE = /(^|[^\w.@+\-/~$}])((?:\.\/|~\/|\$HOME\/|\$\{HOME\}\/|\/)?[A-Za-z0-9_@+-][\w.@+\-/]*\.[A-Za-z0-9]{1,8})(?![A-Za-z0-9])/g;
 
 function withoutTrailingSlash(path: string): string {
   return path.replace(/\/+$/, '');
@@ -27,14 +27,18 @@ function canonical(path: string, home: string): string {
   return alias ? home + path.slice(alias.length) : path;
 }
 
+function workspaceOf(agent: AgentRequest, home: string): string {
+  return canonical(withoutTrailingSlash(agent.workspaceRoot?.trim() || defaultAgentWorkspace(home)), home);
+}
+
 /** Files named in the request, then in the result, that lie inside the agent's workspace. */
 export function madeFileCandidates(agent: AgentRequest, resultText: string, homePath: string): string[] {
   const home = withoutTrailingSlash(homePath);
-  const root = canonical(withoutTrailingSlash(agent.workspaceRoot?.trim() || defaultAgentWorkspace(home)), home);
+  const root = workspaceOf(agent, home);
   const request = [agent.prompt, ...(agent.orchestration?.steps ?? []).map((step) => (typeof step === 'string' ? step : step.instruction))].join('\n');
   const found = new Set<string>();
   for (const match of `${request}\n${resultText}`.matchAll(PATH_RE)) {
-    const named = match[2].replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, home);
+    const named = match[2].replace(/^\.\//, '').replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/)/, home);
     const path = named.startsWith('/') ? canonical(named, home) : `${root}/${named}`;
     if (!path.startsWith(`${root}/`)) continue;
     if (path.slice(root.length + 1).split('/').some((part) => part === '' || part.startsWith('.'))) continue;
@@ -53,7 +57,7 @@ export function madeFileProbe(candidates: string[], root: string): string {
   );
 }
 
-/** The first candidate written during (or after) the run. */
+/** The first candidate written during the run. */
 export function pickMadeFile(
   output: string,
   candidates: string[],
@@ -63,7 +67,8 @@ export function pickMadeFile(
   const written = new Set<string>();
   for (const line of output.split('\n')) {
     const match = /^(\d+) (\/.+)$/.exec(line.trim());
-    if (match && Number(match[1]) * 1000 >= from) written.add(match[2]);
+    const at = match ? Number(match[1]) * 1000 : NaN;
+    if (match && at >= from && at <= log.timestamp + CLOCK_SLACK_MS) written.add(match[2]);
   }
   return candidates.find((path) => written.has(path));
 }
@@ -78,7 +83,7 @@ export async function findMadeFile(
   if (!agent || log.status !== 'success' || log.savedPath?.trim()) return undefined;
   const candidates = madeFileCandidates(agent, log.outputPreview ?? '', homePath);
   if (candidates.length === 0) return undefined;
-  const root = agent.workspaceRoot?.trim() || defaultAgentWorkspace(withoutTrailingSlash(homePath));
+  const root = workspaceOf(agent, withoutTrailingSlash(homePath));
   try {
     return pickMadeFile(await run(madeFileProbe(candidates, root), READ_TIMEOUT_MS), candidates, log);
   } catch {

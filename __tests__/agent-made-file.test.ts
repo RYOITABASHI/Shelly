@@ -19,6 +19,7 @@ describe('madeFileCandidates', () => {
     ['make "$HOME/hello/cafe.html"', ''],
     ['make a page', '`cafe.html` を作りました。'],
     ['make a page', 'Saved to ~/hello/cafe.html.'],
+    ['make a page', './cafe.html を作成'],
     ['make a page', '[cafe.html](/data/data/dev.shelly.terminal/files/home/hello/cafe.html:1)'],
   ])('finds the page in %s / %s', (prompt, result) => {
     expect(madeFileCandidates(agent(prompt), result, HOME)).toEqual([`${ROOT}/cafe.html`]);
@@ -48,6 +49,9 @@ describe('pickMadeFile', () => {
   it('takes the first one written during the run', () => {
     expect(pickMadeFile(`900000 ${a}\n999980 ${b}\n`, [a, b], log())).toBe(b);
     expect(pickMadeFile(`999980 ${b}\n999970 ${a}\n`, [a, b], log())).toBe(a);
+  });
+  it('skips a file edited after the run', () => {
+    expect(pickMadeFile(`1000500 ${a}\n999980 ${b}\n`, [a, b], log())).toBe(b);
   });
   it('offers nothing for an older file or an empty answer', () => {
     expect(pickMadeFile(`900000 ${a}\n`, [a], log())).toBeUndefined();
@@ -90,5 +94,14 @@ const sh = process.platform === 'win32' ? undefined : '/bin/sh';
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('AI pane wiring', () => {
+  it('looks up the link after every run started from the chat', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'hooks', 'use-ai-pane-dispatch.ts'), 'utf8');
+    const runs = src.match(/await runAgentNow\((?!\.)/g) ?? [];
+    expect(runs.length).toBeGreaterThan(0);
+    expect(src.match(/await openFileOfferFor\(/g)).toHaveLength(runs.length);
   });
 });

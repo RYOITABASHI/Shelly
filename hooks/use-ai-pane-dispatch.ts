@@ -68,7 +68,7 @@ import {
   rollbackOfferEligible,
 } from '@/lib/agent-manager';
 import { useAgentStore } from '@/store/agent-store';
-import type { Agent } from '@/store/types';
+import type { Agent, AgentRunLog } from '@/store/types';
 import { REMOVED_ACTION_TYPE } from '@/lib/agent-action-types';
 import { resolveConfirmedToolAndRunOn, suggestTool } from '@/lib/agent-tool-router';
 import { consentSignalsFor } from '@/lib/agent-credential-policy';
@@ -130,6 +130,8 @@ import {
 import { useSkillSaveOffer } from '@/hooks/use-skill-save-offer';
 import { readApprovedImportedSkillsAsRecipes } from '@/lib/skill-import';
 import { getHomePath } from '@/lib/home-path';
+import { findMadeFile } from '@/lib/agent-made-file';
+import { agentRunOpenPath } from '@/lib/agent-run-output';
 import type { ConfirmedAgentDraft } from '@/components/panes/AgentConfirmCard';
 import { useTerminalStore } from '@/store/terminal-store';
 import { playSound } from '@/lib/sounds';
@@ -171,7 +173,7 @@ function appendRunResultIfOutOfOrder(
   paneId: string,
   runningMessageId: string,
   runningBaseContent: string,
-  result: Pick<ChatMessage, 'content'> & Partial<Pick<ChatMessage, 'agentRollbackOffer'>>,
+  result: Pick<ChatMessage, 'content'> & Partial<Pick<ChatMessage, 'agentRollbackOffer' | 'openFileOffer'>>,
   agentLabel?: ChatMessage['agent'],
 ): string | null {
   const store = useAIPaneStore.getState();
@@ -186,6 +188,7 @@ function appendRunResultIfOutOfOrder(
     timestamp: Date.now(),
     ...(agentLabel ? { agent: agentLabel } : {}),
     ...(result.agentRollbackOffer !== undefined ? { agentRollbackOffer: result.agentRollbackOffer } : {}),
+    ...(result.openFileOffer ? { openFileOffer: result.openFileOffer } : {}),
   });
   return id;
 }
@@ -415,6 +418,14 @@ async function runAgentShellCommand(cmd: string): Promise<string> {
 // only supplies the plumbing, lib/agent-action-reversibility.ts still makes
 // every actual decision.
 const runSavepointCommand = (cmd: string) => execCommand(cmd, 30_000);
+
+/** The Open link for a finished run: what Shelly saved, else the file the CLI made. */
+async function openFileOfferFor(agent: Agent | null | undefined, log: AgentRunLog | undefined): Promise<ChatMessage['openFileOffer']> {
+  if (!log) return undefined;
+  const path = agentRunOpenPath(log)
+    ?? await findMadeFile(agent ?? undefined, log, getHomePath(), async (cmd, ms) => (await execCommand(cmd, ms)).stdout);
+  return path ? { path } : undefined;
+}
 
 /**
  * Snapshot for ChatMessage.agentRollbackOffer, computed right after an
@@ -2237,6 +2248,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
                 const runResult = {
                   content: summaryText ? `${summaryText}\n\n${resultLine}` : resultLine,
                   agentRollbackOffer: buildRollbackOffer(updatedAgent.id, updatedAgent),
+                  openFileOffer: await openFileOfferFor(updatedAgent, log),
                 };
                 stopProgressTicker();
                 if (!appendRunResultIfOutOfOrder(paneId, runningMsgId, runningBaseContent, runResult, justRegistered.agentLabel)) {
@@ -3521,11 +3533,13 @@ export function useAIPaneDispatch(paneIdRaw: string) {
               const log = useAgentStore.getState().getRunHistory(agentResult.data.agentId).at(-1);
               const preview = (log?.outputPreview || '').trim();
               const icon = log?.status === 'error' ? '❌' : log?.status === 'skipped' ? '⏭️' : '✅';
+              const ranAgent = useAgentStore.getState().agents.find((a) => a.id === agentResult.data.agentId) ?? null;
               const runResult = {
+                openFileOffer: await openFileOfferFor(ranAgent, log),
                 content: preview ? `${icon} ${preview}` : `${icon} ${log?.status === 'skipped' ? 'Stopped before it finished.' : 'Done.'}`,
                 agentRollbackOffer: buildRollbackOffer(
                   agentResult.data.agentId,
-                  useAgentStore.getState().agents.find((a) => a.id === agentResult.data.agentId) ?? null,
+                  ranAgent,
                 ),
               };
               stopProgressTicker();
@@ -4745,6 +4759,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
             const runResult = {
               content: `${baseContent}\n\n${resultLine}`,
               agentRollbackOffer: buildRollbackOffer(created.id, created),
+              openFileOffer: await openFileOfferFor(created, log),
             };
             stopProgressTicker();
             if (!appendRunResultIfOutOfOrder(paneId, outcomeMessageId, runningBaseContent, runResult, originatingAgentLabel)) {
@@ -4859,6 +4874,7 @@ export function useAIPaneDispatch(paneIdRaw: string) {
             // re-check needs the agent snapshot that was actually just run,
             // and `created` is about to be gone.
             const rollbackOffer = buildRollbackOffer(created.id, created);
+            const openFileOffer = await openFileOfferFor(created, log);
             // Stop the heartbeat before the result lands (and before the
             // awaited skill offer below), or a tick would overwrite it.
             stopProgressTicker();
@@ -4866,13 +4882,14 @@ export function useAIPaneDispatch(paneIdRaw: string) {
               paneId,
               outcomeMessageId,
               ephemeralRunningContent,
-              { content: finalContent, agentRollbackOffer: rollbackOffer },
+              { content: finalContent, agentRollbackOffer: rollbackOffer, openFileOffer },
               originatingAgentLabel,
             );
             if (!appendedResultId) {
               updateOrFallback({
                 content: finalContent,
                 agentRollbackOffer: rollbackOffer,
+                openFileOffer,
               });
             }
             // Pull every value from local run-result variables, not the store —
