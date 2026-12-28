@@ -6,7 +6,7 @@
 
 <h1 align="center">Shelly</h1>
 
-<h3 align="center">AI エージェントにスマホを安全に使わせるための、ローカルファーストな実行基盤。</h3>
+<h3 align="center">PC なしで、Android の中の AI に仕事を任せるアプリ。</h3>
 
 <p align="center">
   <a href="https://github.com/RYOITABASHI/Shelly/actions/workflows/build-android.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/RYOITABASHI/Shelly/build-android.yml?branch=main&style=flat-square&label=android%20build"></a>
@@ -15,20 +15,26 @@
   <a href="https://glama.ai/mcp/servers/RYOITABASHI/Shelly"><img alt="Glama MCP server score" src="https://glama.ai/mcp/servers/RYOITABASHI/Shelly/badges/score.svg"></a>
 </p>
 
-Shelly は、Android 上で動く本物のターミナルとエージェントの実行環境です。アシスタントではありません。お使いのエージェントが、あなたの許可した範囲でスマホを使うための土台です。
+してほしいことと時刻を打つだけです。Codex などの AI エージェントがスマホの中のフォルダで作業し、結果がチャットに届きます。
 
-- **端末の中で動く。** シェル、Git、Node.js、Python、予約実行が、PC も中継サーバーも root も無しで動きます。
+<!-- DEMO VIDEO: replace this line with the uploaded video URL before merging -->
+
+<sub>Galaxy Z Fold6 での実際の実行です。待ち時間は省いています。AI は Codex（ChatGPT の契約で使うクラウドの AI）です。</sub>
+
+中身は、本物のターミナルとエージェントの実行環境です。エージェントは、あなたの許可した範囲でスマホを使います。
+
+- **PC がいらない。** シェル、Git、Node.js、Python、予約実行が、スマホだけで動きます。中継サーバーも root も不要です。
 - **会話と文章作成は、圏外でも動く。** モデルを一度入れれば、機内モードでも画面ロック中でも、予定どおりに書きます。
 - **許可した範囲だけ。** 危険な操作は拒否し、許可した範囲を越える操作は端末で確認します。「この相手の、この操作を、この対象だけ」と許可を絞れます。
 - **外から来た指示は信用しない。** 通知や外部エージェントから始まった実行には印を付け、書き込みと送信を制限します。
 - **止まった理由が残る。** 無人の実行も、何をして、なぜ終わったかを端末内に記録します。
 - **どのエージェントからも。** MCP に対応したエージェントを接続できます。サーバーは既定で無効です。
 
-クラウドの AI は任意です。つなぐかどうかは、あなたが決めます。
+クラウドの AI は任意です。文章を書くだけの仕事なら、端末内のモデルでも動きます。
 
 **[導入](#導入)** · **[最初の一歩](#最初の一歩)** · **[安全の仕組み](#安全の仕組み)** · **[エージェントをつなぐ](#mcp-でエージェントをつなぐ)** · **[制限](#対応状況と制限)** · **[リファレンス](docs/REFERENCE.ja.md)**
 
-## 動作デモ
+## もう1つのデモ
 
 **片方のエージェントが書き、もう片方が確認する。アプリを閉じても続きます**
 
