@@ -1206,7 +1206,7 @@ var READ_ONLY_RE = /^\s*(cat|less|more|head|tail|grep|rg|ls|find|stat|file|wc|di
 var LOOPBACK_HOST_RE = /^(127(?:\.\d{1,3}){3}|localhost|\[?::1\]?)$/i;
 var OPAQUE_SCRIPT_RE = /\b(?:python\d?(?:\.\d+)*|pypy\d*|node(?:js)?|ruby|perl|php|deno|bun|lua(?:jit)?|Rscript|julia|tclsh)\b\s+\S/;
 var SHELL_SCRIPT_FILE_RE = /(?:^|[\s;&|(])(?:ba|z|k|da)?sh\s+(?:-[A-Za-z]+\s+)*(?!-)[^\s;&|]*\.(?:sh|bash|zsh|ksh)\b/;
-var PAGE_AS_SCRIPT_RE = /(?:(?:^|[\s;&|('"/])(?:ba|z|k|da|mk|a)?sh|\bsource|(?:^|[;&|(\n'"])[ \t]*\.)[ \t]+(?:[-+][^\s]*[ \t]+){0,9}<?[ \t]*['"]?[^\s;&|'"]{1,500}\.(?:html?|css|md|txt|svg)\b/;
+var PAGE_AS_SCRIPT_RE = /(?:^|[\n;&|({!]|\b(?:then|do|else|command|exec|env)[ \t]|[ \t]-[a-z]*c[ \t]+['"]?)[ \t]*(?:(?:[^\s;&|'"]{0,200}\/)?(?:ba|z|k|da|mk|a)?sh|source|\.)(?:[ \t]*<|[ \t])[ \t]*(?:[-+][^\s]{1,40}[ \t]+(?:\w{1,40}[ \t]+)?){0,9}<?[ \t]*['"]?[^\s;&|'"]{1,500}\.(?:html?|css|md|txt|svg)\b/;
 var PIPED_INTERPRETER_RE = /\|\s*(?:sudo\s+)?(?:[^\s|;&]*\/)?(?:python\d?(?:\.\d+)*|pypy\d*|node(?:js)?|ruby|perl|php|deno|bun|lua(?:jit)?|Rscript|julia|tclsh|sh|bash|zsh|ksh|dash)\b/;
 var INDIRECT_EXEC_RE = /\$\(|`|\beval\b|\bxargs\b\s+\S|\benv\b\s+(?:-\S+\s+)*(?:\w+=\S*\s+)*\S/;
 var RG_RUNS_PROGRAM_RE = /(?:^|[\s;&|(])(?:[^\s;&|]*\/)?rg\b[^;&|]*\s--(?:pre|pre-glob|hostname-bin)(?:[=\s]|$)|\bRIPGREP_CONFIG_PATH\b/;
@@ -1584,32 +1584,43 @@ function withoutSearchPatterns(command) {
 var APP_HOME_PREFIX_RE = /^\/data\/(?:user\/\d+|data)\/[^/]+\/files\/home(?=\/)/;
 var HOME_REBIND_CHARS_RE = /[\n\r`\\<>(){}=]/;
 var HOME_READ_RE = /^\s*(?:cat|head|tail|grep|ls|stat|wc|file|diff)\s/;
-var PLAIN_HOME_PATH_RE = /^(?:~|\$HOME)(?:\/[\w.,@%+:\-\u0080-\uffff]+)+\/?$/;
+var PLAIN_HOME_PATH_RE = /^(?:~|\$HOME)(?:\/[\w.,@%+:\-\u00c0-\u167f\u1e00-\u1fff\u3001-\ud7ff\uf900-\ufdff\uff01-\uff9f]+)+\/?$/;
 function homeExpander(command, workspaceRoot) {
   const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
   if (!home || HOME_REBIND_CHARS_RE.test(command)) return (p) => p;
   if (!command.split(/\|\||&&|[|;&]/).every((s) => HOME_READ_RE.test(s))) return (p) => p;
   return (p) => PLAIN_HOME_PATH_RE.test(p) && !p.split("/").includes("..") ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
 }
-var PLAIN_WORD = "(?:(?:~|\\$HOME)(?=/))?[\\w./+@%:,=\\-\\u0080-\\uffff]+";
-var PAGE_WORD = `(["']?)(${PLAIN_WORD}\\.(?:html?|css|md|txt|svg))\\Q`;
+var PLAIN_WORD = "(?!-)(?:(?:~|\\$HOME)(?=/))?[\\w./+@%:,=\\-\\u00c0-\\u167f\\u1e00-\\u1fff\\u3001-\\ud7ff\\uf900-\\ufdff\\uff01-\\uff9f]+";
+var PAGE_WORD = `(["']?)(${PLAIN_WORD}\\.(?:html?|css|svg|md|txt))\\Q`;
 var PAGE_DELIMITER = `<<[ \\t]*(['"])([A-Z][A-Z0-9_]*)\\D`;
-var pageHead = (body, q, d) => new RegExp(`^[ \\t\\n]*(?:mkdir[ \\t]+-p[ \\t]+(${PLAIN_WORD})[ \\t]*&&[ \\t]*)?${body.replace("\\Q", `\\${q}`).replace("\\D", `\\${d}`)}[ \\t]*\\n`);
+var LOOK_ARG = `(?:${PLAIN_WORD}|-[\\w=,.:+%-]*|'(?!-)[^'\\n]*'|"(?!-)[^"$\`\\\\\\n]*")`;
+var pageHead = (body, q, d) => new RegExp(`^[ \\t\\n]*(?:mkdir[ \\t]+-p[ \\t]+(${PLAIN_WORD})[ \\t]*&&[ \\t]*)?${body.replace("\\Q", `\\${q}`).replace("\\D", `\\${d}`)}(?:[ \\t]*&&[ \\t]*((?:echo|ls|wc)(?:[ \\t]+${LOOK_ARG})*))?[ \\t]*\\n`);
 var PAGE_HEADS = [
   { re: pageHead(`(?:cat[ \\t]*>{1,2}|tee(?:[ \\t]+-a)?[ \\t])[ \\t]*${PAGE_WORD}[ \\t]*${PAGE_DELIMITER}`, 2, 4), path: 3, delimiter: 5 },
   { re: pageHead(`cat[ \\t]*${PAGE_DELIMITER}[ \\t]*>{1,2}[ \\t]*${PAGE_WORD}`, 4, 2), path: 5, delimiter: 3 }
 ];
-var LOOK_ARG = `(?:${PLAIN_WORD}|'[^'\\n]*'|"[^"$\`\\\\\\n]*")`;
-var LOOK_RE = new RegExp(`^[ \\t]*(?:(?:ls|wc|cat|head|tail|grep|stat|echo)(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\1(?:[ \\t]+${PLAIN_WORD})+)[ \\t]*$`);
+var PAGE_CD_RE = new RegExp(`^[ \\t\\n]*cd[ \\t]+(${PLAIN_WORD})[ \\t]*&&`);
+var LOOK_RE = new RegExp(`^[ \\t]*(?:(?:ls|wc|cat|head|tail|grep|stat|echo|test)(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\1(?:[ \\t]+${PLAIN_WORD})+)(?:[ \\t]+2>(?:&1|/dev/null))?[ \\t]*$`);
+var MAX_PAGES = 20;
 function pageWriteView(command, workspaceRoot = "") {
-  if (!command.includes("<<")) return null;
+  if (!command.includes("<<") || command.includes("\0")) return null;
   const wrapped = SHELL_C_PREFIX_RE.exec(command);
   const payload = wrapped ? singleWordShellPayload(wrapped[2]) : command;
   if (payload === null) return null;
+  const shell = wrapped?.[1] ?? "";
+  if (/^\s*[^\s/]+\//.test(shell)) return null;
   let rest = payload === void 0 ? wrapped[2] : payload;
   const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
   const absolute = (path) => home && PLAIN_HOME_PATH_RE.test(path) && !path.split("/").includes("..") ? path.replace(/^(?:~|\$HOME)/, () => home) : path;
   const view = [];
+  const cd = PAGE_CD_RE.exec(rest);
+  if (cd) {
+    if (workspaceRoot && normalizePath(absolute(cd[1])).replace(/\/$/, "") !== normalizePath(workspaceRoot).replace(/\/$/, "")) return null;
+    view.push(`cd ${absolute(cd[1])}`);
+    rest = rest.slice(cd[0].length);
+  }
+  let pages = 0;
   for (; ; ) {
     let found = false;
     for (const { re, path, delimiter } of PAGE_HEADS) {
@@ -1621,24 +1632,27 @@ function pageWriteView(command, workspaceRoot = "") {
       const end = lines.indexOf(head[delimiter]);
       if (end < 0) return null;
       const text = lines.slice(0, end).join("\n");
-      if (text.startsWith("#!") || NAMES_SHELLY_DIR_RE.test(text.replace(/['"\\]/g, ""))) return null;
+      if (++pages > MAX_PAGES || text.startsWith("#!") || NAMES_SHELLY_DIR_RE.test(text.replace(/['"\\]/g, ""))) return null;
+      if (/\.(?:md|txt)$/i.test(head[path]) && (/(?:^|\/)(?:CMakeLists|CLAUDE|AGENTS)\b/i.test(head[path]) || touchesAgentsDirGlob(`cp ${text}`))) return null;
       if (head[1]) view.push(`mkdir -p ${absolute(head[1])}`);
       view.push(`cat > ${absolute(head[path])}`);
+      if (head[6]) view.push(head[6].replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before, word) => before + absolute(word)));
       rest = lines.slice(end + 1).join("\n");
       found = true;
       break;
     }
     if (!found) break;
   }
-  if (view.length === 0) return null;
+  if (pages === 0) return null;
   if (rest.trim()) {
+    if (/[^\S \t\n]/.test(rest)) return null;
     for (const part of rest.split(/\n|&&|\|\||[;|]/)) {
       if (!part.trim()) continue;
       if (!LOOK_RE.test(part)) return null;
     }
     view.push(rest.replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before, path) => before + absolute(path)));
   }
-  return view.join("\n");
+  return shell + view.join("\n");
 }
 var NAMES_SHELLY_DIR_RE = /(?<!\/dev)\.shelly\b/;
 var LITERAL = "";
