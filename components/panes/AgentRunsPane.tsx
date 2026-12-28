@@ -43,6 +43,7 @@ import { useAgentStore } from '@/store/agent-store';
 import type { Agent, AgentRunLog } from '@/store/types';
 import { runAgentNow, syncAgentRunLogsFromDisk } from '@/lib/agent-manager';
 import { buildAgentPlanSpec } from '@/lib/agent-plan-spec';
+import { stopMessageKey } from '@/lib/agent-stop-message';
 import { shouldOfferSkillSave, useSkillSaveOffer } from '@/hooks/use-skill-save-offer';
 import {
   buildAgentRunGroups,
@@ -351,6 +352,7 @@ export default function AgentRunsPane() {
 
                 {group.runs.map((run) => {
                   const key = runKey(run);
+                  const stopKey = stopMessageKey(run);
                   const expanded = expandedKey === key;
                   // ClosePaw hand-off: delivered but no result comes back —
                   // render as "handed off", never as a success-with-result.
@@ -437,7 +439,7 @@ export default function AgentRunsPane() {
                               {t('agent_runs.section_output')}
                             </Text>
                             <Text style={[styles.body, { color: colors.foreground }]}>
-                              {run.outputPreview?.trim() || t('agent_runs.no_output')}
+                              {stopKey ? t(stopKey) : run.outputPreview?.trim() || t('agent_runs.no_output')}
                             </Text>
                             {run.savedPath ? (
                               <Text style={[styles.body, { color: colors.muted }]}>

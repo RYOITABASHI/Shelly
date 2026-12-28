@@ -1004,6 +1004,33 @@ function isLoopbackOnlyNetworkCommand(command: string): boolean {
   return hosts.every((h) => LOOPBACK_HOST_RE.test(h));
 }
 
+/** Quoted closing tag as a whole word (`grep -c '</html>' a.html`): not a redirect plus the path `/html`. */
+const QUOTED_CLOSING_TAG_RE = /(^|\s)(['"])<\/(?:html|head|body|title|main|section|article|header|footer|nav|div|p|ul|ol|li|h[1-6]|table|style|script|svg)>\2(?=\s|$)/gi;
+/** `sed -n '/text/p' a.html`: the address is a pattern, not the path `/text/p`. Only at a command start. */
+const SED_PRINT_PATTERN_RE = /((?:^|&&|\|\||[;|])\s*sed\s+-n\s+)(['"])\/[^/\s'"`$\\]+\/p\2(?=\s|$)/g;
+
+/** The command without the quoted search patterns above, for path checks only. */
+function withoutSearchPatterns(command: string): string {
+  return command.replace(QUOTED_CLOSING_TAG_RE, "$1''").replace(SED_PRINT_PATTERN_RE, "$1''");
+}
+
+/** Shelly's home as a prefix of the workspace root. Taken from the root, never from the environment. */
+const APP_HOME_PREFIX_RE = /^\/data\/(?:user\/\d+|data)\/[^/]+\/files\/home(?=\/)/;
+/** Anything that could run before the read and change what `~` / `$HOME` means. */
+const HOME_REBIND_CHARS_RE = /[\n\r`\\<>(){}=]/;
+
+/**
+ * `~/x` / `$HOME/x` → absolute, so reading a workspace file by its home path is
+ * checked like the same absolute path (a worker told to write `~/hello/a.html`
+ * reads it back that way). Pure reads only: a write keeps the old "outside"
+ * answer. `..` is left alone, because a quoted `'$HOME'` is a literal name.
+ */
+function homeExpander(command: string, workspaceRoot: string): (path: string) => string {
+  const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
+  if (!home || HOME_REBIND_CHARS_RE.test(command) || !isPureReadCommand(command)) return (p) => p;
+  return (p) => (p.split('/').includes('..') ? p : p.replace(/^(?:~|\$HOME)(?=\/)/, () => home));
+}
+
 /**
  * Classify a proposed command into a gate decision under the given context.
  * The autonomous gate calls this for every approval prompt codex raises.
@@ -1044,8 +1071,10 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   ) {
     signals.push('secret-read');
   }
+  const pathView = withoutSearchPatterns(command);
+  const expandHome = homeExpander(pathView, ctx.workspaceRoot);
   if (
-    paths.some((p) => !isWithinRoot(ctx.workspaceRoot, p)) ||
+    extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome(p))) ||
     hasUnsafeCd(command, ctx.workspaceRoot)
   ) {
     signals.push('leaves-root');

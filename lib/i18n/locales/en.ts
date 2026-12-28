@@ -641,6 +641,7 @@ const en: Record<string, string> = {
   // One-shot (run once at a future time) schedules — lib/agent-oneshot.ts.
   'agentcard.sched_oneshot': 'Once · {{when}}{{countdown}}',
   'agentcard.sched_oneshot_done': 'Done · ran once ({{when}})',
+  'agentcard.sched_oneshot_stopped': 'Stopped midway ({{when}})',
   'agentcard.sched_oneshot_missed': 'Missed · was due {{when}}',
   'agentcard.oneshot_today': 'today {{time}}',
   'agentcard.oneshot_tomorrow': 'tomorrow {{time}}',
@@ -862,6 +863,8 @@ const en: Record<string, string> = {
   'agentplan.run_now_done': 'Done.',
   'agentplan.run_now_error': 'Failed. The run log has no reason.',
   'agentplan.run_now_skipped': 'Stopped before it finished.',
+  'agentplan.stopped_all': 'Stopped by STOP ALL. Resuming does not continue this run.',
+  'agentplan.stopped_continuous': 'Stopped by you.',
   'agentplan.run_now_failed': 'The run-now request failed',
   // 2026-08-10 on-device QA finding: a local-LLM (on-device route) one-shot
   // @agent run took ~3m10s with the "▶ Running…" bubble frozen the entire

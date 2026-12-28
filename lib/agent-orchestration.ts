@@ -1644,6 +1644,33 @@ const JA_PAST_ATTRIBUTIVE_RE = /^[぀-ゟ一-鿿]{0,6}?[ただ](?=[一-鿿゠-�
 const EN_PAST_PARTICIPLE_END_RE =
   /\b(?:\w+ed|written|made|done|drawn|taken|given|built|shown|seen|known|chosen|spoken|driven|grown|begun|run|got|gotten|found|told|said)$/i;
 
+/** 「…のページを」: an object whose verb comes after the comma. */
+const JA_OPEN_OBJECT_RE = /[^\s]を$/;
+/** 「~/a.html に全10章」「1章1000字以上」: only an amount, no verb and no object. */
+const JA_AMOUNT_ONLY_RE =
+  /^(?:[^を]*に\s*)?(?:全部で|合計|最低|最大|全|各|約|計)?\s*(?:[0-9０-９一二三四五六七八九十]+\s*(?:章|文字|字|ページ|段落|項目|行|枚|問|話|節|部|文)(?:以上|以内|以下|程度|くらい|ぐらい|ほど|前後|まで|ずつ)?(?:で)?\s*)+$/;
+/** "…, each over 1000 words": a detail of the work before the comma. */
+const EN_DETAIL_CLAUSE_RE = /^(?:each|including|adding|at\s+least|at\s+most)\b/i;
+
+/**
+ * One sentence of work with commas inside it is one step. Returns the joined
+ * clause when `prev` has no verb of its own yet (or `next` only adds a detail),
+ * else null. Never joins across 「。」, "then" or two different tools.
+ */
+function joinUnfinishedClause(prev: string, next: string, separator: string): string | null {
+  const prevTool = matchToolMention(prev);
+  const nextTool = matchToolMention(next);
+  if (prevTool && nextTool && !sameProvider(prevTool, nextTool)) return null;
+  if (/^、+$/.test(separator)) {
+    // The amount can follow an earlier comma of the same joined clause.
+    const tail = prev.split('、').pop() ?? prev;
+    if (JA_OPEN_OBJECT_RE.test(prev)) return `${prev}${next}`;
+    if (JA_AMOUNT_ONLY_RE.test(tail)) return `${prev}、${next}`;
+    return null;
+  }
+  return /^,\s+$/.test(separator) && EN_DETAIL_CLAUSE_RE.test(next) ? `${prev}, ${next}` : null;
+}
+
 /** Split into clauses, recording which ones a sequencing boundary ("then")
  *  preceded — CLAUSE_BOUNDARY consumes the word itself. */
 function splitClausesWithSequence(text: string): Array<{ instruction: string; seqBefore?: boolean }> {
@@ -1659,6 +1686,12 @@ function splitClausesWithSequence(text: string): Array<{ instruction: string; se
     }
     const s = part.trim();
     if (s.length <= 1) continue;
+    const prev = out[out.length - 1];
+    const joined = prev && !seq ? joinUnfinishedClause(prev.instruction, s, parts[i - 1] ?? '') : null;
+    if (joined !== null) {
+      prev.instruction = joined;
+      continue;
+    }
     out.push(seq ? { instruction: s, seqBefore: true } : { instruction: s });
     seq = false;
   }

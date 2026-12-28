@@ -334,11 +334,12 @@ export function formatOneShotLabel(
   locale: Locale,
   now: number,
   status: OneShotStatus | null = null,
+  stopped = false,
 ): string | null {
   const resolved = resolveOneShotAt(schedule, now);
   if (!resolved) return null;
   const when = formatOneShotWhen(resolved.at, now, locale);
-  if (status === 'done') return tFor(locale, 'agentcard.sched_oneshot_done', { when });
+  if (status === 'done') return tFor(locale, stopped ? 'agentcard.sched_oneshot_stopped' : 'agentcard.sched_oneshot_done', { when });
   if (status === 'missed') return tFor(locale, 'agentcard.sched_oneshot_missed', { when });
   return tFor(locale, 'agentcard.sched_oneshot', {
     when,

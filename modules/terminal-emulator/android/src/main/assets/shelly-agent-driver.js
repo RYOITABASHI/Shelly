@@ -384,7 +384,7 @@ function readPrompt(args) {
 // even under "承認なしで実行（すべて）". `node --check <file>` on a file in the
 // workspace or $TMPDIR is a read-only syntax check that level answers. The
 // hint only steers the worker; the gate decides exactly as before.
-const WORKER_PROMPT_HINT = 'To check syntax, run `node --check <file>` (for an inline <script> in HTML, first copy the script into a .js file in the workspace or $TMPDIR); do not use `node -e`, `python -c`, or git for checks. Keep scratch files in the workspace or $TMPDIR.';
+const WORKER_PROMPT_HINT = 'To check syntax, run `node --check <file>` (for an inline <script> in HTML, first copy the script into a .js file in the workspace or $TMPDIR); do not use `node -e`, `python -c`, or git for checks. To confirm a file you wrote, read it back with `cat`, `head`, `grep` or `ls` and its path relative to the workspace. Keep scratch files in the workspace or $TMPDIR.';
 
 function workerPrompt(prompt) {
   return `${String(prompt)}\n\n${WORKER_PROMPT_HINT}`;

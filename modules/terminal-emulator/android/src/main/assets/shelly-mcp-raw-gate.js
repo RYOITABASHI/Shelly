@@ -1575,6 +1575,18 @@ function isLoopbackOnlyNetworkCommand(command) {
   if (hosts.length === 0) return false;
   return hosts.every((h) => LOOPBACK_HOST_RE.test(h));
 }
+var QUOTED_CLOSING_TAG_RE = /(^|\s)(['"])<\/(?:html|head|body|title|main|section|article|header|footer|nav|div|p|ul|ol|li|h[1-6]|table|style|script|svg)>\2(?=\s|$)/gi;
+var SED_PRINT_PATTERN_RE = /((?:^|&&|\|\||[;|])\s*sed\s+-n\s+)(['"])\/[^/\s'"`$\\]+\/p\2(?=\s|$)/g;
+function withoutSearchPatterns(command) {
+  return command.replace(QUOTED_CLOSING_TAG_RE, "$1''").replace(SED_PRINT_PATTERN_RE, "$1''");
+}
+var APP_HOME_PREFIX_RE = /^\/data\/(?:user\/\d+|data)\/[^/]+\/files\/home(?=\/)/;
+var HOME_REBIND_CHARS_RE = /[\n\r`\\<>(){}=]/;
+function homeExpander(command, workspaceRoot) {
+  const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
+  if (!home || HOME_REBIND_CHARS_RE.test(command) || !isPureReadCommand(command)) return (p) => p;
+  return (p) => p.split("/").includes("..") ? p : p.replace(/^(?:~|\$HOME)(?=\/)/, () => home);
+}
 function classifyProposedCommand(command, ctx) {
   const signals = [];
   const secretPaths = ctx.secretPaths ?? DEFAULT_SECRET_PATHS;
@@ -1593,7 +1605,9 @@ function classifyProposedCommand(command, ctx) {
   if (paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s))) || readsDeviceSecret(command)) {
     signals.push("secret-read");
   }
-  if (paths.some((p) => !isWithinRoot(ctx.workspaceRoot, p)) || hasUnsafeCd(command, ctx.workspaceRoot)) {
+  const pathView = withoutSearchPatterns(command);
+  const expandHome2 = homeExpander(pathView, ctx.workspaceRoot);
+  if (extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hasUnsafeCd(command, ctx.workspaceRoot)) {
     signals.push("leaves-root");
   }
   if (sendsOverNetwork(command)) {
