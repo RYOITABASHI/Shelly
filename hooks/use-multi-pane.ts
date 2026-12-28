@@ -862,9 +862,17 @@ export const useMultiPaneStore = create<MultiPaneStore>()(
           } else {
             doRemoveBySlot(idx);
           }
+          if (isViewer) {
+            // The other viewer may have opened over this one: hand on what this covered.
+            const next = get().slots.map((s) =>
+              s?.returnFullId === leafId ? { ...s, returnFullId: slot?.returnFullId } : s);
+            set({ slots: next as [Slot, Slot, Slot, Slot] });
+          }
           const back = isViewer && wasFull && slot?.returnFullId ? findSlotIndexById(slot.returnFullId) : null;
           if (back === null) return;
-          set({ focusedSlot: back, maximizedSlot: get().preset === 'p1' ? null : back });
+          // Closing demotes the preset; a phone showing one pane keeps doing so.
+          if (preset === 'p1') set({ preset });
+          set({ focusedSlot: back, maximizedSlot: preset === 'p1' ? null : back });
           try {
             const { usePaneStore } = require('@/store/pane-store');
             usePaneStore.getState().setFocusedPane(slot!.returnFullId);

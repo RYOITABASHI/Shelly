@@ -5,6 +5,7 @@ import { View, StyleSheet, StatusBar, type LayoutChangeEvent } from 'react-nativ
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DeviceLayoutSizeContext, useDeviceLayout } from '@/hooks/use-device-layout';
 import { useMultiPaneStore, PRESET_CAPACITY, type PresetId } from '@/hooks/use-multi-pane';
+import { noteScreenWidth } from '@/lib/pane-focus';
 import { useSidebarStore } from '@/store/sidebar-store';
 import { useThemeVersionStore } from '@/store/theme-version-store';
 import { Sidebar } from './Sidebar';
@@ -310,6 +311,7 @@ export function ShellLayout() {
   const composed = Gesture.Race(swipeRight, swipeLeft);
   const handleRootLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
+    noteScreenWidth(width);
     setRootSize((prev) => {
       if (prev && Math.abs(prev.width - width) <= 1 && Math.abs(prev.height - height) <= 1) {
         return prev;

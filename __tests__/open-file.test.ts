@@ -13,11 +13,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   setItem: jest.fn(),
   removeItem: jest.fn(),
 }));
-let mockWidth = 800;
-jest.mock('react-native', () => ({
-  ToastAndroid: { show: jest.fn(), SHORT: 0 },
-  Dimensions: { get: () => ({ width: mockWidth, height: 900 }) },
-}));
+jest.mock('react-native', () => ({ ToastAndroid: { show: jest.fn(), SHORT: 0 } }));
 jest.mock('@/components/panes/MarkdownPane', () => ({ openMarkdownFile: jest.fn(async () => {}) }));
 
 import { ToastAndroid } from 'react-native';
@@ -26,6 +22,7 @@ import { resolveSinglePaneSlot, useMultiPaneStore, type Slot } from '@/hooks/use
 import { usePreviewStore } from '@/store/preview-store';
 import { usePaneStore } from '@/store/pane-store';
 import { openFile } from '@/lib/open-file';
+import { noteScreenWidth } from '@/lib/pane-focus';
 
 const ratios = { mainH: 0.5, mainV: 0.5, rightV: 0.5, leftV: 0.5, bottomH: 0.5, topH: 0.5 };
 
@@ -38,7 +35,7 @@ function setLayout(
 }
 
 beforeEach(() => {
-  mockWidth = 800;
+  noteScreenWidth(800);
   jest.useFakeTimers();
   jest.clearAllMocks();
   usePreviewStore.setState({
@@ -163,7 +160,7 @@ describe('openFile — over a full-screen pane', () => {
   });
 
   it('keeps the one-pane preset on a phone', async () => {
-    mockWidth = 393;
+    noteScreenWidth(393);
     setLayout('p1', four(), 1);
     await openFile('/home/hello/cafe.html');
     expect(state()).toMatchObject({ preset: 'p1', focusedSlot: 3, maximizedSlot: null });
@@ -173,7 +170,7 @@ describe('openFile — over a full-screen pane', () => {
   });
 
   it('works from a single chat on a phone', async () => {
-    mockWidth = 393;
+    noteScreenWidth(393);
     setLayout('p1', [{ id: 'ai1', tab: 'ai' }, null, null, null], 0);
     await openFile('/home/hello/notes.md');
     expect(state().slots[state().focusedSlot]?.tab).toBe('markdown');
@@ -181,6 +178,45 @@ describe('openFile — over a full-screen pane', () => {
     state().removePane(state().slots[1]!.id);
     expect(state().slots).toEqual([{ id: 'ai1', tab: 'ai' }, null, null, null]);
     expect(state()).toMatchObject({ preset: 'p1', focusedSlot: 0, maximizedSlot: null });
+  });
+
+  it('keeps the one-pane preset when other panes are hidden behind it', async () => {
+    noteScreenWidth(393);
+    const slots: [Slot, Slot, Slot, Slot] = [{ id: 'ai1', tab: 'ai' }, { id: 't1', tab: 'terminal' }, null, null];
+    setLayout('p1', slots, 0);
+    // Tapping a hidden pane's tab leaves p1 with a maximized slot.
+    for (const maximizedSlot of [null, 0] as const) {
+      useMultiPaneStore.setState({ maximizedSlot });
+      await openFile('/home/hello/cafe.html');
+      const viewer = state().slots.find((s) => s?.tab === 'preview')!;
+      state().removePane(viewer.id);
+      expect(state()).toMatchObject({ preset: 'p1', focusedSlot: 0, maximizedSlot: null });
+      expect(state().slots).toEqual(slots);
+    }
+  });
+
+  it.each([['full grid', four()], ['free slots', [four()[0], four()[1], null, null] as [Slot, Slot, Slot, Slot]]])(
+    'returns to the chat after html, md, html and closing what is on screen (%s)',
+    async (_name, slots) => {
+      setLayout(slots[3] ? 'p4' : 'p2h', slots, 1);
+      useMultiPaneStore.setState({ maximizedSlot: 1 });
+      await openFile('/home/a.html');
+      await openFile('/home/b.md');
+      await openFile('/home/c.html');
+      const onScreen = () => state().slots[state().maximizedSlot!]!;
+      for (let i = 0; i < 2 && onScreen().tab !== 'ai'; i++) state().removePane(onScreen().id);
+      expect(state().slots[state().maximizedSlot!]?.id).toBe('ai1');
+      if (slots[3]) state().slots.forEach((s) => expect(s?.returnFullId).toBeUndefined());
+    },
+  );
+
+  it('returns to the chat when the lower viewer is closed first', async () => {
+    setLayout('p2h', [four()[0], four()[1], null, null], 1);
+    useMultiPaneStore.setState({ maximizedSlot: 1 });
+    await openFile('/home/a.html');
+    await openFile('/home/b.md');
+    for (const tab of ['preview', 'markdown']) state().removePane(state().slots.find((s) => s?.tab === tab)!.id);
+    expect(state().slots[state().maximizedSlot!]?.id).toBe('ai1');
   });
 
   it('stays in the grid when the viewer was shrunk before closing', async () => {
