@@ -9,12 +9,12 @@ describe('refused commands in a run notice', () => {
   it('keeps this run only, once each, and skips what ran', () => {
     const raw = [
       'cut":"line"}', line({ ts: '2026-12-28T10:16:50Z', command: 'cat ~/x', signals: ['leaves-root'] }), line(), line(),
-      line({ ts: '2026-12-28T09:00:00Z', command: 'older run' }), line({ actionDecision: 'accept', command: 'ls' }), line({ ts: 'bad', command: 'no time' }),
+      line({ ts: '2026-12-28T09:00:00Z', command: 'older run' }), line({ actionDecision: 'accept', command: 'ls' }), line({ ts: 'bad', command: 'no time' }), line({ ts: '2026-12-28T10:17:03Z', command: 'next run' }),
     ].join('\n');
     expect(parseRefusedCommands(raw, log).map((r) => r.command)).toEqual(['node -e 1', 'cat ~/x']);
   });
   it('puts worker text on one line without control or direction characters', () => {
-    expect(parseRefusedCommands(line({ command: 'a\n\u202eb\u0007 c' }), log)[0].command).toBe('a b c');
+    expect(parseRefusedCommands(line({ command: 'a\n\u202eb\u0007\u061c\u{e0041} c' }), log)[0].command).toBe('a b c');
   });
   it('shows three with a reason, then a count', async () => {
     const raw = ['a', 'b', 'c', 'd', 'e'].map((command) => line({ command })).join('\n');

@@ -14,10 +14,11 @@ export interface RefusedCommand {
 
 const MAX_SHOWN = 3;
 const MAX_COMMAND_CHARS = 100;
-/** Run logs are stamped in whole seconds, a moment after the run ended. */
-const CLOCK_SLACK_MS = 5_000;
+/** Run logs are stamped in whole seconds. */
+const CLOCK_SLACK_MS = 1_000;
+const READ_TIMEOUT_MS = 3_000;
 /** Control, bidirectional and zero-width characters: the command text comes from the worker. */
-const UNSAFE_CHARS_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g;
+const UNSAFE_CHARS_RE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u{e0000}-\u{e007f}]+/gu;
 
 /** First match wins. */
 const REASON_KEYS: ReadonlyArray<readonly [string, string]> = [
@@ -74,11 +75,11 @@ export function refusedCommandsNote(refused: RefusedCommand[]): string {
 /** Best effort: a missing or unreadable log means no note, never a failed notice. */
 export async function readRefusedCommandsNote(
   log: AgentRunLog,
-  run: (command: string) => Promise<string>,
+  run: (command: string, timeoutMs: number) => Promise<string>,
 ): Promise<string> {
   if (log.status !== 'success' && log.status !== 'error') return '';
   try {
-    return refusedCommandsNote(parseRefusedCommands(await run(refusedCommandsReadCommand(log.agentId)), log));
+    return refusedCommandsNote(parseRefusedCommands(await run(refusedCommandsReadCommand(log.agentId), READ_TIMEOUT_MS), log));
   } catch {
     return '';
   }

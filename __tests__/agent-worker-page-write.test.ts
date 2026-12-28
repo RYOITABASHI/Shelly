@@ -182,6 +182,22 @@ describe('reading a page back', () => {
     expect(answer(command)).not.toBe('y');
     expect(answer(wrap(command))).not.toBe('y');
   });
+  it.each([
+    "printf -v HOME '\\057sdcard\\057x '; cat $HOME/hello/a.html", "printf -vHOME x; cat ~/hello/a.html", "printf -v PATH '\\57sdcard'; cat a.html", "printf '-v' HOME x; ls",
+    `${write('<p>a</p>', 'a.html')}\nprintf -v HOME x\ncat $HOME/hello/a.html`,
+  ])('a changed variable still asks: %s', (command) => {
+    expect(answer(command)).not.toBe('y');
+    expect(answer(wrap(command))).not.toBe('y');
+    expect(answer(`bash -lc "${command.replace(/[$"\\`]/g, '\\$&')}"`)).not.toBe('y');
+  });
+  it('looks into every shell -c, wherever it stands', () => {
+    const P = wrap("cat '/sdcard/x'").slice('bash -lc '.length);
+    for (const c of [
+      `bash -lc ${P} 2>&1`, `bash -lc ${P} | head`, `bash -lc ${P}; ls`, `bash -lc ${P} x`, `ls; bash -lc ${P}`, `cd . && bash -lc ${P}`, `X=1 bash -lc ${P}`,
+      `timeout 5 bash -lc ${P}`, `bash --login -c ${P}`, `bash -o pipefail -c ${P}`, `bash -c -o pipefail ${P}`, `bash -lc -- ${P}`, `"bash" -lc ${P}`, `mksh -c ${P}`,
+      wrap(`bash -lc ${P}`), `ls; ${wrap(`bash -lc ${P}`)}`,
+    ]) expect([c, answer(c)]).not.toEqual([c, 'y']);
+  });
   it('reads a long line of spaces quickly', () => {
     const started = Date.now();
     answer(`grep -n '<p>' a.html${' '.repeat(3900)}&`);

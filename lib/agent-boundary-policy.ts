@@ -953,12 +953,6 @@ function singleWordShellPayload(rest: string): string | null | undefined {
   return dequoteShellWords(rest);
 }
 
-/** The script inside `bash -lc '…'` when it is one quoted word, else null. */
-function shellPayload(command: string): string | null {
-  const wrapped = SHELL_C_PREFIX_RE.exec(command);
-  return wrapped ? singleWordShellPayload(wrapped[2]) ?? null : null;
-}
-
 /** The command as the indirect-exec check should see it (see above). */
 export function indirectExecView(command: string): string {
   const c = String(command ?? '');
@@ -1071,7 +1065,7 @@ const SEARCH_TEXT = `(?:'(?!-)[^'\\n]*'|"(?!-)(?:[^"$\`\\\\\\n]|\\\\[^\\n])*")`;
 const SEARCH_HEAD = '(?:grep(?:[ \\t]+-(?:[ABCm][ \\t]?\\d+|[EFHchilnoqrsvwx]+))*|rg(?:[ \\t]+-(?:[ABCm][ \\t]?\\d+|[FHcilnoqsvwx]+))*)[ \\t]+';
 /** One command that only looks at files, up to the next separator. */
 const LOOK_STEP_RE = new RegExp(
-  `[ \\t]*(?:(${SEARCH_HEAD})${SEARCH_TEXT}((?:[ \\t]+${PLAIN_WORD})*)|((?:ls|wc|cat|head|tail|grep|stat|echo|test|file|pwd|printf)(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\4(?:[ \\t]+${PLAIN_WORD})+))` +
+  `[ \\t]*(?:(${SEARCH_HEAD})${SEARCH_TEXT}((?:[ \\t]+${PLAIN_WORD})*)|((?:ls|wc|cat|head|tail|grep|stat|echo|test|file|pwd|printf(?![ \\t]+-))(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\4(?:[ \\t]+${PLAIN_WORD})+))` +
     '(?:[ \\t]+2>(?:&1|/dev/null))?[ \\t]*(?=$|\\n|&&|[|;])', 'y');
 const LOOK_SEPARATOR_RE = /[ \t]*(?:&&|\|\||[|;\n])/y;
 const MAX_LOOK_CHARS = 4000;
@@ -1278,6 +1272,27 @@ function hidesParentPath(command: string, depth = 0): boolean {
   });
 }
 
+/** `printf -v HOME …` sets a variable: `~` and `$HOME`, or where programs are found, then mean something else. */
+const PRINTF_ASSIGN_RE = /\bprintf['"]?[ \t]+['"\\]*-['"\\]*v/;
+
+/** Every script handed to a shell's `-c`, wherever that shell stands in the command. */
+function innerScripts(command: string, depth = 0): string[] {
+  const wrapped = SHELL_C_PREFIX_RE.exec(command);
+  const whole = wrapped ? singleWordShellPayload(wrapped[2]) : undefined;
+  const found = whole ? [whole] : [];
+  const words = shellWords(command) ?? [];
+  words.forEach((word, at) => {
+    if (!/(?:^|\/)(?:ba|da|a|z|k|mk)?sh$/.test(word.text)) return;
+    let i = words.findIndex((w, k) => k > at && /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text));
+    if (i < 0) return;
+    for (i++; i < words.length && /^[-+]/.test(words[i].text); i++) if (/^[-+][oO]$/.test(words[i].text)) i++;
+    // A word without quotes hides nothing: it is read as part of the command.
+    if (i < words.length && /['"\\]/.test(words[i].raw)) found.push(dequoteShellWords(words[i].raw));
+  });
+  const scripts = [...new Set(found)].slice(0, 20);
+  return depth >= 2 ? scripts : scripts.flatMap((script) => [script, ...innerScripts(script, depth + 1)]);
+}
+
 /**
  * Classify a proposed command into a gate decision under the given context.
  * The autonomous gate calls this for every approval prompt codex raises.
@@ -1318,10 +1333,10 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   ) {
     signals.push('secret-read');
   }
-  const pageless = plainCommandView(command, ctx.workspaceRoot) ?? command;
+  const plain = plainCommandView(command, ctx.workspaceRoot);
+  const pageless = plain ?? command;
   // `bash -lc '…'` is checked as written and as the script inside: escaped
   // quotes (`'\''/sdcard/x'\''`) hide a path from the first reading.
-  const inner = shellPayload(pageless);
   const leaves = (script: string): boolean => {
     const pathView = withoutSearchPatterns(script);
     const expandHome = homeExpander(pathView, ctx.workspaceRoot);
@@ -1331,7 +1346,7 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
       hasUnsafeCd(script, ctx.workspaceRoot)
     );
   };
-  if (leaves(pageless) || (inner !== null && leaves(inner))) {
+  if (leaves(pageless) || (plain === null && innerScripts(command).some(leaves))) {
     signals.push('leaves-root');
   }
   if (sendsOverNetwork(command)) {
@@ -1341,6 +1356,7 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
     OPAQUE_SCRIPT_RE.test(command) ||
     SHELL_SCRIPT_FILE_RE.test(command) ||
     PAGE_AS_SCRIPT_RE.test(pageless) ||
+    PRINTF_ASSIGN_RE.test(pageless) ||
     PIPED_INTERPRETER_RE.test(command)
   ) {
     signals.push('opaque-script-exec');

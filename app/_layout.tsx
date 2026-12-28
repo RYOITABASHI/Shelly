@@ -822,6 +822,7 @@ export default function RootLayout() {
           const agentName = agentState.agents.find((agent) => agent.id === log.agentId)?.name ?? log.agentId;
           // A skipped run (STOP-ALL, previous run still active) is not "Done."
           const refusedNote = await readRefusedCommandsNote(log, runNativeShell);
+          if (disposed) return;
           postAgentCompanionNotice(log, agentName, t(runResultFallbackKey(log.status)), refusedNote);
           // Unattended multi-step runs: replay the log's per-step records as
           // one hand-off digest in the agent's own thread (lib/agent-handoff.ts).
