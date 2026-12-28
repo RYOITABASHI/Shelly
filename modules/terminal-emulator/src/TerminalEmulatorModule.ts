@@ -693,6 +693,7 @@ declare class TerminalEmulatorModuleType extends NativeModule {
    * native builds do not have it.
    */
   setConnectivityGuardianMirror?(enabled: boolean): Promise<boolean>;
+  /** "onAgentRunFinished" ({ agentId }): an unattended run returned and its log is on disk. */
   addListener(eventName: string, listener: (event: any) => void): { remove(): void };
 }
 

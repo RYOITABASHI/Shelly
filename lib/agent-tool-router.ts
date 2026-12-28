@@ -138,6 +138,8 @@ export function suggestToolForDraft(
   // (and keeps decideAttendedRoute from choosing the parallel executor route).
   const allLocal = opts.orchestrated ? localAgentToolForSteps(opts.steps) : undefined;
   if (allLocal) return allLocal;
+  const onlyCli = opts.orchestrated ? soleCliSuggestion(opts.steps, `${opts.mentionText ?? prompt}`) : undefined;
+  if (onlyCli) return onlyCli;
   if (!opts.orchestrated) {
     const pinned = detectExplicitToolUsage(prompt) ?? detectExplicitToolUsage(opts.mentionText);
     if (pinned) {
@@ -150,6 +152,57 @@ export function suggestToolForDraft(
     }
   }
   return suggestTool(prompt);
+}
+
+/** A chain that starts on a CLI worker and names no other tool ("Codexで直して、
+ *  要約して") gets that CLI as its agent-level tool, so the unpinned steps do not
+ *  hand its results to an API the user never named. `request` must say to USE the
+ *  CLI ("Codexの新機能を調べて、要約して" is about it). A step that quotes web text
+ *  still runs on the local LLM (sourced chains, agent-executor.ts). Parallel
+ *  fan-outs are decided earlier (cliFanOutLocalSuggestion). */
+export function soleCliSuggestion(
+  steps: ReadonlyArray<string | { tool?: ToolChoice; toolPinned?: boolean; apiCall?: unknown }> | null | undefined,
+  request: string,
+): ToolSuggestion | undefined {
+  if (!steps || steps.length < 2) return undefined;
+  const first = steps[0];
+  const cli = typeof first === 'string' || first.toolPinned !== true ? undefined : cliIdOf(first.tool);
+  if (!cli || cliIdOf(detectExplicitToolUsage(request)) !== cli) return undefined;
+  for (const s of steps) {
+    if (typeof s === 'string') continue;
+    if (s.apiCall || (s.tool && cliIdOf(s.tool) !== cli)) return undefined;
+  }
+  const tool: ToolChoice = { type: 'cli', cli };
+  return { tool, label: toolChoiceToLabel(tool), reason: 'The only tool named in the request', explicit: true };
+}
+
+/** The agent-level tool after the user changed step providers, or undefined when
+ *  it stays. Only an explicit CLI is affected: `all` = the provider asked for
+ *  every step ('auto' re-scores); otherwise the CLI stays while it is still the
+ *  only one the chain names. */
+export function retoolChainAfterStepPatch(
+  draft: { tool?: ToolChoice; toolExplicit?: boolean; prompt: string; rawText: string },
+  steps: ReadonlyArray<string | { tool?: ToolChoice; toolPinned?: boolean; apiCall?: unknown }>,
+  all: ToolChoice | undefined,
+): ToolSuggestion | undefined {
+  const cli = draft.toolExplicit ? cliIdOf(draft.tool) : undefined;
+  if (!cli) return undefined;
+  if (all && all.type !== 'auto') {
+    if (cliIdOf(all) === cli) return undefined;
+    return { tool: all, label: toolChoiceToLabel(all), reason: 'Chosen for every step', explicit: true };
+  }
+  if (!all && cliIdOf(soleCliSuggestion(steps, draft.rawText)?.tool) === cli) return undefined;
+  return localAgentToolForSteps(steps) ?? suggestTool(draft.prompt || draft.rawText);
+}
+
+/** Re-deriving the tool of an existing draft: a CLI the user already named stays
+ *  unless the new text names another tool. */
+export function keepNamedCli(
+  suggestion: ToolSuggestion,
+  draft: { tool?: ToolChoice; toolExplicit?: boolean },
+): ToolSuggestion {
+  if (suggestion.explicit || !draft.toolExplicit || !draft.tool || !cliIdOf(draft.tool)) return suggestion;
+  return { tool: draft.tool, label: toolChoiceToLabel(draft.tool), reason: 'The tool named in the request', explicit: true };
 }
 
 /** The local agent-level tool for a chain of >= 2 steps that are ALL pinned

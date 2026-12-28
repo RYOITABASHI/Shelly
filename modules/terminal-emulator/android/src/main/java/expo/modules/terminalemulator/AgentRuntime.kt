@@ -805,6 +805,8 @@ object AgentRuntime {
         } finally {
             NativeAgentRunRegistry.end(agentId, runToken)
             expo.modules.terminalemulator.monitor.MonitorWidgetUpdater.runEnded(context, agentId)
+            // Attended runs sync their own log when the call returns.
+            if (unattended) TerminalEmulatorModule.notifyAgentRunFinished(agentId)
         }
     }
 

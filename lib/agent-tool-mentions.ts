@@ -62,8 +62,16 @@ const JA_USAGE_SUFFIX = String.raw`(?:\s*の?\s*api)?\s*(?:で(?!の|は|も)|�
 const EN_USAGE_PREFIX = String.raw`\b(?:with|using|via|through|ask)\s+(?:the\s+)?`;
 const EN_USE_TO = (src: string) => String.raw`\buse\s+(?:the\s+)?(?:` + src + String.raw`)(?:\s+api)?\s+to\b`;
 
+// "have Claude review …" / "Codex: run …": a direct order. Anchored to the start
+// of a clause (or right after a time) and to a work verb, so "teams that have
+// Codex installed" and "how to get Claude to write" stay topics.
+const EN_ORDER_START = String.raw`(?:^|[,.;:]\s*|\b(?:please|then|[ap]m|at\s+\d{1,2}(?::\d{2})?)\s+)`;
+const EN_WORK_VERB = String.raw`(?:review|run|check|fix|write|create|make|build|update|test|summari[sz]e|read|look|analy[sz]e|clean|refactor|find|draft|generate|audit|organi[sz]e|explain|list|add|edit|translate|collect|research)\b`;
+const EN_ORDER = (src: string) =>
+  EN_ORDER_START + String.raw`(?:(?:have|let|get|tell|ask)\s+(?:` + src + String.raw`)\s+(?:to\s+)?|(?:` + src + String.raw`)\s*[:,]\s+(?:please\s+)?)` + EN_WORK_VERB;
+
 const EXPLICIT_TOOL_USAGE: ReadonlyArray<{ re: RegExp; tool: ToolChoice }> = TOOL_MENTIONS.map(({ re, tool }) => ({
-  re: new RegExp(`(?:${re.source})${JA_USAGE_SUFFIX}|${EN_USAGE_PREFIX}(?:${re.source})|${EN_USE_TO(re.source)}`, 'i'),
+  re: new RegExp(`(?:${re.source})${JA_USAGE_SUFFIX}|${EN_USAGE_PREFIX}(?:${re.source})|${EN_USE_TO(re.source)}|${EN_ORDER(re.source)}`, 'i'),
   tool,
 }));
 

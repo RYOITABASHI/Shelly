@@ -295,9 +295,17 @@ export function humanizeAgentSchedule(
   return humanizeCronSchedule(agent.schedule, locale, now);
 }
 
+/** "金曜の夜2時" / "Friday night at 2" runs at 02:00 ON Friday, which some people
+ *  mean as the following morning: say which one it is before they confirm. */
+function smallHoursNote(draft: ParsedAgentDraft, locale: Locale): string {
+  const s = draft.schedule ?? '';
+  const namedDay = /^\d+ [0-4] \* \* [\d,]+$/.test(s) || /^@at [0-4]:\d\d \+[1-9]/.test(s);
+  return namedDay && /夜|晩|\bnight\b/i.test(draft.rawText) ? tFor(locale, 'agentcard.small_hours_note') : '';
+}
+
 function scheduleText(draft: ParsedAgentDraft, locale: Locale): string {
   if (draft.schedule !== null) {
-    return humanizeCronSchedule(draft.schedule, locale);
+    return humanizeCronSchedule(draft.schedule, locale) + smallHoursNote(draft, locale);
   }
   const tl = (key: string, params?: Record<string, string | number>) => tFor(locale, key, params);
   // Continuous: 「止めるまで続けます（最大50回・24時間・有料APIなし・5分おき）」

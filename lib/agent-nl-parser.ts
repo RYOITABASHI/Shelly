@@ -18,7 +18,7 @@
  */
 import { Agent, AgentAction, AgentMemoryConfig, AgentOrchestrationStep, SocialConnectorMeta, SocialPlatform, ToolChoice } from '@/store/types';
 import { suggestTool, suggestToolForDraft, toolChoiceToLabel } from './agent-tool-router';
-import { detectApiCallSteps, parseStepsFromText, normalizeSteps, detectToolPinnedSteps, detectParallelSteps, pruneIneffectiveParallelGroups, isNotifyOnlyClause, tagStepsWithToolMentions, extractNamePrefix, saveOnlyClauseLabel, trailingSaveClauseLabel } from './agent-orchestration';
+import { detectApiCallSteps, parseStepsFromText, normalizeSteps, detectToolPinnedSteps, detectParallelSteps, pruneIneffectiveParallelGroups, isNotifyOnlyClause, foldReportBackClause, tagStepsWithToolMentions, extractNamePrefix, saveOnlyClauseLabel, trailingSaveClauseLabel } from './agent-orchestration';
 import { buildCollectionPipeline, isArticlePipelineRequest, type PipelinePreset } from './agent-pipeline-presets';
 import { redactSecretsText } from './redact-secrets';
 import { detectRunWithoutApprovalLevel, stripRunWithoutApprovalPhrases } from './agent-run-without-approval';
@@ -387,6 +387,35 @@ export interface ParsedTime {
 // plural extractTimes() call them, so JP/EN AM-PM arithmetic can never drift
 // between the two paths.
 
+/** "夜2時" / "every night at 2" is 02:00, not 14:00: past midnight people keep
+ *  saying "night". 12 is midnight, 0-4 stay as they are, 5-11 are PM. */
+function nightHour(hour: number): number {
+  if (hour === 12) return 0;
+  return hour >= 5 && hour < 12 ? hour + 12 : hour;
+}
+
+const EN_NIGHT_BEFORE_RE = /(?:\b(?:every|each)\s*(?:[a-z]+day\s+)?night|\bnightly)\s*,?\s*$/i;
+const EN_NIGHT_AFTER_RE = /^\s*(?:every|each)\s*(?:[a-z]+day\s+)?night\b(?!\s+at\b)/i;
+const EN_EVENING_BEFORE_RE = /\b(?:every|each)\s*(?:[a-z]+day\s+)?evening\s*,?\s*$/i;
+const EN_EVENING_AFTER_RE = /^\s*(?:every|each)\s*(?:[a-z]+day\s+)?evening\b(?!\s+at\b)/i;
+
+/** An EN hour without am/pm, read by the "every night / evening" attached to it.
+ *  Only the adjacent phrase counts: "every morning at 7, check the job that runs
+ *  every night" stays 07:00. */
+function withEnRecurringContext(t: ParsedTime, m: RegExpMatchArray, text: string): ParsedTime {
+  if (m[3]) return t;
+  const start = m.index ?? 0;
+  const before = text.slice(0, start);
+  const after = text.slice(start + m[0].length);
+  if (EN_NIGHT_BEFORE_RE.test(before) || EN_NIGHT_AFTER_RE.test(after)) {
+    return { ...t, hour: nightHour(t.hour) };
+  }
+  if ((EN_EVENING_BEFORE_RE.test(before) || EN_EVENING_AFTER_RE.test(after)) && t.hour > 0 && t.hour < 12) {
+    return { ...t, hour: t.hour + 12 };
+  }
+  return t;
+}
+
 /** Interpret a match of the JP `(meridiem)? N時 (半|M分)?` pattern. */
 function interpretJpMatch(match: RegExpMatchArray): ParsedTime | null {
   let hour = parseInt(match[2], 10);
@@ -394,7 +423,9 @@ function interpretJpMatch(match: RegExpMatchArray): ParsedTime | null {
   if (match[3] === '半') minute = 30;
   else if (match[4] !== undefined) minute = parseInt(match[4], 10);
   const meridiem = match[1];
-  if ((meridiem === '午後' || meridiem === '夜' || meridiem === '夕方' || meridiem === '晩' || meridiem === '昼') && hour < 12) {
+  if (meridiem === '夜' || meridiem === '晩') {
+    hour = nightHour(hour);
+  } else if ((meridiem === '午後' || meridiem === '夕方' || meridiem === '昼') && hour < 12) {
     // 昼1時=13:00 … 昼3時=15:00; 昼12時 stays 12:00 (guarded by hour < 12).
     hour += 12;
   } else if ((meridiem === '午前' || meridiem === '朝' || meridiem === '深夜') && hour === 12) {
@@ -447,7 +478,7 @@ function extractTime(text: string): ParsedTime | null {
   const m = at || colon;
   if (m) {
     const t = interpretEnHourMinuteMatch(m);
-    if (t) return t;
+    if (t) return withEnRecurringContext(t, m, text);
   } else if (meridiemOnly) {
     const t = interpretEnMeridiemOnlyMatch(meridiemOnly);
     if (t) return t;
@@ -487,11 +518,11 @@ function extractTimes(text: string): ParsedTime[] {
   }
   for (const m of text.matchAll(new RegExp(/\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/.source, 'gi'))) {
     const t = interpretEnHourMinuteMatch(m);
-    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 1, time: t });
+    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 1, time: withEnRecurringContext(t, m, text) });
   }
   for (const m of text.matchAll(new RegExp(/\b(\d{1,2}):(\d{2})\s*(am|pm)?\b/.source, 'gi'))) {
     const t = interpretEnHourMinuteMatch(m);
-    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 2, time: t });
+    if (t) hits.push({ start: m.index ?? 0, end: (m.index ?? 0) + m[0].length, priority: 2, time: withEnRecurringContext(t, m, text) });
   }
   for (const m of text.matchAll(new RegExp(/\b(\d{1,2})\s*(am|pm)\b/.source, 'gi'))) {
     const t = interpretEnMeridiemOnlyMatch(m);
@@ -891,7 +922,16 @@ export function detectOneShotSchedule(text: string): OneShotDetection | null {
 
   let { hour } = tm.time;
   const { minute } = tm.time;
-  if (!tm.explicitMeridiem && hour < 12 && PM_CONTEXT_RE.test(text)) hour += 12;
+  // Only a night word attached to this very time counts; "今夜の献立" or "last
+  // night's alerts" elsewhere is what the task is about.
+  const nightContext =
+    /^(?:夜|晩)/.test(text.slice(tm.start)) ||
+    /(?:\btonight|\b(?:tomorrow|this)\s+night|今夜|今晩)\s*(?:の|,|、)?\s*$/i.test(text.slice(0, tm.start)) ||
+    /^\s*(?:tonight|tomorrow\s+night)\b/i.test(text.slice(tm.end));
+  if (!tm.explicitMeridiem) {
+    if (nightContext) hour = nightHour(hour);
+    else if (hour < 12 && PM_CONTEXT_RE.test(text.replace(/\blast\s+night\b/gi, ''))) hour += 12;
+  }
 
   return {
     schedule: encodeAtOneShot(hour, minute, dayOffset),
@@ -1100,7 +1140,9 @@ export function parseSchedule(text: string): ScheduleResult {
     dailyOnce ||
     /\b(every\s*day|everyday|daily|each\s+day|once\s+a\s+day|every\s*morning|every\s*evening|every\s*night)\b/.test(
       lower,
-    );
+    ) ||
+    // Not when "nightly at 2" describes the task of a request with its own time.
+    /^(?!.*(?:days?\b|\btomorrow\b|\btonight\b))(?:(?!\bat\s+\d).)*\bnightly\s+at\b/.test(lower);
 
   // ── 2. Weekly → `M H * * D` (single day) or `M H * * d1,d2,…` (multi-day) ──
   // Collect EVERY weekday mentioned so "月曜と金曜" → `* * 1,5` instead of being
@@ -2880,6 +2922,14 @@ export function parseAgentNL(
     (explicitSteps.length >= 2
       ? tagStepsWithToolMentions(explicitSteps)
       : detectToolPinnedSteps(prompt || workText) ?? undefined);
+  // One step left = an ordinary single-prompt agent (the prompt keeps the
+  // clause) on the CLI that step was pinned to.
+  let foldedCli: ToolChoice | undefined;
+  if (detectedSteps && detectedSteps.length >= 2) {
+    const folded = foldReportBackClause(detectedSteps);
+    if (folded.length === 1 && typeof folded[0] !== 'string') foldedCli = folded[0].tool;
+    detectedSteps = folded.length >= 2 ? folded : undefined;
+  }
   // Drop a trailing pure-delivery step ("通知して") when the resolved action is
   // already 'notify' — the action performs that delivery AFTER the chain, so
   // keeping the step as its own model call just makes the last step regenerate
@@ -2946,11 +2996,13 @@ export function parseAgentNL(
   // suggestToolForDraft). rawText is checked too: derivePrompt may have
   // stripped the mention out of `prompt`. A ≥2-step chain keeps today's
   // agent-level routing (its clauses carry their own `.tool` pins).
-  const suggestion = suggestToolForDraft(prompt || rawText, {
-    mentionText: rawText,
-    orchestrated: !!orchestrationSteps && orchestrationSteps.length >= 2,
-    steps: orchestrationSteps,
-  });
+  const suggestion = foldedCli
+    ? { tool: foldedCli, label: toolChoiceToLabel(foldedCli), explicit: true }
+    : suggestToolForDraft(prompt || rawText, {
+        mentionText: rawText,
+        orchestrated: !!orchestrationSteps && orchestrationSteps.length >= 2,
+        steps: orchestrationSteps,
+      });
 
   // 2026-10-30: an utterance that names NO schedule at all defaults to a
   // manual-only agent instead of asking "いつ実行しますか？". Any partial

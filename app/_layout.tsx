@@ -798,11 +798,17 @@ export default function RootLayout() {
     // Refresh on-disk run logs immediately on active startup or foregrounding.
     // After an immediate sync, the startup timer only starts the periodic refresh.
     let agentLogSyncInFlight = false;
+    let agentLogSyncQueued = false;
     let agentLogSyncReady = false;
     let agentLogInterval: ReturnType<typeof setInterval> | null = null;
     const agentRunLogNoticeTracker = new AgentRunLogNoticeTracker();
     const syncAgentLogs = async () => {
-      if (disposed || agentLogSyncInFlight) return;
+      if (disposed) return;
+      if (agentLogSyncInFlight) {
+        // The running sync may have read the logs before this run's was written.
+        agentLogSyncQueued = true;
+        return;
+      }
       agentLogSyncInFlight = true;
       try {
         await import('@/lib/home-path').then(({ initHomePath }) => initHomePath());
@@ -829,8 +835,16 @@ export default function RootLayout() {
         logError('RootLayout', 'syncAgentRunLogsFromDisk failed', e);
       } finally {
         agentLogSyncInFlight = false;
+        if (agentLogSyncQueued) {
+          agentLogSyncQueued = false;
+          void syncAgentLogs();
+        }
       }
     };
+    // Show a scheduled run's result as soon as it ends, not at the next interval.
+    const agentRunFinishedSub = TerminalEmulator.addListener('onAgentRunFinished', () => {
+      if (AppState.currentState === 'active') void syncAgentLogs();
+    });
     const agentLogStartTimer = setTimeout(() => {
       if (disposed) return;
       if (!agentLogSyncReady) {
@@ -3126,6 +3140,7 @@ export default function RootLayout() {
       disposed = true;
       sub.remove();
       agentLogSub.remove();
+      agentRunFinishedSub.remove();
       linkSub.remove();
       clearTimeout(agentLogStartTimer);
       clearTimeout(staleApkCleanupTimer);
