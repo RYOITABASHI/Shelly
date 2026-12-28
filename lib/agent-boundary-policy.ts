@@ -1042,20 +1042,103 @@ function homeExpander(command: string, workspaceRoot: string): (path: string) =>
     PLAIN_HOME_PATH_RE.test(p) && !p.split('/').includes('..') ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
 }
 
-/**
- * A segment the shell can turn into `..` although the text does not say so:
- * `x/".."/y`, `.\./y`, `.$UNSET./y`, `.?/y`, `.[.]/y`. Such a path cannot be
- * placed inside the workspace by looking at it.
- */
-function hidesParentSegment(path: string): boolean {
-  // Brace alternatives that are absolute, home or parent paths: `{/etc/x,a}`, `{~/x,a}`, `{..,a}/x`.
-  if (path.includes('{') && /[{,](?:\/|~|\.\.(?:[/,}]|$))/.test(path.replace(/['"\\]/g, ''))) return true;
-  return path.split('/').some((segment) => {
-    if (segment === '..') return false; // plain: normalizePath resolves it
-    const word = segment.replace(/['"\\]/g, '').replace(/\$(?:\{[^}]*\}|\w+|[@*#?!$-])/g, '');
-    const brace = /^([^{}]*)\{([^{}]*)\}([^{}]*)$/.exec(word);
+/** Stands for a quoted character that would be special outside quotes. */
+const LITERAL = '\u0001';
+/** `.` plus something that can match exactly one `.`. A glob never matches a leading `.` it does not spell out. */
+const PARENT_GLOB_RE = /^\.(?:\*+|\**\?\**|\**\[(?![!^]\.\]).+\]\**)$/;
+/** ksh patterns (`.@(.)/x`, `@(..)/x`); on by default in mksh. */
+const PARENT_EXTGLOB_RE = /[@+?*!]\([^()]*\.[^()]*\)[^\s;&|]*\/|\.[@+?*!]\([^()]*\.[^()]*\)/;
+
+/** True when a segment of `word` (quoted specials already LITERAL) can become `..`. */
+function segmentCanBeParent(word: string): boolean {
+  if (/[{,](?:\/|~|\.\.(?:[/,}]|$))/.test(word) && /\{[^\s]*[,}]/.test(word)) return true;
+  if (/\{[^{}]*\{/.test(word) && word.includes('.')) return true;
+  return word.split('/').some((segment) => {
+    const bare = segment.replace(/\$(?:\{[^}]*\}|\w+|[@*#?!$-])/g, '');
+    if (bare !== segment && bare === '..') return true;
+    const brace = /^([^{}]*)\{([^{}]*)\}([^{}]*)$/.exec(bare);
     if (brace && brace[2].split(',').some((alt) => `${brace[1]}${alt}${brace[3]}` === '..')) return true;
-    return word === '..' || /^(?:\.[?*[{]|[?*[{][^/]*$)/.test(word) && /^[.?*[\]{},!^]+$/.test(word) && word !== '*' && word !== '**';
+    return PARENT_GLOB_RE.test(bare);
+  });
+}
+
+interface ShellWord { raw: string; text: string }
+
+/** Shell words with quotes removed and quoted specials marked, or null when quotes do not balance. */
+function shellWords(command: string): ShellWord[] | null {
+  const words: ShellWord[] = [];
+  let raw = '';
+  let text = '';
+  const end = () => {
+    if (raw) words.push({ raw, text });
+    raw = '';
+    text = '';
+  };
+  const literal = (ch: string) => (/[*?[\]{},~$@+!()]/.test(ch) ? LITERAL : ch);
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (ch === '\\') {
+      raw += command.slice(i, i + 2);
+      if (command[i + 1] !== '\n') text += literal(command[i + 1] ?? '');
+      i++;
+    } else if (ch === "'") {
+      const close = command.indexOf("'", i + 1);
+      if (close < 0) return null;
+      raw += command.slice(i, close + 1);
+      text += [...command.slice(i + 1, close)].map(literal).join('');
+      i = close;
+    } else if (ch === '"') {
+      raw += ch;
+      for (i++; command[i] !== '"'; i++) {
+        if (i >= command.length) return null;
+        raw += command[i];
+        if (command[i] === '\\' && /[$"\\\n]/.test(command[i + 1] ?? '')) {
+          i++;
+          raw += command[i];
+          if (command[i] !== '\n') text += literal(command[i]);
+        } else text += command[i] === '$' ? '$' : literal(command[i]);
+      }
+      raw += '"';
+    } else if (ch === '#' && !raw) {
+      while (i + 1 < command.length && command[i + 1] !== '\n') i++;
+    } else if (/[\s;&|<>]/.test(ch)) {
+      end();
+    } else {
+      raw += ch;
+      text += ch;
+    }
+  }
+  end();
+  return words;
+}
+
+/**
+ * True when the shell can turn a path into a parent (or absolute) path although
+ * its text does not show one: `x/".."/y`, `.\./y`, `.$UNSET./y`, `.?/y`,
+ * `{..,a}/y`. Text inside quotes is literal, so search patterns such as
+ * `sed 's/[.]/-/g' a` and `grep "a/.?" b` are not paths. Constructs this
+ * small reader cannot follow are judged word by word without that allowance.
+ */
+function hidesParentPath(command: string, depth = 0): boolean {
+  const view = indirectExecView(command);
+  const words = /<<|`|\$\(|\$'/.test(view) || depth > 2 ? null : shellWords(view);
+  if (!words) {
+    return extractPaths(view).some((p) => {
+      const plain = p.replace(/['"\\]/g, '');
+      return (plain !== p && plain.split('/').includes('..')) || segmentCanBeParent(plain);
+    });
+  }
+  if (PARENT_EXTGLOB_RE.test(words.map((w) => w.text).join(' '))) return true;
+  const runsShell = words.some((w) => /(?:^|\/)(?:ba|da|z|k|mk)?sh$/.test(w.text));
+  return words.some(({ raw, text }, i) => {
+    if (runsShell && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[i - 1]?.text ?? '')) {
+      const payload = /^'([^']*)'$/.exec(raw)?.[1] ?? raw.replace(/^"([\s\S]*)"$/, '$1').replace(/\\([$"\\`])/g, '$1');
+      return hidesParentPath(payload, depth + 1);
+    }
+    if (!text.includes('/')) return false;
+    const wholeQuoted = /^(?:'[^']*'|"[^"\\]*")$/.test(raw);
+    const hidden = !wholeQuoted && /['"\\]/.test(raw) && text.split('/').includes('..');
+    return hidden || segmentCanBeParent(text);
   });
 }
 
@@ -1102,7 +1185,8 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   const pathView = withoutSearchPatterns(command);
   const expandHome = homeExpander(pathView, ctx.workspaceRoot);
   if (
-    extractPaths(pathView).some((p) => hidesParentSegment(p) || !isWithinRoot(ctx.workspaceRoot, expandHome(p))) ||
+    extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome(p))) ||
+    hidesParentPath(pathView) ||
     hasUnsafeCd(command, ctx.workspaceRoot)
   ) {
     signals.push('leaves-root');

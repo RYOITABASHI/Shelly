@@ -25,7 +25,8 @@ describe('a worker can read back the file it wrote', () => {
     'cat ~/hello/".."/.bashrc', 'cat ~/hello/"../.bashrc"', "cat ~/hello/''../.bashrc", "cat $HOME/hello/'..'/x", 'cat ~/hello/.$Q./.bashrc', 'cat ~/hello/.?/.bashrc', 'cat ~/hello/.*/a', 'cat ~/hello/.[.]/a',
     'grep -r . ~/hello/".."', 'cat ~/hello/".."/.co"dex"/auth.json', 'find ~/hello/".." -name x -delete', 'git diff --output ~/hello/".."/bin/x',
     'find ~/hello -delete', 'find ~/hello -exec touch pwn +', 'less +!id ~/hello/a', 'rg --pre sh x ~/hello',
-    'cat x/".."/".."/a', 'cat .$Q./.bashrc', 'cat .?/.bashrc', 'cat .\\./a', 'cat a/.[.]/../x', 'cat ??/a', 'cat ".."/a', 'cat {..,a}/b', 'cat .{.,a}/b', 'cat {/etc/hosts,a}', 'cat {~/x,a}', 'cat {../x,a}',
+    'cat x/".."/".."/a', 'cat .$Q./.bashrc', 'cat .?/.bashrc', 'cat .\\./a', 'cat a/.[.]/../x', 'cat ".."/a', 'cat {..,a}/b', 'cat .{.,a}/b', 'cat {/etc/hosts,a}', 'cat {~/x,a}', 'cat {../x,a}', 'cat .[.a]/.bashrc', 'cat .[!a]/x', 'cat .[[:punct:]]/x', 'cat .@(.)/x', 'cat {.,{.,a}}./x',
+    `bash -lc 'cat x/".."/".."/a'`, `sh -c "cat .?/x"`, 'cat a # \'\ncat .?/x # \'', "cat <<E\n'\nE\ncat .?/x\ncat <<E\n'\nE", 'echo "$(cat .?/x)"', "cat $'\\056\\056'/x",
     "sed -n '/sdcard/p' -e p", "sed -n '/sdcard/p' -i -e d", "sed -n '/sdcard/p' -f a.sed", "sed -n '/sdcard/p' a \"-e\" p", "sed -n '/sdcard/p' {-e,p}",
     'HOME=/sdcard; cat ~/hello/a', 'cat a\nHOME=/sdcard\ncat ~/hello/a', 'export HOME=/sdcard && cat ~/hello/a', 'cat $(HOME=/ ; cat ~/hello/a)',
     'echo x > ~/hello/a', 'cp a ~/hello/b', 'rm ~/hello/a',
@@ -33,7 +34,10 @@ describe('a worker can read back the file it wrote', () => {
     "cat '/etc/p'", "cat sed -n '/etc/p'", "sed -n '/a/w' /sdcard/x", "sed -n '/x/p' /sdcard/a", "sed -n '/data/local/p' a",
   ])('still asks for %j', (c) => expect(decide(c)).not.toBe('allow'));
 
-  it.each(['cat *.html', 'ls src/*.ts', 'ls src/*/', 'ls src/*.{ts,tsx}', 'mkdir -p src/{a,b}/c', 'cat src/$NAME.ts', 'cat "a b/c"', 'grep -rn "a/b" src', "ls .github/*", "grep -n 'x' a/b?.ts", 'cat .env.example'])(
+  it.each(['cat *.html', 'ls src/*.ts', 'ls src/*/', 'ls src/*.{ts,tsx}', 'mkdir -p src/{a,b}/c', 'cat ??/a', 'ls out/?', 'ls .??*/', 'ls -d .[!.]*/',
+    "sed 's/.*/x/' a.txt", "sed -n 's/.*/&/p' a.txt", "sed 's/[.]/-/g' a.txt", "sed 's/[{}]//g' a.json", "sed 's/\\[//g' a.txt", "sed 's/\\.\\./-/g' a.txt", "sed -E 's/^(.*)\\/.*/\\1/' a",
+    'grep -rn "foo/.*/bar" src', "grep -n \"src/[^/]*/x\" f", 'grep -c "{/" a.css', 'rg "a/.*" src', "find . -not -path '*/.*'", "find . -path './.*' -prune -o -print", "find . -regex '.*/[a-z].*'",
+    "bash -lc \"sed 's/.*/x/' a.txt\"", "bash -lc 'grep -rn \"foo/.*/bar\" src'", 'cat src/$NAME.ts', 'cat "a b/c"', 'grep -rn "a/b" src', "ls .github/*", "grep -n 'x' a/b?.ts", 'cat .env.example'])(
     'adds no question for %s', (c) => expect(decide(c)).toBe('allow'));
 
   it('reads a split secret name', () => {
@@ -71,6 +75,9 @@ describe('commas inside one piece of work', () => {
   it('does not swallow a sequencing word', () => {
     expect(steps('ローカルLLMで詩を書いて、全5行、その後、Xに投稿して')).not.toContain('全5行、その後');
     expect(steps('ローカルLLMで春の詩を、その後、夏の詩を書いて、通知して')).not.toContain('春の詩をその後');
+  });
+  it('keeps the tool on the whole job when amounts follow it', () => {
+    expect(steps('Codexで全10章、1章1000字以上、長い物語を作って')).toBeNull();
   });
   it('leaves real steps apart', () => {
     expect(steps('パープレで論文を集めて、ローカルLLMで要約して、Xに投稿して')).toHaveLength(3);

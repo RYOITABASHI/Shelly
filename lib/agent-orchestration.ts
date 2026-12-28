@@ -1663,7 +1663,9 @@ function joinUnfinishedClause(prev: string, next: string, separator: string): st
   if (matchToolMention(next) || ACTION_LIKE_CLAUSE_RE.test(next) || SEQUENCE_LEAD_RE.test(next) || SEQUENCE_ONLY_CLAUSE_RE.test(next)) return null;
   if (/^、+$/.test(separator)) {
     if (JA_OPEN_OBJECT_RE.test(prev)) return JA_OPEN_OBJECT_RE.test(next) ? null : `${prev}${next}`;
-    return JA_AMOUNT_ONLY_RE.test(prev) ? `${prev}、${next}` : null;
+    // 「Codexで全10章、1章1000字以上、…」: the amounts can come one after another, after the tool.
+    const tail = (prev.split('、').pop() ?? prev).replace(JA_TOOL_LEAD_RE, '');
+    return JA_AMOUNT_ONLY_RE.test(tail) ? `${prev}、${next}` : null;
   }
   return /^,\s+$/.test(separator) && EN_DETAIL_CLAUSE_RE.test(next) ? `${prev}, ${next}` : null;
 }

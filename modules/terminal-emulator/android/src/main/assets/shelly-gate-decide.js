@@ -1570,14 +1570,86 @@ function homeExpander(command, workspaceRoot) {
   if (!command.split(/\|\||&&|[|;&]/).every((s) => HOME_READ_RE.test(s))) return (p) => p;
   return (p) => PLAIN_HOME_PATH_RE.test(p) && !p.split("/").includes("..") ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
 }
-function hidesParentSegment(path) {
-  if (path.includes("{") && /[{,](?:\/|~|\.\.(?:[/,}]|$))/.test(path.replace(/['"\\]/g, ""))) return true;
-  return path.split("/").some((segment) => {
-    if (segment === "..") return false;
-    const word = segment.replace(/['"\\]/g, "").replace(/\$(?:\{[^}]*\}|\w+|[@*#?!$-])/g, "");
-    const brace = /^([^{}]*)\{([^{}]*)\}([^{}]*)$/.exec(word);
+var LITERAL = "";
+var PARENT_GLOB_RE = /^\.(?:\*+|\**\?\**|\**\[(?![!^]\.\]).+\]\**)$/;
+var PARENT_EXTGLOB_RE = /[@+?*!]\([^()]*\.[^()]*\)[^\s;&|]*\/|\.[@+?*!]\([^()]*\.[^()]*\)/;
+function segmentCanBeParent(word) {
+  if (/[{,](?:\/|~|\.\.(?:[/,}]|$))/.test(word) && /\{[^\s]*[,}]/.test(word)) return true;
+  if (/\{[^{}]*\{/.test(word) && word.includes(".")) return true;
+  return word.split("/").some((segment) => {
+    const bare = segment.replace(/\$(?:\{[^}]*\}|\w+|[@*#?!$-])/g, "");
+    if (bare !== segment && bare === "..") return true;
+    const brace = /^([^{}]*)\{([^{}]*)\}([^{}]*)$/.exec(bare);
     if (brace && brace[2].split(",").some((alt) => `${brace[1]}${alt}${brace[3]}` === "..")) return true;
-    return word === ".." || /^(?:\.[?*[{]|[?*[{][^/]*$)/.test(word) && /^[.?*[\]{},!^]+$/.test(word) && word !== "*" && word !== "**";
+    return PARENT_GLOB_RE.test(bare);
+  });
+}
+function shellWords(command) {
+  const words = [];
+  let raw2 = "";
+  let text = "";
+  const end = () => {
+    if (raw2) words.push({ raw: raw2, text });
+    raw2 = "";
+    text = "";
+  };
+  const literal = (ch) => /[*?[\]{},~$@+!()]/.test(ch) ? LITERAL : ch;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (ch === "\\") {
+      raw2 += command.slice(i, i + 2);
+      if (command[i + 1] !== "\n") text += literal(command[i + 1] ?? "");
+      i++;
+    } else if (ch === "'") {
+      const close = command.indexOf("'", i + 1);
+      if (close < 0) return null;
+      raw2 += command.slice(i, close + 1);
+      text += [...command.slice(i + 1, close)].map(literal).join("");
+      i = close;
+    } else if (ch === '"') {
+      raw2 += ch;
+      for (i++; command[i] !== '"'; i++) {
+        if (i >= command.length) return null;
+        raw2 += command[i];
+        if (command[i] === "\\" && /[$"\\\n]/.test(command[i + 1] ?? "")) {
+          i++;
+          raw2 += command[i];
+          if (command[i] !== "\n") text += literal(command[i]);
+        } else text += command[i] === "$" ? "$" : literal(command[i]);
+      }
+      raw2 += '"';
+    } else if (ch === "#" && !raw2) {
+      while (i + 1 < command.length && command[i + 1] !== "\n") i++;
+    } else if (/[\s;&|<>]/.test(ch)) {
+      end();
+    } else {
+      raw2 += ch;
+      text += ch;
+    }
+  }
+  end();
+  return words;
+}
+function hidesParentPath(command, depth = 0) {
+  const view = indirectExecView(command);
+  const words = /<<|`|\$\(|\$'/.test(view) || depth > 2 ? null : shellWords(view);
+  if (!words) {
+    return extractPaths(view).some((p) => {
+      const plain = p.replace(/['"\\]/g, "");
+      return plain !== p && plain.split("/").includes("..") || segmentCanBeParent(plain);
+    });
+  }
+  if (PARENT_EXTGLOB_RE.test(words.map((w) => w.text).join(" "))) return true;
+  const runsShell = words.some((w) => /(?:^|\/)(?:ba|da|z|k|mk)?sh$/.test(w.text));
+  return words.some(({ raw: raw2, text }, i) => {
+    if (runsShell && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[i - 1]?.text ?? "")) {
+      const payload = /^'([^']*)'$/.exec(raw2)?.[1] ?? raw2.replace(/^"([\s\S]*)"$/, "$1").replace(/\\([$"\\`])/g, "$1");
+      return hidesParentPath(payload, depth + 1);
+    }
+    if (!text.includes("/")) return false;
+    const wholeQuoted = /^(?:'[^']*'|"[^"\\]*")$/.test(raw2);
+    const hidden = !wholeQuoted && /['"\\]/.test(raw2) && text.split("/").includes("..");
+    return hidden || segmentCanBeParent(text);
   });
 }
 function classifyProposedCommand(command, ctx) {
@@ -1600,7 +1672,7 @@ function classifyProposedCommand(command, ctx) {
   }
   const pathView = withoutSearchPatterns(command);
   const expandHome2 = homeExpander(pathView, ctx.workspaceRoot);
-  if (extractPaths(pathView).some((p) => hidesParentSegment(p) || !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hasUnsafeCd(command, ctx.workspaceRoot)) {
+  if (extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hidesParentPath(pathView) || hasUnsafeCd(command, ctx.workspaceRoot)) {
     signals.push("leaves-root");
   }
   if (sendsOverNetwork(command)) {
