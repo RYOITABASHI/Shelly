@@ -1570,6 +1570,19 @@ function homeExpander(command, workspaceRoot) {
   if (!command.split(/\|\||&&|[|;&]/).every((s) => HOME_READ_RE.test(s))) return (p) => p;
   return (p) => PLAIN_HOME_PATH_RE.test(p) && !p.split("/").includes("..") ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
 }
+var PAGE_TARGET_RE = /^['"]?[^\s'"$`*?[\]{}\\]+\.(?:html?|css|md|txt|svg|csv)['"]?$/i;
+var NULL_OR_FD_TARGET_RE = /^(?:&\d|\/dev\/null)$/;
+var HOME_PAGE_WRITE_RE = /^(\s*(?:\S*\/)?(?:(?:ba|z|k|mk)?sh\s+-l?c\s+)?cat\s+>{1,2}\s*)((?:~|\$HOME)\/\S+)(?=\s+<<-?\s*['"\\]?[\w.-]+['"]?\s*$)/;
+function withoutPageText(command, workspaceRoot) {
+  const view = indirectExecView(command);
+  if (view === command) return command;
+  const targets = [...view.matchAll(/(?<!<)>{1,2}\|?[ \t]*([^\s;|<>]+)/g)].map((m) => m[1]);
+  for (const m of view.matchAll(/\btee\b([^;&|<>\n]*)/g)) targets.push(...m[1].trim().split(/\s+/).filter((w) => w && w !== "-a" && w !== "--"));
+  const files = targets.filter((t) => !NULL_OR_FD_TARGET_RE.test(t));
+  if (files.length === 0 || !files.every((t) => PAGE_TARGET_RE.test(t))) return command;
+  const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
+  return view.replace(HOME_PAGE_WRITE_RE, (all, head, path) => home && PLAIN_HOME_PATH_RE.test(path) && !path.split("/").includes("..") ? head + path.replace(/^(?:~|\$HOME)/, () => home) : all);
+}
 var LITERAL = "";
 var PARENT_GLOB_RE = /^\.(?:\*+|\**\?\**|\**\[(?![!^]\.\]).+\]\**)$/;
 var PARENT_EXTGLOB_RE = /[@+?*!]\([^()]*\.[^()]*\)[^\s;&|]*\/|\.[@+?*!]\([^()]*\.[^()]*\)/;
@@ -1675,9 +1688,10 @@ function classifyProposedCommand(command, ctx) {
   if (paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s) || normalizePath(p.replace(/['"\\]/g, "")).includes(s))) || readsDeviceSecret(command)) {
     signals.push("secret-read");
   }
-  const pathView = withoutSearchPatterns(command);
+  const pageless = withoutPageText(command, ctx.workspaceRoot);
+  const pathView = withoutSearchPatterns(pageless);
   const expandHome2 = homeExpander(pathView, ctx.workspaceRoot);
-  if (extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hidesParentPath(pathView) || hasUnsafeCd(command, ctx.workspaceRoot)) {
+  if (extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hidesParentPath(pathView) || hasUnsafeCd(pageless, ctx.workspaceRoot)) {
     signals.push("leaves-root");
   }
   if (sendsOverNetwork(command)) {
@@ -1760,12 +1774,31 @@ function touchesAgentsDirGlob(c) {
   }
   return false;
 }
+var SCRIPT_TARGET_RE = /\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|php)\b/;
+var NAMES_SHELLY_DIR_RE = /(?<!\/dev)\.shelly\b/;
+var HOME_GLOB_RE = /(?:~|\$\{?HOME)[^\s'"]*[*?[][^\s'"]*\/|(?:^|[\s'"/=(])\.[^\s'"/]*[*?[][^\s'"/]*\/|[*?[][^\s'"/]*\/[^\s'"]*\.j/;
+function commandWithoutPageText(c) {
+  const view = indirectExecView(c);
+  if (view === c) return c;
+  const joined = c.replace(/['"\\]/g, "");
+  if (NAMES_SHELLY_DIR_RE.test(joined) || HOME_GLOB_RE.test(joined)) return c;
+  if (/\bagents\b/.test(joined) && (SCRIPT_TARGET_RE.test(view) || /^#!/m.test(c))) return c;
+  return view;
+}
+function withoutQuotedProse(c) {
+  if (/<<|\\['"]|\$'|(?:^|\s)#/.test(c) || NAMES_SHELLY_DIR_RE.test(c) || /\bagents\b/.test(c)) return c;
+  if (NARROW_INTERPRETER_RE.test(c) || /\b(?:[a-z]*sh|eval|xargs|source|find|env|busybox|toybox)\b/.test(c)) return c;
+  return c.replace(QUOTED_TEXT_RE, (q) => /\s/.test(q) ? " " : q);
+}
 function touchesProtectedPolicyFiles(command) {
   const c = String(command || "");
   const joined = c.replace(/['"\\]/g, "");
   if (protectedPolicyMatch(c) || joined !== c && protectedPolicyMatch(joined)) return true;
-  const canWrite = NARROW_MUTATOR_RE.test(joined) || NARROW_INTERPRETER_RE.test(joined) || AGENTS_WRITER_RE.test(joined);
-  if (canWrite && /[$`]/.test(c) && /\.shelly\b|\bagents\b/.test(joined)) return true;
+  const run = commandWithoutPageText(c);
+  if (touchesAgentsDirGlob(run) || touchesAgentsDirGlob(withoutQuotedProse(run).replace(/['"\\]/g, ""))) return true;
+  const runJoined = run.replace(/['"\\]/g, "");
+  const canWrite = NARROW_MUTATOR_RE.test(runJoined) || NARROW_INTERPRETER_RE.test(runJoined) || AGENTS_WRITER_RE.test(runJoined);
+  if (canWrite && /[$`]/.test(run) && /\.shelly\b|\bagents\b/.test(runJoined)) return true;
   return false;
 }
 function protectedPolicyMatch(c) {
@@ -1780,7 +1813,6 @@ function protectedPolicyMatch(c) {
   const destinationsBasename = DRAFT_DESTINATIONS_BASENAME_RE.test(c) && /\.shelly\b|\bagents\b/.test(c);
   if (destinationsBasename && (REDIRECT_TO_DRAFT_DESTINATIONS_BASENAME_RE.test(c) || NARROW_MUTATOR_RE.test(c) || NARROW_INTERPRETER_RE.test(c))) return true;
   if (AFTER_DRAFT_HOOK_RE.test(c) && !AFTER_DRAFT_HOOK_PLAIN_READ_RE.test(c)) return true;
-  if (touchesAgentsDirGlob(c)) return true;
   const overridesFile = OVERRIDES_FILE_RE.test(c) && /\.shelly\b|\bagents\b|\blogs\b/.test(c);
   if (overridesFile && (/>{1,2}/.test(c) || NARROW_MUTATOR_RE.test(c) || NARROW_INTERPRETER_RE.test(c))) return true;
   if (NARROW_MUTATOR_RE.test(c) && (PROTECTED_POLICY_FILE_RE.test(c) || policyBasename)) return true;

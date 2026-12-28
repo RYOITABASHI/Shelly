@@ -1042,6 +1042,30 @@ function homeExpander(command: string, workspaceRoot: string): (path: string) =>
     PLAIN_HOME_PATH_RE.test(p) && !p.split('/').includes('..') ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
 }
 
+/** Files nothing runs: a page, a style sheet, plain text. */
+const PAGE_TARGET_RE = /^['"]?[^\s'"$`*?[\]{}\\]+\.(?:html?|css|md|txt|svg|csv)['"]?$/i;
+const NULL_OR_FD_TARGET_RE = /^(?:&\d|\/dev\/null)$/;
+/** `cat > ~/hello/a.html` as the whole command, alone or in a shell wrapper. */
+const HOME_PAGE_WRITE_RE = /^(\s*(?:\S*\/)?(?:(?:ba|z|k|mk)?sh\s+-l?c\s+)?cat\s+>{1,2}\s*)((?:~|\$HOME)\/\S+)(?=\s+<<-?\s*['"\\]?[\w.-]+['"]?\s*$)/;
+
+/**
+ * For path checks only: a command that writes a page through a quoted heredoc,
+ * without the page. Its text is data, and any closing tag, link or comment in it
+ * (`</p>`, `/top`, `/* a *\u002f`) read as a path outside the workspace. Text that
+ * goes into anything else (a script, a Makefile, package.json) is still read.
+ */
+function withoutPageText(command: string, workspaceRoot: string): string {
+  const view = indirectExecView(command);
+  if (view === command) return command;
+  const targets = [...view.matchAll(/(?<!<)>{1,2}\|?[ \t]*([^\s;|<>]+)/g)].map((m) => m[1]);
+  for (const m of view.matchAll(/\btee\b([^;&|<>\n]*)/g)) targets.push(...m[1].trim().split(/\s+/).filter((w) => w && w !== '-a' && w !== '--'));
+  const files = targets.filter((t) => !NULL_OR_FD_TARGET_RE.test(t));
+  if (files.length === 0 || !files.every((t) => PAGE_TARGET_RE.test(t))) return command;
+  const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
+  return view.replace(HOME_PAGE_WRITE_RE, (all, head: string, path: string) =>
+    home && PLAIN_HOME_PATH_RE.test(path) && !path.split('/').includes('..') ? head + path.replace(/^(?:~|\$HOME)/, () => home) : all);
+}
+
 /** Stands for a quoted character that would be special outside quotes. */
 const LITERAL = '\u0001';
 /** `.` plus something that can match exactly one `.`. A glob never matches a leading `.` it does not spell out. */
@@ -1190,12 +1214,13 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   ) {
     signals.push('secret-read');
   }
-  const pathView = withoutSearchPatterns(command);
+  const pageless = withoutPageText(command, ctx.workspaceRoot);
+  const pathView = withoutSearchPatterns(pageless);
   const expandHome = homeExpander(pathView, ctx.workspaceRoot);
   if (
     extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome(p))) ||
     hidesParentPath(pathView) ||
-    hasUnsafeCd(command, ctx.workspaceRoot)
+    hasUnsafeCd(pageless, ctx.workspaceRoot)
   ) {
     signals.push('leaves-root');
   }
@@ -1340,6 +1365,34 @@ function touchesAgentsDirGlob(c: string): boolean {
   return false;
 }
 
+// A file whose text can be run later, so its text is still read when it names the folder.
+const SCRIPT_TARGET_RE = /\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|php)\b/;
+// A glob in a folder part that could still lead to the agents folder: below the
+// home, a hidden folder, or ending in a .json / .js name.
+const NAMES_SHELLY_DIR_RE = /(?<!\/dev)\.shelly\b/; // not the app id in every absolute path
+const HOME_GLOB_RE = /(?:~|\$\{?HOME)[^\s'"]*[*?[][^\s'"]*\/|(?:^|[\s'"/=(])\.[^\s'"/]*[*?[][^\s'"/]*\/|[*?[][^\s'"/]*\/[^\s'"]*\.j/;
+
+/**
+ * The command without the text it writes through a quoted heredoc (the same
+ * strict reading as the indirect-exec check), or the whole command when that
+ * text could reach the agents folder if something ran it later.
+ */
+function commandWithoutPageText(c: string): string {
+  const view = indirectExecView(c);
+  if (view === c) return c;
+  const joined = c.replace(/['"\\]/g, '');
+  if (NAMES_SHELLY_DIR_RE.test(joined) || HOME_GLOB_RE.test(joined)) return c;
+  if (/\bagents\b/.test(joined) && (SCRIPT_TARGET_RE.test(view) || /^#!/m.test(c))) return c;
+  return view;
+}
+
+/** Drops quoted text with a space in it (`printf '/* note *\u002f' > a.css`): no path to the agents folder has one. */
+function withoutQuotedProse(c: string): string {
+  if (/<<|\\['"]|\$'|(?:^|\s)#/.test(c) || NAMES_SHELLY_DIR_RE.test(c) || /\bagents\b/.test(c)) return c;
+  if (NARROW_INTERPRETER_RE.test(c) || /\b(?:[a-z]*sh|eval|xargs|source|find|env|busybox|toybox)\b/.test(c)) return c;
+  return c.replace(QUOTED_TEXT_RE, (q) => (/\s/.test(q) ? ' ' : q));
+}
+
 /**
  * NARROW form (always on, flag OFF too): only mutations aimed at the files
  * whose loss loosens policy — policy.json, top-level agent definitions
@@ -1354,11 +1407,17 @@ export function touchesProtectedPolicyFiles(command: string): boolean {
   // written and on the command with them removed.
   const joined = c.replace(/['"\\]/g, '');
   if (protectedPolicyMatch(c) || (joined !== c && protectedPolicyMatch(joined))) return true;
+  // The two checks below guess from globs and variables, so they read what the
+  // shell runs, not the text of a page it writes (device check 2026-12-28: a CSS
+  // comment or `body{font:16px/1.6 …}` in a page counted as a glob).
+  const run = commandWithoutPageText(c);
+  if (touchesAgentsDirGlob(run) || touchesAgentsDirGlob(withoutQuotedProse(run).replace(/['"\\]/g, ''))) return true;
   // A word the shell expands at run time ($f, $(…), `…`) can become any of the
   // protected names, so under a command that can write, near ~/.shelly or an
   // `agents` folder, it is refused rather than guessed.
-  const canWrite = NARROW_MUTATOR_RE.test(joined) || NARROW_INTERPRETER_RE.test(joined) || AGENTS_WRITER_RE.test(joined);
-  if (canWrite && /[$`]/.test(c) && /\.shelly\b|\bagents\b/.test(joined)) return true;
+  const runJoined = run.replace(/['"\\]/g, '');
+  const canWrite = NARROW_MUTATOR_RE.test(runJoined) || NARROW_INTERPRETER_RE.test(runJoined) || AGENTS_WRITER_RE.test(runJoined);
+  if (canWrite && /[$`]/.test(run) && /\.shelly\b|\bagents\b/.test(runJoined)) return true;
   return false;
 }
 
@@ -1377,7 +1436,6 @@ function protectedPolicyMatch(c: string): boolean {
   const destinationsBasename = DRAFT_DESTINATIONS_BASENAME_RE.test(c) && /\.shelly\b|\bagents\b/.test(c);
   if (destinationsBasename && (REDIRECT_TO_DRAFT_DESTINATIONS_BASENAME_RE.test(c) || NARROW_MUTATOR_RE.test(c) || NARROW_INTERPRETER_RE.test(c))) return true;
   if (AFTER_DRAFT_HOOK_RE.test(c) && !AFTER_DRAFT_HOOK_PLAIN_READ_RE.test(c)) return true;
-  if (touchesAgentsDirGlob(c)) return true;
   const overridesFile = OVERRIDES_FILE_RE.test(c) && /\.shelly\b|\bagents\b|\blogs\b/.test(c);
   if (overridesFile && (/>{1,2}/.test(c) || NARROW_MUTATOR_RE.test(c) || NARROW_INTERPRETER_RE.test(c))) return true;
   if (NARROW_MUTATOR_RE.test(c) && (PROTECTED_POLICY_FILE_RE.test(c) || policyBasename)) return true;
