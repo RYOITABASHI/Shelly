@@ -1644,11 +1644,39 @@ const JA_PAST_ATTRIBUTIVE_RE = /^[぀-ゟ一-鿿]{0,6}?[ただ](?=[一-鿿゠-�
 const EN_PAST_PARTICIPLE_END_RE =
   /\b(?:\w+ed|written|made|done|drawn|taken|given|built|shown|seen|known|chosen|spoken|driven|grown|begun|run|got|gotten|found|told|said)$/i;
 
+/** 「…のページを」: an object whose verb comes after the comma. */
+const JA_OPEN_OBJECT_RE = /[^\s]を$/;
+/** 「~/a.html に全10章」「1章1000字以上」: only an amount, no verb and no object. */
+const JA_AMOUNT_ONLY_RE =
+  /^(?:[^を]*に\s*)?(?:全部で|合計|最低|最大|全|各|約|計)?\s*(?:[0-9０-９一二三四五六七八九十]+\s*(?:章|文字|字|ページ|段落|項目|行|枚|問|話|節|部|文)(?:以上|以内|以下|程度|くらい|ぐらい|ほど|前後|まで|ずつ)?(?:で)?\s*)+$/;
+/** "…, each over 1000 words": a detail of the work before the comma. */
+const EN_DETAIL_CLAUSE_RE = /^(?:each\s+(?:over|about|under|around|with|at\s+least|at\s+most|\d)|including\b|at\s+(?:least|most)\b)/i;
+
+/**
+ * One sentence of work with commas inside it is one step. Returns the joined
+ * clause when `prev` has no verb of its own yet (or `next` only adds a detail),
+ * else null. `next` stays a step when it names a tool, sends or saves
+ * something, or starts with a sequencing word; so does another object
+ * (「春の詩を、夏の詩を、…」 is a list).
+ */
+function joinUnfinishedClause(prev: string, next: string, separator: string): string | null {
+  if (matchToolMention(next) || ACTION_LIKE_CLAUSE_RE.test(next) || SEQUENCE_LEAD_RE.test(next) || SEQUENCE_ONLY_CLAUSE_RE.test(next)) return null;
+  if (/^、+$/.test(separator)) {
+    if (JA_OPEN_OBJECT_RE.test(prev)) return JA_OPEN_OBJECT_RE.test(next) ? null : `${prev}${next}`;
+    // 「Codexで全10章、1章1000字以上、…」: the amounts can come one after another, after the tool.
+    const tail = (prev.split('、').pop() ?? prev).replace(JA_TOOL_LEAD_RE, '');
+    return JA_AMOUNT_ONLY_RE.test(tail) ? `${prev}、${next}` : null;
+  }
+  return /^,\s+$/.test(separator) && EN_DETAIL_CLAUSE_RE.test(next) ? `${prev}, ${next}` : null;
+}
+
 /** Split into clauses, recording which ones a sequencing boundary ("then")
  *  preceded — CLAUSE_BOUNDARY consumes the word itself. */
 function splitClausesWithSequence(text: string): Array<{ instruction: string; seqBefore?: boolean }> {
   const boundary = new RegExp(`(${CLAUSE_BOUNDARY.source})`, CLAUSE_BOUNDARY.flags);
   const parts = text.split(boundary);
+  // A marked parallel list keeps every clause as its own branch.
+  const canJoin = !parts.some((part, i) => i % 2 === 0 && parallelMarkerRemainder(part.trim().replace(LEADING_AND_RE, '')) !== null);
   const out: Array<{ instruction: string; seqBefore?: boolean }> = [];
   let seq = false;
   for (let i = 0; i < parts.length; i++) {
@@ -1659,6 +1687,12 @@ function splitClausesWithSequence(text: string): Array<{ instruction: string; se
     }
     const s = part.trim();
     if (s.length <= 1) continue;
+    const prev = out[out.length - 1];
+    const joined = prev && !seq && canJoin ? joinUnfinishedClause(prev.instruction, s, parts[i - 1] ?? '') : null;
+    if (joined !== null) {
+      prev.instruction = joined;
+      continue;
+    }
     out.push(seq ? { instruction: s, seqBefore: true } : { instruction: s });
     seq = false;
   }

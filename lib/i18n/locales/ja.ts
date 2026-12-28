@@ -635,6 +635,7 @@ const ja: Record<string, string> = {
   // One-shot（指定時刻に1回だけ実行）— lib/agent-oneshot.ts
   'agentcard.sched_oneshot': '1回 · {{when}}{{countdown}}',
   'agentcard.sched_oneshot_done': '完了 · 1回実行済み（{{when}}）',
+  'agentcard.sched_oneshot_stopped': '途中で停止（{{when}}）',
   'agentcard.sched_oneshot_missed': '未実行 · {{when}}の予定を逃しました',
   'agentcard.oneshot_today': '今日 {{time}}',
   'agentcard.oneshot_tomorrow': '明日 {{time}}',
@@ -842,6 +843,8 @@ const ja: Record<string, string> = {
   'agentplan.run_now_done': '完了しました。',
   'agentplan.run_now_error': '失敗しました。実行ログに理由が残っていません。',
   'agentplan.run_now_skipped': '途中で止まりました。',
+  'agentplan.stopped_all': '全停止で止めました。再開しても、この仕事は続きから動きません。',
+  'agentplan.stopped_continuous': '「停止」で止めました。',
   'agentplan.run_now_failed': '今すぐ実行がエラーになりました',
   // 2026-08-10 実機QA所見: ローカルLLM（オンデバイスルート）経由の@agent
   // one-shot実行が完了まで約3分10秒かかり、その間「▶実行中…」の吹き出しが

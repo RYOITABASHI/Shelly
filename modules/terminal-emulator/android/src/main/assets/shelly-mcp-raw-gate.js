@@ -1575,6 +1575,108 @@ function isLoopbackOnlyNetworkCommand(command) {
   if (hosts.length === 0) return false;
   return hosts.every((h) => LOOPBACK_HOST_RE.test(h));
 }
+var QUOTED_CLOSING_TAG_RE = /(^|\s)(['"])<\/(?:html|head|body|title|main|section|article|header|footer|nav|div|p|ul|ol|li|h[1-6]|table|style|script|svg)>\2(?=\s|$)/gi;
+var SED_PRINT_PATTERN_RE = /((?:^|&&|\|\||[;|])\s*sed\s+-n\s+)(['"])\/[^/\s'"`$\\]+\/p\2(?=(?:[ \t]+[\w./~][\w./~-]*)*[ \t]*(?:$|&&|[;|]))/g;
+function withoutSearchPatterns(command) {
+  return command.replace(QUOTED_CLOSING_TAG_RE, "$1''").replace(SED_PRINT_PATTERN_RE, "$1''");
+}
+var APP_HOME_PREFIX_RE = /^\/data\/(?:user\/\d+|data)\/[^/]+\/files\/home(?=\/)/;
+var HOME_REBIND_CHARS_RE = /[\n\r`\\<>(){}=]/;
+var HOME_READ_RE = /^\s*(?:cat|head|tail|grep|ls|stat|wc|file|diff)\s/;
+var PLAIN_HOME_PATH_RE = /^(?:~|\$HOME)(?:\/[\w.,@%+:\-\u0080-\uffff]+)+\/?$/;
+function homeExpander(command, workspaceRoot) {
+  const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
+  if (!home || HOME_REBIND_CHARS_RE.test(command)) return (p) => p;
+  if (!command.split(/\|\||&&|[|;&]/).every((s) => HOME_READ_RE.test(s))) return (p) => p;
+  return (p) => PLAIN_HOME_PATH_RE.test(p) && !p.split("/").includes("..") ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
+}
+var LITERAL = "";
+var PARENT_GLOB_RE = /^\.(?:\*+|\**\?\**|\**\[(?![!^]\.\]).+\]\**)$/;
+var PARENT_EXTGLOB_RE = /[@+?*!]\([^()]*\.[^()]*\)[^\s;&|]*\/|\.[@+?*!]\([^()]*\.[^()]*\)/;
+function segmentCanBeParent(word) {
+  if (/[{,](?:\/|~|\.\.(?:[/,}]|$))/.test(word) && /\{[^\s]*[,}]/.test(word)) return true;
+  if (/\{[^{}]*\{/.test(word) && word.includes(".")) return true;
+  return word.split("/").some((segment) => {
+    const bare = segment.replace(/\$(?:\{[^}]*\}|\w+|[@*#?!$-])/g, "");
+    if (bare !== segment && bare === "..") return true;
+    const brace = /^([^{}]*)\{([^{}]*)\}([^{}]*)$/.exec(bare);
+    if (brace && brace[2].split(",").some((alt) => `${brace[1]}${alt}${brace[3]}` === "..")) return true;
+    return PARENT_GLOB_RE.test(bare);
+  });
+}
+function shellWords(command) {
+  const words = [];
+  let raw = "";
+  let text = "";
+  const end = () => {
+    if (raw) words.push({ raw, text });
+    raw = "";
+    text = "";
+  };
+  const literal = (ch) => /[*?[\]{},~$@+!()]/.test(ch) ? LITERAL : ch;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (ch === "\\") {
+      raw += command.slice(i, i + 2);
+      if (command[i + 1] !== "\n") text += literal(command[i + 1] ?? "");
+      i++;
+    } else if (ch === "'") {
+      const close = command.indexOf("'", i + 1);
+      if (close < 0) return null;
+      raw += command.slice(i, close + 1);
+      text += [...command.slice(i + 1, close)].map(literal).join("");
+      i = close;
+    } else if (ch === '"') {
+      raw += ch;
+      for (i++; command[i] !== '"'; i++) {
+        if (i >= command.length) return null;
+        raw += command[i];
+        if (command[i] === "\\" && /[$"\\\n]/.test(command[i + 1] ?? "")) {
+          i++;
+          raw += command[i];
+          if (command[i] !== "\n") text += literal(command[i]);
+        } else text += command[i] === "$" ? "$" : literal(command[i]);
+      }
+      raw += '"';
+    } else if (ch === "#" && !raw) {
+      while (i + 1 < command.length && command[i + 1] !== "\n") i++;
+    } else if (/[ \t\n;&|<>]/.test(ch)) {
+      end();
+    } else {
+      raw += ch;
+      text += ch;
+    }
+  }
+  end();
+  return words;
+}
+function hidesParentPath(command, depth = 0) {
+  const view = indirectExecView(command);
+  if (/[^\s'"]{4000}/.test(view) && /[{$(]/.test(view)) return true;
+  const words = /<<|`|\$\(|\$'|[()][ \t]*#/.test(view) || depth > 2 ? null : shellWords(view);
+  if (!words) {
+    return extractPaths(view).some((p) => {
+      const plain = p.replace(/['"\\]/g, "");
+      return plain !== p && plain.split("/").includes("..") || segmentCanBeParent(plain);
+    });
+  }
+  if (PARENT_EXTGLOB_RE.test(words.map((w) => w.text).join(" "))) return true;
+  const runsShell = words.some((w) => /(?:^|\/)(?:ba|da|a|z|k|mk)?sh$/.test(w.text));
+  const option = runsShell ? words.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text)) : -1;
+  const script = option < 0 ? -1 : words.findIndex((w, i) => i > option && !/^[-+]/.test(w.text));
+  const dotVariable = /(?:^|[\s;&|(])\w+=["']?\.{1,2}(?=["'\s;&|)]|$)/.test(view);
+  return words.some(({ raw, text }, i) => {
+    if (i === script) return hidesParentPath(dequoteShellWords(raw), depth + 1);
+    if (text.includes("/") && text.split("/").some((segment) => {
+      if (!/^(?:\.|\$\w+|\$\{[^}]*\})*$/.test(segment) || !segment.includes("$")) return false;
+      return dotVariable || /\$\{[^}]*\.[^}]*\}/.test(segment);
+    })) return true;
+    if (!text.includes("/")) return false;
+    const wholeQuoted = /^(?:'[^']*'|"[^"\\]*")$/.test(raw);
+    const hidden = !wholeQuoted && /['"\\]/.test(raw) && text.split("/").includes("..");
+    return hidden || segmentCanBeParent(text);
+  });
+}
 function classifyProposedCommand(command, ctx) {
   const signals = [];
   const secretPaths = ctx.secretPaths ?? DEFAULT_SECRET_PATHS;
@@ -1590,10 +1692,12 @@ function classifyProposedCommand(command, ctx) {
   }
   if (safety.level === "HIGH") signals.push("destructive");
   const paths = extractPaths(command);
-  if (paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s))) || readsDeviceSecret(command)) {
+  if (paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s) || normalizePath(p.replace(/['"\\]/g, "")).includes(s))) || readsDeviceSecret(command)) {
     signals.push("secret-read");
   }
-  if (paths.some((p) => !isWithinRoot(ctx.workspaceRoot, p)) || hasUnsafeCd(command, ctx.workspaceRoot)) {
+  const pathView = withoutSearchPatterns(command);
+  const expandHome2 = homeExpander(pathView, ctx.workspaceRoot);
+  if (extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hidesParentPath(pathView) || hasUnsafeCd(command, ctx.workspaceRoot)) {
     signals.push("leaves-root");
   }
   if (sendsOverNetwork(command)) {

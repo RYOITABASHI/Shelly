@@ -5,6 +5,8 @@ import { buildHandoffDigest, type HandoffTranslate } from '@/lib/agent-handoff';
 import { logInfo } from '@/lib/debug-logger';
 import { agentRunOpenPath } from '@/lib/agent-run-output';
 import { markdownToPlainPreview } from '@/lib/markdown-plain';
+import { stopMessageKey } from '@/lib/agent-stop-message';
+import { t } from '@/lib/i18n';
 
 export type AgentRunHistory = Record<string, AgentRunLog[]>;
 
@@ -26,7 +28,8 @@ export function buildAgentCompanionNotice(
 ): ChatMessage {
   // Run outputs are usually markdown documents; the notice bubble renders
   // plain text, so flatten '#'/'###'/'**' etc. into one readable line.
-  const preview = markdownToPlainPreview(log.outputPreview || log.errorMessage || '');
+  const stopKey = stopMessageKey(log);
+  const preview = stopKey ? t(stopKey) : markdownToPlainPreview(log.outputPreview || log.errorMessage || '');
   const icon = log.status === 'error' ? '❌' : log.status === 'skipped' ? '⏭️' : '✅';
   const resultLine = preview ? `${icon} ${preview}` : `${icon} ${fallbackText}`;
   const runIdentity = agentRunLogIdentity(log);

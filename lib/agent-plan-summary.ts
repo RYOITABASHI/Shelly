@@ -31,7 +31,8 @@
  */
 import { ParsedAgentDraft, TIME_OF_DAY_ASSUMPTION_LABEL, fmtTime, isContinuousDraft, isManualTriggerDraft } from './agent-nl-parser';
 import { explicitPaidStepPins, formatContinuousSummary, normalizeContinuousConfig } from './agent-continuous';
-import { AgentAction } from '@/store/types';
+import { AgentAction, AgentRunLog } from '@/store/types';
+import { stopMessageKey } from './agent-stop-message';
 import { describeDraftTool, toolChoiceToLabel } from './agent-tool-router';
 import { closePawTaskText } from './agent-intent-review';
 import { MAX_PARALLEL_BRANCHES, groupStepsForDisplay, stripHandoffContract } from './agent-orchestration';
@@ -48,6 +49,7 @@ function runWithoutApprovalHonored(draft: ParsedAgentDraft): boolean {
 import { t, tFor, type Locale } from './i18n';
 import {
   formatOneShotLabel,
+  oneShotRunLog,
   oneShotState,
   parseOneShotSchedule,
   resolveOneShotAt,
@@ -282,16 +284,18 @@ export function humanizeCronSchedule(schedule: string, locale: Locale, now: numb
  * Schedule label for a REGISTERED agent: like humanizeCronSchedule, but a
  * one-shot reflects its lifecycle ("Done · ran once (today 14:55)" /
  * "Missed · was due …") instead of a stale countdown. Used by the Sidebar row
- * and the agent detail popup.
+ * and the agent detail popup. `logs` (oldest first) tells a one-shot that was
+ * stopped midway from one that finished; a later Run now does not count.
  */
 export function humanizeAgentSchedule(
   agent: OneShotAgentLike,
   locale: Locale,
   now: number = Date.now(),
+  logs?: ReadonlyArray<Pick<AgentRunLog, 'status' | 'outputPreview' | 'errorMessage' | 'timestamp'>>,
 ): string | null {
   if (!agent.schedule) return null;
   const state = oneShotState(agent, now);
-  if (state !== null) return formatOneShotLabel(agent.schedule, locale, now, state);
+  if (state !== null) return formatOneShotLabel(agent.schedule, locale, now, state, stopMessageKey(oneShotRunLog(agent.schedule, logs)) !== null);
   return humanizeCronSchedule(agent.schedule, locale, now);
 }
 

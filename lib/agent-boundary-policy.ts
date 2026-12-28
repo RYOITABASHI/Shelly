@@ -1004,6 +1004,152 @@ function isLoopbackOnlyNetworkCommand(command: string): boolean {
   return hosts.every((h) => LOOPBACK_HOST_RE.test(h));
 }
 
+/** Quoted closing tag as a whole word (`grep -c '</html>' a.html`): not a redirect plus the path `/html`. */
+const QUOTED_CLOSING_TAG_RE = /(^|\s)(['"])<\/(?:html|head|body|title|main|section|article|header|footer|nav|div|p|ul|ol|li|h[1-6]|table|style|script|svg)>\2(?=\s|$)/gi;
+/**
+ * `sed -n '/text/p' a.html`: the address is a pattern, not the path `/text/p`.
+ * Only at a command start and only with plain operands after it: a later
+ * `-e` / `-f` (also quoted or from a brace) would make the word a file name.
+ */
+const SED_PRINT_PATTERN_RE = /((?:^|&&|\|\||[;|])\s*sed\s+-n\s+)(['"])\/[^/\s'"`$\\]+\/p\2(?=(?:[ \t]+[\w./~][\w./~-]*)*[ \t]*(?:$|&&|[;|]))/g;
+
+/** The command without the quoted search patterns above, for path checks only. */
+function withoutSearchPatterns(command: string): string {
+  return command.replace(QUOTED_CLOSING_TAG_RE, "$1''").replace(SED_PRINT_PATTERN_RE, "$1''");
+}
+
+/** Shelly's home as a prefix of the workspace root. Taken from the root, never from the environment. */
+const APP_HOME_PREFIX_RE = /^\/data\/(?:user\/\d+|data)\/[^/]+\/files\/home(?=\/)/;
+/** Anything that could run before the read and change what `~` / `$HOME` means. */
+const HOME_REBIND_CHARS_RE = /[\n\r`\\<>(){}=]/;
+
+/** Tools that can only read, whatever their options (`find`, `less`, `rg` and `git` can write or run programs). */
+const HOME_READ_RE = /^\s*(?:cat|head|tail|grep|ls|stat|wc|file|diff)\s/;
+/** Plain words only: a quote, variable or glob could still turn into `..` in the shell. */
+const PLAIN_HOME_PATH_RE = /^(?:~|\$HOME)(?:\/[\w.,@%+:\-\u0080-\uffff]+)+\/?$/;
+
+/**
+ * `~/x` / `$HOME/x` → absolute, so reading a workspace file by its home path is
+ * checked like the same absolute path (a worker told to write `~/hello/a.html`
+ * reads it back that way). Plain reads of plain paths only; everything else
+ * keeps the old "outside" answer.
+ */
+function homeExpander(command: string, workspaceRoot: string): (path: string) => string {
+  const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
+  if (!home || HOME_REBIND_CHARS_RE.test(command)) return (p) => p;
+  if (!command.split(/\|\||&&|[|;&]/).every((s) => HOME_READ_RE.test(s))) return (p) => p;
+  return (p) =>
+    PLAIN_HOME_PATH_RE.test(p) && !p.split('/').includes('..') ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
+}
+
+/** Stands for a quoted character that would be special outside quotes. */
+const LITERAL = '\u0001';
+/** `.` plus something that can match exactly one `.`. A glob never matches a leading `.` it does not spell out. */
+const PARENT_GLOB_RE = /^\.(?:\*+|\**\?\**|\**\[(?![!^]\.\]).+\]\**)$/;
+/** ksh patterns (`.@(.)/x`, `@(..)/x`); on by default in mksh. */
+const PARENT_EXTGLOB_RE = /[@+?*!]\([^()]*\.[^()]*\)[^\s;&|]*\/|\.[@+?*!]\([^()]*\.[^()]*\)/;
+
+/** True when a segment of `word` (quoted specials already LITERAL) can become `..`. */
+function segmentCanBeParent(word: string): boolean {
+  if (/[{,](?:\/|~|\.\.(?:[/,}]|$))/.test(word) && /\{[^\s]*[,}]/.test(word)) return true;
+  if (/\{[^{}]*\{/.test(word) && word.includes('.')) return true;
+  return word.split('/').some((segment) => {
+    const bare = segment.replace(/\$(?:\{[^}]*\}|\w+|[@*#?!$-])/g, '');
+    if (bare !== segment && bare === '..') return true;
+    const brace = /^([^{}]*)\{([^{}]*)\}([^{}]*)$/.exec(bare);
+    if (brace && brace[2].split(',').some((alt) => `${brace[1]}${alt}${brace[3]}` === '..')) return true;
+    return PARENT_GLOB_RE.test(bare);
+  });
+}
+
+interface ShellWord { raw: string; text: string }
+
+/** Shell words with quotes removed and quoted specials marked, or null when quotes do not balance. */
+function shellWords(command: string): ShellWord[] | null {
+  const words: ShellWord[] = [];
+  let raw = '';
+  let text = '';
+  const end = () => {
+    if (raw) words.push({ raw, text });
+    raw = '';
+    text = '';
+  };
+  const literal = (ch: string) => (/[*?[\]{},~$@+!()]/.test(ch) ? LITERAL : ch);
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (ch === '\\') {
+      raw += command.slice(i, i + 2);
+      if (command[i + 1] !== '\n') text += literal(command[i + 1] ?? '');
+      i++;
+    } else if (ch === "'") {
+      const close = command.indexOf("'", i + 1);
+      if (close < 0) return null;
+      raw += command.slice(i, close + 1);
+      text += [...command.slice(i + 1, close)].map(literal).join('');
+      i = close;
+    } else if (ch === '"') {
+      raw += ch;
+      for (i++; command[i] !== '"'; i++) {
+        if (i >= command.length) return null;
+        raw += command[i];
+        if (command[i] === '\\' && /[$"\\\n]/.test(command[i + 1] ?? '')) {
+          i++;
+          raw += command[i];
+          if (command[i] !== '\n') text += literal(command[i]);
+        } else text += command[i] === '$' ? '$' : literal(command[i]);
+      }
+      raw += '"';
+    } else if (ch === '#' && !raw) {
+      while (i + 1 < command.length && command[i + 1] !== '\n') i++;
+    } else if (/[ \t\n;&|<>]/.test(ch)) { // not \s: the shell keeps CR and wide spaces inside a word
+      end();
+    } else {
+      raw += ch;
+      text += ch;
+    }
+  }
+  end();
+  return words;
+}
+
+/**
+ * True when the shell can turn a path into a parent (or absolute) path although
+ * its text does not show one: `x/".."/y`, `.\./y`, `.$UNSET./y`, `.?/y`,
+ * `{..,a}/y`. Text inside quotes is literal, so search patterns such as
+ * `sed 's/[.]/-/g' a` and `grep "a/.?" b` are not paths. Constructs this
+ * small reader cannot follow are judged word by word without that allowance.
+ */
+function hidesParentPath(command: string, depth = 0): boolean {
+  const view = indirectExecView(command);
+  // Far longer than any real path, and slow for the patterns below.
+  if (/[^\s'"]{4000}/.test(view) && /[{$(]/.test(view)) return true;
+  // `(#`: a comment after a parenthesis, which shellWords would read as text.
+  const words = /<<|`|\$\(|\$'|[()][ \t]*#/.test(view) || depth > 2 ? null : shellWords(view);
+  if (!words) {
+    return extractPaths(view).some((p) => {
+      const plain = p.replace(/['"\\]/g, '');
+      return (plain !== p && plain.split('/').includes('..')) || segmentCanBeParent(plain);
+    });
+  }
+  if (PARENT_EXTGLOB_RE.test(words.map((w) => w.text).join(' '))) return true;
+  const runsShell = words.some((w) => /(?:^|\/)(?:ba|da|a|z|k|mk)?sh$/.test(w.text));
+  // The script is the first plain word after `-c`; more options may stand between.
+  const option = runsShell ? words.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text)) : -1;
+  const script = option < 0 ? -1 : words.findIndex((w, i) => i > option && !/^[-+]/.test(w.text));
+  const dotVariable = /(?:^|[\s;&|(])\w+=["']?\.{1,2}(?=["'\s;&|)]|$)/.test(view);
+  return words.some(({ raw, text }, i) => {
+    if (i === script) return hidesParentPath(dequoteShellWords(raw), depth + 1);
+    if (text.includes('/') && text.split('/').some((segment) => {
+      if (!/^(?:\.|\$\w+|\$\{[^}]*\})*$/.test(segment) || !segment.includes('$')) return false;
+      return dotVariable || /\$\{[^}]*\.[^}]*\}/.test(segment);
+    })) return true;
+    if (!text.includes('/')) return false;
+    const wholeQuoted = /^(?:'[^']*'|"[^"\\]*")$/.test(raw);
+    const hidden = !wholeQuoted && /['"\\]/.test(raw) && text.split('/').includes('..');
+    return hidden || segmentCanBeParent(text);
+  });
+}
+
 /**
  * Classify a proposed command into a gate decision under the given context.
  * The autonomous gate calls this for every approval prompt codex raises.
@@ -1039,13 +1185,16 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   // 3. Boundary signals.
   const paths = extractPaths(command);
   if (
-    paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s))) ||
+    paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s) || normalizePath(p.replace(/['"\\]/g, '')).includes(s))) ||
     readsDeviceSecret(command)
   ) {
     signals.push('secret-read');
   }
+  const pathView = withoutSearchPatterns(command);
+  const expandHome = homeExpander(pathView, ctx.workspaceRoot);
   if (
-    paths.some((p) => !isWithinRoot(ctx.workspaceRoot, p)) ||
+    extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome(p))) ||
+    hidesParentPath(pathView) ||
     hasUnsafeCd(command, ctx.workspaceRoot)
   ) {
     signals.push('leaves-root');
