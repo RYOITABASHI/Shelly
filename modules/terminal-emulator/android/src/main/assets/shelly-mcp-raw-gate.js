@@ -1601,10 +1601,39 @@ var PAGE_HEADS = [
   { re: pageHead(`cat[ \\t]*${PAGE_DELIMITER}[ \\t]*>{1,2}[ \\t]*${PAGE_WORD}`, 4, 2), path: 5, delimiter: 3 }
 ];
 var PAGE_CD_RE = new RegExp(`^[ \\t\\n]*cd[ \\t]+(${PLAIN_WORD})[ \\t]*&&`);
-var LOOK_RE = new RegExp(`^[ \\t]*(?:(?:ls|wc|cat|head|tail|grep|stat|echo|test)(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\1(?:[ \\t]+${PLAIN_WORD})+)(?:[ \\t]+2>(?:&1|/dev/null))?[ \\t]*$`);
+var SEARCH_TEXT = `(?:'(?!-)[^'\\n]*'|"(?!-)(?:[^"$\`\\\\\\n]|\\\\[^\\n])*")`;
+var SEARCH_HEAD = "(?:grep(?:[ \\t]+-(?:[ABCm][ \\t]?\\d+|[EFHchilnoqrsvwx]+))*|rg(?:[ \\t]+-(?:[ABCm][ \\t]?\\d+|[FHcilnoqsvwx]+))*)[ \\t]+";
+var LOOK_STEP_RE = new RegExp(
+  `[ \\t]*(?:(${SEARCH_HEAD})${SEARCH_TEXT}((?:[ \\t]+${PLAIN_WORD})*)|((?:ls|wc|cat|head|tail|grep|stat|echo|test|file|pwd|printf(?![ \\t]+-))(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\4(?:[ \\t]+${PLAIN_WORD})+))(?:[ \\t]+2>(?:&1|/dev/null))?[ \\t]*(?=$|\\n|&&|[|;])`,
+  "y"
+);
+var LOOK_SEPARATOR_RE = /[ \t]*(?:&&|\|\||[|;\n])/y;
+var MAX_LOOK_CHARS = 4e3;
+function lookView(command, absolute) {
+  if (command.length > MAX_LOOK_CHARS || /[^\S \t\n]/.test(command)) return null;
+  const expand = (text) => text.replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before, path) => before + absolute(path));
+  const view = [];
+  let at = 0;
+  while (command.slice(at).trim()) {
+    LOOK_SEPARATOR_RE.lastIndex = at;
+    if (LOOK_SEPARATOR_RE.test(command)) {
+      at = LOOK_SEPARATOR_RE.lastIndex;
+      continue;
+    }
+    LOOK_STEP_RE.lastIndex = at;
+    const step = LOOK_STEP_RE.exec(command);
+    if (!step) return null;
+    view.push(step[1] ? `${step[1]}''${expand(step[2])}` : expand(step[3]));
+    at = LOOK_STEP_RE.lastIndex;
+  }
+  return view.join("\n");
+}
 var MAX_PAGES = 20;
 function pageWriteView(command, workspaceRoot = "") {
-  if (!command.includes("<<") || command.includes("\0")) return null;
+  return command.includes("<<") ? plainCommandView(command, workspaceRoot) : null;
+}
+function plainCommandView(command, workspaceRoot) {
+  if (command.includes("\0")) return null;
   const wrapped = SHELL_C_PREFIX_RE.exec(command);
   const payload = wrapped ? singleWordShellPayload(wrapped[2]) : command;
   if (payload === null) return null;
@@ -1646,14 +1675,11 @@ function pageWriteView(command, workspaceRoot = "") {
     }
     if (!found) break;
   }
-  if (pages === 0) return null;
+  if (pages === 0 && (!rest.trim() || rest.includes("<<"))) return null;
   if (rest.trim()) {
-    if (/[^\S \t\n]/.test(rest)) return null;
-    for (const part of rest.split(/\n|&&|\|\||[;|]/)) {
-      if (!part.trim()) continue;
-      if (!LOOK_RE.test(part)) return null;
-    }
-    view.push(rest.replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before, path) => before + absolute(path)));
+    const look = lookView(rest, absolute);
+    if (look === null) return null;
+    view.push(look);
   }
   return shell + view.join("\n");
 }
@@ -1745,6 +1771,36 @@ function hidesParentPath(command, depth = 0) {
     return hidden || segmentCanBeParent(text);
   });
 }
+var PRINTF_ASSIGN_RE = /\bprintf['"]?[ \t]+['"\\]*-['"\\]*v/;
+var SHELL_HERE_STRING_RE = /\b(?:ba|da|a|z|k|mk)?sh\b[^\n;&|]{0,200}<<</;
+var MAX_INNER_SCRIPTS = 20;
+function innerScripts(command, depth = 0) {
+  const wrapped = SHELL_C_PREFIX_RE.exec(command);
+  const whole = wrapped ? singleWordShellPayload(wrapped[2]) : void 0;
+  const found = new Set(whole ? [whole] : []);
+  const words = shellWords(command) ?? [];
+  words.forEach((word, at) => {
+    if (!/(?:^|[/(`])(?:ba|da|a|z|k|mk)?sh$/.test(word.text)) return;
+    let script = false;
+    let i = at + 1;
+    for (; i < words.length && /^[-+]/.test(words[i].text); i++) {
+      const option = words[i].text;
+      if (/^--(?:rcfile|init-file)$/.test(option)) i++;
+      if (option.startsWith("--")) continue;
+      if (/^-\w*c/.test(option)) script = true;
+      i += (option.match(/o/gi) ?? []).length;
+    }
+    if (script && i < words.length && /['"\\]/.test(words[i].raw)) found.add(dequoteShellWords(words[i].raw));
+  });
+  if (found.size > MAX_INNER_SCRIPTS || found.size > 0 && depth >= 3) return null;
+  const all = [];
+  for (const script of found) {
+    const nested = innerScripts(script, depth + 1);
+    if (nested === null || all.length + nested.length >= MAX_INNER_SCRIPTS) return null;
+    all.push(script, ...nested);
+  }
+  return all;
+}
 function classifyProposedCommand(command, ctx) {
   const signals = [];
   const secretPaths = ctx.secretPaths ?? DEFAULT_SECRET_PATHS;
@@ -1763,16 +1819,20 @@ function classifyProposedCommand(command, ctx) {
   if (paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s) || normalizePath(p.replace(/['"\\]/g, "")).includes(s))) || readsDeviceSecret(command)) {
     signals.push("secret-read");
   }
-  const pageless = pageWriteView(command, ctx.workspaceRoot) ?? command;
-  const pathView = withoutSearchPatterns(pageless);
-  const expandHome2 = homeExpander(pathView, ctx.workspaceRoot);
-  if (extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hidesParentPath(pathView) || hasUnsafeCd(pageless, ctx.workspaceRoot)) {
+  const plain = plainCommandView(command, ctx.workspaceRoot);
+  const pageless = plain ?? command;
+  const leaves = (script) => {
+    const pathView = withoutSearchPatterns(script);
+    const expandHome2 = homeExpander(pathView, ctx.workspaceRoot);
+    return extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hidesParentPath(pathView) || hasUnsafeCd(script, ctx.workspaceRoot);
+  };
+  if (leaves(pageless) || plain === null && (innerScripts(command)?.some(leaves) ?? true)) {
     signals.push("leaves-root");
   }
   if (sendsOverNetwork(command)) {
     signals.push("network-send");
   }
-  if (OPAQUE_SCRIPT_RE.test(command) || SHELL_SCRIPT_FILE_RE.test(command) || PAGE_AS_SCRIPT_RE.test(pageless) || PIPED_INTERPRETER_RE.test(command)) {
+  if (OPAQUE_SCRIPT_RE.test(command) || SHELL_SCRIPT_FILE_RE.test(command) || PAGE_AS_SCRIPT_RE.test(pageless) || PRINTF_ASSIGN_RE.test(pageless) || SHELL_HERE_STRING_RE.test(pageless) || PIPED_INTERPRETER_RE.test(command)) {
     signals.push("opaque-script-exec");
   }
   if (INDIRECT_EXEC_RE.test(command) && INDIRECT_EXEC_RE.test(indirectExecView(command)) || rgRunsProgram(command)) {

@@ -153,3 +153,59 @@ it('judges a very large page quickly', () => {
   for (const body of ['a{b:c}'.repeat(35000), '~*'.repeat(10000), 'const a = f(x)/2; // y\n'.repeat(8000)]) expect(answer(write(body))).not.toBe('n');
   expect(Date.now() - started).toBeLessThan(12000);
 });
+
+describe('reading a page back', () => {
+  const wrap = (c: string) => `bash -lc '${c.replace(/'/g, `'\\''`)}'`;
+  it.each([
+    "rg -n '<title>|viewport|</html>' profile.html",
+    "grep -nE '<title>|viewport|</html>' profile.html",
+    'rg -n "<h1>|</html>|name=\\"viewport\\"" profile.html',
+    "grep -n '<!doctype html>\\|</html>' ~/hello/profile.html",
+    "sed -n '1,240p' ~/hello/profile.html",
+    "cd ~/hello && sed -n '1,80p' profile.html",
+    "wc -c ~/hello/profile.html && grep -c '</html>' ~/hello/profile.html",
+    "test -s profile.html && grep -q '</html>' profile.html && printf 'ok\\n'",
+    "grep -m 1 -n '/sdcard/x' profile.html | head -n 3",
+  ])('is allowed: %s', (command) => {
+    expect(answer(command)).toBe('y');
+    expect(answer(wrap(command))).toBe('y');
+  });
+  it.each([
+    "grep -n '<p>' /sdcard/x.html", "rg -n '<p>' ../other", "grep -n '<p>' a.html /sdcard/x",
+    "grep '-f/sdcard/x' a.html", "grep '-f' /sdcard/x a.html", "grep -f /sdcard/x '<p>' a.html", "grep -e '<p>' /sdcard/x", "grep -n '<p>' -f /sdcard/x",
+    "rg --pre '/sdcard/x' p a.html", "rg -f '/sdcard/x' a.html", "rg -L '/sdcard/x' /sdcard", "grep -n '<p>' ~/../x", "grep -n '<p>' ~/other/x.html",
+    "grep -n '<p>' $X/a.html", 'grep -n "<p>$(cat /sdcard/x)" a.html', 'grep -n "`cat /sdcard/x`" a.html', "grep -n '<p>' a.html > /sdcard/x",
+    "grep -n '<p>' a.html && cp a.html /sdcard/x", "grep -n '<p>' a.html & cat /sdcard/x", "cd ~/other && grep -n '</p>|x' a.html",
+    "sed -n '1,9p' ~/.ssh/id_rsa", "/sdcard/evil/bash -lc \"grep -n '</p>|x' a.html\"", "X=/sdcard grep -n '</p>|x' a.html", "sed -n '1w /sdcard/x' a.html",
+    "echo '/sdcard/x' | xargs cat", "cp a.html '/sdcard/x'", 'cp a.html "/sdcard/x"', "cat '../x'", "tee '/sdcard/x'",
+  ])('still asks or refuses: %s', (command) => {
+    expect(answer(command)).not.toBe('y');
+    expect(answer(wrap(command))).not.toBe('y');
+  });
+  it.each([
+    "printf -v HOME '\\057sdcard\\057x '; cat $HOME/hello/a.html", "printf -vHOME x; cat ~/hello/a.html", "printf -v PATH '\\57sdcard'; cat a.html", "printf '-v' HOME x; ls",
+    `${write('<p>a</p>', 'a.html')}\nprintf -v HOME x\ncat $HOME/hello/a.html`,
+  ])('a changed variable still asks: %s', (command) => {
+    expect(answer(command)).not.toBe('y');
+    expect(answer(wrap(command))).not.toBe('y');
+    expect(answer(`bash -lc "${command.replace(/[$"\\`]/g, '\\$&')}"`)).not.toBe('y');
+  });
+  it.each(["command -v bash && grep -c '</html>' a.html", "which sh; wc -l a.html; grep -c '</p>' a.html", "bash -lc 'ls -la' && bash -c 'wc -c a.html'"])(
+    'a shell that runs nothing is no reason to ask: %s', (command) => expect(answer(command)).toBe('y'));
+  it('looks into every shell -c, wherever it stands', () => {
+    const P = wrap("cat '/sdcard/x'").slice('bash -lc '.length);
+    for (const c of [
+      `bash -lc ${P} 2>&1`, `bash -lc ${P} | head`, `bash -lc ${P}; ls`, `bash -lc ${P} x`, `ls; bash -lc ${P}`, `cd . && bash -lc ${P}`, `X=1 bash -lc ${P}`,
+      `timeout 5 bash -lc ${P}`, `bash --login -c ${P}`, `bash -o pipefail -c ${P}`, `bash -c -o pipefail ${P}`, `bash -lc -- ${P}`, `"bash" -lc ${P}`, `mksh -c ${P}`,
+      `bash -ceo pipefail ${P}`, `bash -lceuo pipefail ${P}`, `(bash -lc ${P})`, `bash --rcfile a -c ${P}`, `bash <<< ${P}`,
+      `${Array.from({ length: 21 }, (_, n) => `bash -c 'a${n}'`).join('; ')}; bash -lc ${P}`, wrap(wrap(wrap(wrap("cat '/sdcard/x'")))),
+      wrap(`bash -lc ${P}`), `ls; ${wrap(`bash -lc ${P}`)}`,
+    ]) expect([c, answer(c)]).not.toEqual([c, 'y']);
+  });
+  it('reads a long line of spaces quickly', () => {
+    const started = Date.now();
+    answer(`grep -n '<p>' a.html${' '.repeat(3900)}&`);
+    answer(`cat ${'a '.repeat(1900)}(`);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});

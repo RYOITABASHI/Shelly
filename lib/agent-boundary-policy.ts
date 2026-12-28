@@ -1059,8 +1059,40 @@ const PAGE_HEADS: readonly { re: RegExp; path: number; delimiter: number }[] = [
   { re: pageHead(`cat[ \\t]*${PAGE_DELIMITER}[ \\t]*>{1,2}[ \\t]*${PAGE_WORD}`, 4, 2), path: 5, delimiter: 3 },
 ];
 const PAGE_CD_RE = new RegExp(`^[ \\t\\n]*cd[ \\t]+(${PLAIN_WORD})[ \\t]*&&`);
-/** What may follow the page in the same command: looking at files, nothing else. */
-const LOOK_RE = new RegExp(`^[ \\t]*(?:(?:ls|wc|cat|head|tail|grep|stat|echo|test)(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\1(?:[ \\t]+${PLAIN_WORD})+)(?:[ \\t]+2>(?:&1|/dev/null))?[ \\t]*$`);
+/** Quoted text to search for: data, unless it starts with `-` (the shell drops the quotes, so it would be an option). */
+const SEARCH_TEXT = `(?:'(?!-)[^'\\n]*'|"(?!-)(?:[^"$\`\\\\\\n]|\\\\[^\\n])*")`;
+/** `grep` / `rg` with options that take no file or program, the text, then plain file names only. */
+const SEARCH_HEAD = '(?:grep(?:[ \\t]+-(?:[ABCm][ \\t]?\\d+|[EFHchilnoqrsvwx]+))*|rg(?:[ \\t]+-(?:[ABCm][ \\t]?\\d+|[FHcilnoqsvwx]+))*)[ \\t]+';
+/** One command that only looks at files, up to the next separator. */
+const LOOK_STEP_RE = new RegExp(
+  `[ \\t]*(?:(${SEARCH_HEAD})${SEARCH_TEXT}((?:[ \\t]+${PLAIN_WORD})*)|((?:ls|wc|cat|head|tail|grep|stat|echo|test|file|pwd|printf(?![ \\t]+-))(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\4(?:[ \\t]+${PLAIN_WORD})+))` +
+    '(?:[ \\t]+2>(?:&1|/dev/null))?[ \\t]*(?=$|\\n|&&|[|;])', 'y');
+const LOOK_SEPARATOR_RE = /[ \t]*(?:&&|\|\||[|;\n])/y;
+const MAX_LOOK_CHARS = 4000;
+
+/**
+ * A command that does nothing but look at files, for path checks: the text it
+ * searches for is dropped (`grep -n '<title>|</html>' a.html` is not the path
+ * `/html>`) and plain `~/x` is made absolute. Null for anything else.
+ */
+function lookView(command: string, absolute: (path: string) => string): string | null {
+  if (command.length > MAX_LOOK_CHARS || /[^\S \t\n]/.test(command)) return null;
+  const expand = (text: string): string =>
+    text.replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before: string, path: string) => before + absolute(path));
+  const view: string[] = [];
+  let at = 0;
+  while (command.slice(at).trim()) {
+    LOOK_SEPARATOR_RE.lastIndex = at;
+    if (LOOK_SEPARATOR_RE.test(command)) { at = LOOK_SEPARATOR_RE.lastIndex; continue; }
+    LOOK_STEP_RE.lastIndex = at;
+    const step = LOOK_STEP_RE.exec(command);
+    if (!step) return null;
+    view.push(step[1] ? `${step[1]}''${expand(step[2])}` : expand(step[3]));
+    at = LOOK_STEP_RE.lastIndex;
+  }
+  return view.join('\n');
+}
+
 const MAX_PAGES = 20;
 
 /**
@@ -1071,7 +1103,12 @@ const MAX_PAGES = 20;
  * and a look at the result are fine), so everything else keeps the full reading.
  */
 function pageWriteView(command: string, workspaceRoot = ''): string | null {
-  if (!command.includes('<<') || command.includes('\0')) return null;
+  return command.includes('<<') ? plainCommandView(command, workspaceRoot) : null;
+}
+
+/** `pageWriteView`, and also a command that only looks at files (`lookView`). */
+function plainCommandView(command: string, workspaceRoot: string): string | null {
+  if (command.includes('\0')) return null;
   const wrapped = SHELL_C_PREFIX_RE.exec(command);
   const payload = wrapped ? singleWordShellPayload(wrapped[2]) : command;
   if (payload === null) return null;
@@ -1117,14 +1154,11 @@ function pageWriteView(command: string, workspaceRoot = ''): string | null {
     }
     if (!found) break;
   }
-  if (pages === 0) return null;
+  if (pages === 0 && (!rest.trim() || rest.includes('<<'))) return null;
   if (rest.trim()) {
-    if (/[^\S \t\n]/.test(rest)) return null;
-    for (const part of rest.split(/\n|&&|\|\||[;|]/)) {
-      if (!part.trim()) continue;
-      if (!LOOK_RE.test(part)) return null;
-    }
-    view.push(rest.replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before: string, path: string) => before + absolute(path)));
+    const look = lookView(rest, absolute);
+    if (look === null) return null;
+    view.push(look);
   }
   return shell + view.join('\n');
 }
@@ -1238,6 +1272,44 @@ function hidesParentPath(command: string, depth = 0): boolean {
   });
 }
 
+/** `printf -v HOME …` sets a variable: `~` and `$HOME`, or where programs are found, then mean something else. */
+const PRINTF_ASSIGN_RE = /\bprintf['"]?[ \t]+['"\\]*-['"\\]*v/;
+
+/** `bash <<< '…'`: a script that no path check reads. */
+const SHELL_HERE_STRING_RE = /\b(?:ba|da|a|z|k|mk)?sh\b[^\n;&|]{0,200}<<</;
+const MAX_INNER_SCRIPTS = 20;
+
+/** Every quoted script handed to a shell's `-c`, wherever that shell stands; null when there are too many to read. */
+function innerScripts(command: string, depth = 0): string[] | null {
+  const wrapped = SHELL_C_PREFIX_RE.exec(command);
+  const whole = wrapped ? singleWordShellPayload(wrapped[2]) : undefined;
+  const found = new Set<string>(whole ? [whole] : []);
+  const words = shellWords(command) ?? [];
+  words.forEach((word, at) => {
+    if (!/(?:^|[/(`])(?:ba|da|a|z|k|mk)?sh$/.test(word.text)) return;
+    // Only options stand between the shell and its script; each `o` takes one more word.
+    let script = false;
+    let i = at + 1;
+    for (; i < words.length && /^[-+]/.test(words[i].text); i++) {
+      const option = words[i].text;
+      if (/^--(?:rcfile|init-file)$/.test(option)) i++;
+      if (option.startsWith('--')) continue;
+      if (/^-\w*c/.test(option)) script = true;
+      i += (option.match(/o/gi) ?? []).length;
+    }
+    // A word without quotes hides nothing: it is read as part of the command.
+    if (script && i < words.length && /['"\\]/.test(words[i].raw)) found.add(dequoteShellWords(words[i].raw));
+  });
+  if (found.size > MAX_INNER_SCRIPTS || (found.size > 0 && depth >= 3)) return null;
+  const all: string[] = [];
+  for (const script of found) {
+    const nested = innerScripts(script, depth + 1);
+    if (nested === null || all.length + nested.length >= MAX_INNER_SCRIPTS) return null;
+    all.push(script, ...nested);
+  }
+  return all;
+}
+
 /**
  * Classify a proposed command into a gate decision under the given context.
  * The autonomous gate calls this for every approval prompt codex raises.
@@ -1278,14 +1350,20 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   ) {
     signals.push('secret-read');
   }
-  const pageless = pageWriteView(command, ctx.workspaceRoot) ?? command;
-  const pathView = withoutSearchPatterns(pageless);
-  const expandHome = homeExpander(pathView, ctx.workspaceRoot);
-  if (
-    extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome(p))) ||
-    hidesParentPath(pathView) ||
-    hasUnsafeCd(pageless, ctx.workspaceRoot)
-  ) {
+  const plain = plainCommandView(command, ctx.workspaceRoot);
+  const pageless = plain ?? command;
+  // `bash -lc '…'` is checked as written and as the script inside: escaped
+  // quotes (`'\''/sdcard/x'\''`) hide a path from the first reading.
+  const leaves = (script: string): boolean => {
+    const pathView = withoutSearchPatterns(script);
+    const expandHome = homeExpander(pathView, ctx.workspaceRoot);
+    return (
+      extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome(p))) ||
+      hidesParentPath(pathView) ||
+      hasUnsafeCd(script, ctx.workspaceRoot)
+    );
+  };
+  if (leaves(pageless) || (plain === null && (innerScripts(command)?.some(leaves) ?? true))) {
     signals.push('leaves-root');
   }
   if (sendsOverNetwork(command)) {
@@ -1295,6 +1373,8 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
     OPAQUE_SCRIPT_RE.test(command) ||
     SHELL_SCRIPT_FILE_RE.test(command) ||
     PAGE_AS_SCRIPT_RE.test(pageless) ||
+    PRINTF_ASSIGN_RE.test(pageless) ||
+    SHELL_HERE_STRING_RE.test(pageless) ||
     PIPED_INTERPRETER_RE.test(command)
   ) {
     signals.push('opaque-script-exec');

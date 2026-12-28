@@ -60,6 +60,7 @@ import {
   postSeededAgentsOffNotice,
   runResultFallbackKey,
 } from '@/lib/agent-companion-notice';
+import { readRefusedCommandsNote } from '@/lib/agent-refused-commands';
 import { hasTurnedOffSeededSample } from '@/lib/agent-seeded-sample-migration';
 import { resumeCodexSession, coldStartCodexAndDeliverWidgetPrompt } from '@/lib/codex-session-resume';
 import {
@@ -820,7 +821,9 @@ export default function RootLayout() {
         for (const log of agentRunLogNoticeTracker.completeSync(agentState.runHistory)) {
           const agentName = agentState.agents.find((agent) => agent.id === log.agentId)?.name ?? log.agentId;
           // A skipped run (STOP-ALL, previous run still active) is not "Done."
-          postAgentCompanionNotice(log, agentName, t(runResultFallbackKey(log.status)));
+          const refusedNote = await readRefusedCommandsNote(log, runNativeShell);
+          if (disposed) return;
+          postAgentCompanionNotice(log, agentName, t(runResultFallbackKey(log.status)), refusedNote);
           // Unattended multi-step runs: replay the log's per-step records as
           // one hand-off digest in the agent's own thread (lib/agent-handoff.ts).
           // Own try/catch: a narration failure must never skip the remaining
