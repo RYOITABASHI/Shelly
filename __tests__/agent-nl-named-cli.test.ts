@@ -1,4 +1,5 @@
 import { parseAgentNL } from '@/lib/agent-nl-parser';
+import { applyDraftPatch } from '@/lib/agent-draft-patch';
 import { applySlotAnswer } from '@/lib/agent-slot-fill';
 import { mergeLlmExtractionIntoDraft } from '@/lib/agent-llm-fallback';
 import { detectExplicitToolUsage } from '@/lib/agent-tool-mentions';
@@ -50,6 +51,31 @@ it.each(['毎朝Codexの新機能を調べて、要約して', 'collect news abo
     expect(parseAgentNL(text).tool).not.toEqual(CODEX);
   },
 );
+
+describe('switching a Codex chain to another tool before confirming', () => {
+  const draft = parseAgentNL('毎朝8時に、Codexで ~/demo を直して、テストして');
+  const tools = (reply: string) => {
+    const p = applyDraftPatch(draft, reply)!.patchedDraft;
+    return [p.tool.type, p.toolExplicit, p.toolPatched];
+  };
+  it('starts on Codex', () => expect(draft.tool).toEqual(CODEX));
+  it('all with Gemini', () => expect(tools('全部Geminiで')).toEqual(['gemini-api', true, true]));
+  it('all local', () => expect(tools('全部ローカルで')).toEqual(['local', true, true]));
+  it('all automatic clears the pin', () => {
+    const [type, explicit] = tools('全部自動で');
+    expect(type).not.toBe('cli');
+    expect(explicit).toBeUndefined();
+  });
+  it('the first step on Gemini frees the unpinned one', () => expect(tools('1番目をGeminiで')[0]).not.toBe('cli'));
+  it('a save step follows too', () => {
+    const d = parseAgentNL('Codexで ~/demo を直して、変更点を保存して、READMEを更新して');
+    expect(applyDraftPatch(d, '全部Geminiで')!.patchedDraft.tool.type).toBe('gemini-api');
+  });
+});
+
+it('the first tool named wins over a later "have Codex"', () => {
+  expect(parseAgentNL('use Gemini to summarize the news and have Codex update ~/demo').tool.type).toBe('gemini-api');
+});
 
 describe('README first steps', () => {
   it.each([

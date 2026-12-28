@@ -51,7 +51,7 @@ import {
 } from './agent-nl-parser';
 import { decodeCron } from './agent-card-cron';
 import { encodeAtOneShot, isOneShotSchedule, parseOneShotSchedule } from './agent-oneshot';
-import { toolChoiceToLabel } from './agent-tool-router';
+import { retoolChainAfterStepPatch, toolChoiceToLabel, type ToolSuggestion } from './agent-tool-router';
 import { groupStepsForDisplay, normalizeStep, planParallelGroups } from './agent-orchestration';
 import { withStepTool } from './agent-provider-overrides';
 import { detectRoleOptOut, dropStepAssignments, revertRoleRouting, roleRoutingConflict } from './agent-role-router';
@@ -637,6 +637,8 @@ export function summaryLineOfStep(steps: ReadonlyArray<string | AgentOrchestrati
 interface StepToolPatch {
   orchestrationSteps?: Array<string | AgentOrchestrationStep>;
   tool?: ToolChoice;
+  /** New agent-level tool of a chain whose explicit CLI no longer applies. */
+  chainTool?: ToolSuggestion;
   changedFields: string[];
 }
 
@@ -684,7 +686,13 @@ export function tryPatchStepTools(
       }
       return withStepTool(step, tool);
     });
-    return changedFields.length ? { orchestrationSteps: next, changedFields } : { changedFields: [] };
+    // The agent-level tool runs the unpinned steps: an explicit CLI there must
+    // follow the switch, or "all with Gemini" would leave them on Codex.
+    const chainTool = retoolChainAfterStepPatch(draft, next, req.ref.kind === 'all' ? tool : undefined);
+    if (chainTool && !changedFields.length) changedFields.push('tool');
+    return changedFields.length
+      ? { orchestrationSteps: next, changedFields, ...(chainTool ? { chainTool } : {}) }
+      : { changedFields: [] };
   }
   const single =
     req.ref.kind === 'all' || req.ref.kind === 'last' || (req.ref.kind === 'ordinal' && req.ref.n === 1);
@@ -767,6 +775,12 @@ export function applyDraftPatch(draft: ParsedAgentDraft, utterance: string): Dra
       patchedDraft.tool = stepTools.tool;
       patchedDraft.toolLabel = toolChoiceToLabel(stepTools.tool);
       patchedDraft.toolExplicit = stepTools.tool.type !== 'auto' || undefined;
+      patchedDraft.toolPatched = true;
+    }
+    if (stepTools.chainTool) {
+      patchedDraft.tool = stepTools.chainTool.tool;
+      patchedDraft.toolLabel = stepTools.chainTool.label ?? toolChoiceToLabel(stepTools.chainTool.tool);
+      patchedDraft.toolExplicit = stepTools.chainTool.explicit || undefined;
       patchedDraft.toolPatched = true;
     }
     return { patchedDraft, changedFields: stepTools.changedFields };

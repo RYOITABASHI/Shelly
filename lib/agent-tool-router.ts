@@ -176,6 +176,25 @@ export function soleCliSuggestion(
   return { tool, label: toolChoiceToLabel(tool), reason: 'The only tool named in the request', explicit: true };
 }
 
+/** The agent-level tool after the user changed step providers, or undefined when
+ *  it stays. Only an explicit CLI is affected: `all` = the provider asked for
+ *  every step ('auto' re-scores); otherwise the CLI stays while it is still the
+ *  only one the chain names. */
+export function retoolChainAfterStepPatch(
+  draft: { tool?: ToolChoice; toolExplicit?: boolean; prompt: string; rawText: string },
+  steps: ReadonlyArray<string | { tool?: ToolChoice; toolPinned?: boolean; apiCall?: unknown }>,
+  all: ToolChoice | undefined,
+): ToolSuggestion | undefined {
+  const cli = draft.toolExplicit ? cliIdOf(draft.tool) : undefined;
+  if (!cli) return undefined;
+  if (all && all.type !== 'auto') {
+    if (cliIdOf(all) === cli) return undefined;
+    return { tool: all, label: toolChoiceToLabel(all), reason: 'Chosen for every step', explicit: true };
+  }
+  if (!all && cliIdOf(soleCliSuggestion(steps, draft.rawText)?.tool) === cli) return undefined;
+  return localAgentToolForSteps(steps) ?? suggestTool(draft.prompt || draft.rawText);
+}
+
 /** Re-deriving the tool of an existing draft: a CLI the user already named stays
  *  unless the new text names another tool. */
 export function keepNamedCli(
