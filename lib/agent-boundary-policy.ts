@@ -564,7 +564,7 @@ const SHELL_SCRIPT_FILE_RE =
 
 /** A page run as a script (`sh notes.txt`, `. ./a.md`): its text was not checked when it was written. */
 const PAGE_AS_SCRIPT_RE =
-  /(?:^|[\n;&|({!]|\b(?:then|do|else|command|exec|env)[ \t]|[ \t]-[a-z]*c[ \t]+['"]?)[ \t]*(?:(?:[^\s;&|'"]{0,200}\/)?(?:ba|z|k|da|mk|a)?sh|source|\.)(?:[ \t]*<|[ \t])[ \t]*(?:[-+][^\s]{1,40}[ \t]+(?:\w{1,40}[ \t]+)?){0,9}<?[ \t]*['"]?[^\s;&|'"]{1,500}\.(?:html?|css|md|txt|svg)\b/;
+  /(?:^|[\n;&|({!]|\b(?:then|do|else|command|exec|env|time|nohup|nice|toybox|busybox|timeout[ \t]{1,20}\w{1,9})[ \t]|(?:^|[\s;&|(])[A-Za-z_]\w{0,40}=\w{0,40}[ \t]|\b(?:ba|z|k|da|mk|a)?sh[ \t]{1,20}(?:-[a-z]{1,20}[ \t]{1,20}){0,5}-[a-z]{0,10}c[ \t]{1,20}['\"]?)[ \t]{0,20}(?:(?:[^\s;&|'\"]{0,200}\/)?(?:ba|z|k|da|mk|a)?sh|source|\.)(?:[ \t]{0,20}<|[ \t])[ \t]{0,20}(?:[-+][oO][ \t]{1,20}\w{1,40}[ \t]{1,20}|[-+][^\s]{1,40}[ \t]{1,20}){0,9}<?[ \t]{0,20}['\"]?[^\s;&|'\"]{1,500}\.(?:html?|css|md|txt|svg)\b/;
 
 /**
  * Adversarial review 2026-07-28 — gap 2 of 2.
@@ -1075,9 +1075,9 @@ function pageWriteView(command: string, workspaceRoot = ''): string | null {
   const wrapped = SHELL_C_PREFIX_RE.exec(command);
   const payload = wrapped ? singleWordShellPayload(wrapped[2]) : command;
   if (payload === null) return null;
-  // The shell itself stays in the view, so its own path is still checked.
+  // A bare shell name or Android's own: another path could be any program called `sh`.
   const shell = wrapped?.[1] ?? '';
-  if (/^\s*[^\s/]+\//.test(shell)) return null;
+  if (/^\s*(?!\/system\/bin\/sh\s)\S*\//.test(shell)) return null;
   let rest = payload === undefined ? wrapped![2] : payload;
   const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
   const absolute = (path: string): string =>
@@ -1085,6 +1085,7 @@ function pageWriteView(command: string, workspaceRoot = ''): string | null {
   const view: string[] = [];
   const cd = PAGE_CD_RE.exec(rest);
   if (cd) {
+    if (!workspaceRoot && (NAMES_SHELLY_DIR_RE.test(cd[1]) || /\bagents\b/.test(cd[1]))) return null;
     if (workspaceRoot && normalizePath(absolute(cd[1])).replace(/\/$/, '') !== normalizePath(workspaceRoot).replace(/\/$/, '')) return null;
     view.push(`cd ${absolute(cd[1])}`);
     rest = rest.slice(cd[0].length);
@@ -1103,8 +1104,10 @@ function pageWriteView(command: string, workspaceRoot = ''): string | null {
       if (end < 0) return null;
       const text = lines.slice(0, end).join('\n');
       if (++pages > MAX_PAGES || text.startsWith('#!') || NAMES_SHELLY_DIR_RE.test(text.replace(/['"\\]/g, ''))) return null;
-      // Plain text can be fed to a shell, make or a later worker, so it is trusted less than a page.
-      if (/\.(?:md|txt)$/i.test(head[path]) && (/(?:^|\/)(?:CMakeLists|CLAUDE|AGENTS)\b/i.test(head[path]) || touchesAgentsDirGlob(`cp ${text}`))) return null;
+      // Text that does not look like a page can be fed to a shell, make or a later worker.
+      if (/(?:^|\/)(?:\.(?!\.?\/)|(?:CMakeLists|CLAUDE|AGENTS|GEMINI|SKILL|requirements)\b)/i.test(head[path])) return null;
+      const markup = /\.css$/i.test(head[path]) || (!/\.(?:md|txt)$/i.test(head[path]) && /^\s*</.test(text));
+      if (!markup && (touchesAgentsDirGlob(`cp ${text}`) || (text.includes('$') && /\bagents\b/.test(text)))) return null;
       if (head[1]) view.push(`mkdir -p ${absolute(head[1])}`);
       view.push(`cat > ${absolute(head[path])}`);
       if (head[6]) view.push(head[6].replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before: string, word: string) => before + absolute(word)));
