@@ -1620,7 +1620,7 @@ function shellWords(command) {
       raw2 += '"';
     } else if (ch === "#" && !raw2) {
       while (i + 1 < command.length && command[i + 1] !== "\n") i++;
-    } else if (/[\s;&|<>]/.test(ch)) {
+    } else if (/[ \t\n;&|<>]/.test(ch)) {
       end();
     } else {
       raw2 += ch;
@@ -1632,7 +1632,8 @@ function shellWords(command) {
 }
 function hidesParentPath(command, depth = 0) {
   const view = indirectExecView(command);
-  const words = /<<|`|\$\(|\$'/.test(view) || depth > 2 ? null : shellWords(view);
+  if (/[^\s'"]{4000}/.test(view) && /[{$(]/.test(view)) return true;
+  const words = /<<|`|\$\(|\$'|[()][ \t]*#/.test(view) || depth > 2 ? null : shellWords(view);
   if (!words) {
     return extractPaths(view).some((p) => {
       const plain = p.replace(/['"\\]/g, "");
@@ -1640,12 +1641,16 @@ function hidesParentPath(command, depth = 0) {
     });
   }
   if (PARENT_EXTGLOB_RE.test(words.map((w) => w.text).join(" "))) return true;
-  const runsShell = words.some((w) => /(?:^|\/)(?:ba|da|z|k|mk)?sh$/.test(w.text));
+  const runsShell = words.some((w) => /(?:^|\/)(?:ba|da|a|z|k|mk)?sh$/.test(w.text));
+  const option = runsShell ? words.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text)) : -1;
+  const script = option < 0 ? -1 : words.findIndex((w, i) => i > option && !/^[-+]/.test(w.text));
+  const dotVariable = /(?:^|[\s;&|(])\w+=["']?\.{1,2}(?=["'\s;&|)]|$)/.test(view);
   return words.some(({ raw: raw2, text }, i) => {
-    if (runsShell && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[i - 1]?.text ?? "")) {
-      const payload = /^'([^']*)'$/.exec(raw2)?.[1] ?? raw2.replace(/^"([\s\S]*)"$/, "$1").replace(/\\([$"\\`])/g, "$1");
-      return hidesParentPath(payload, depth + 1);
-    }
+    if (i === script) return hidesParentPath(dequoteShellWords(raw2), depth + 1);
+    if (text.includes("/") && text.split("/").some((segment) => {
+      if (!/^(?:\.|\$\w+|\$\{[^}]*\})*$/.test(segment) || !segment.includes("$")) return false;
+      return dotVariable || /\$\{[^}]*\.[^}]*\}/.test(segment);
+    })) return true;
     if (!text.includes("/")) return false;
     const wholeQuoted = /^(?:'[^']*'|"[^"\\]*")$/.test(raw2);
     const hidden = !wholeQuoted && /['"\\]/.test(raw2) && text.split("/").includes("..");

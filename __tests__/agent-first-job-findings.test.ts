@@ -26,6 +26,8 @@ describe('a worker can read back the file it wrote', () => {
     'grep -r . ~/hello/".."', 'cat ~/hello/".."/.co"dex"/auth.json', 'find ~/hello/".." -name x -delete', 'git diff --output ~/hello/".."/bin/x',
     'find ~/hello -delete', 'find ~/hello -exec touch pwn +', 'less +!id ~/hello/a', 'rg --pre sh x ~/hello',
     'cat x/".."/".."/a', 'cat .$Q./.bashrc', 'cat .?/.bashrc', 'cat .\\./a', 'cat a/.[.]/../x', 'cat ".."/a', 'cat {..,a}/b', 'cat .{.,a}/b', 'cat {/etc/hosts,a}', 'cat {~/x,a}', 'cat {../x,a}', 'cat .[.a]/.bashrc', 'cat .[!a]/x', 'cat .[[:punct:]]/x', 'cat .@(.)/x', 'cat {.,{.,a}}./x',
+    `bash -c -l 'cat .?/x'`, `bash -c -- 'cat .?/x'`, `bash -lc 'cat '"'"'..'"'"'/x'`, 'bash -lc cat\\ .?/x', "busybox ash -c 'cat .?/x'",
+    'cat a\u00a0# .?/x', 'cat a\r# .?/x', "(# '\ncat .?/x\n# '\n)", "(true)# '\ncat .?/x # '", 'cat ./${x:-..}/x', 'x=..; cat ./$x/x', 'x=.; cat a/$x$x/x',
     `bash -lc 'cat x/".."/".."/a'`, `sh -c "cat .?/x"`, 'cat a # \'\ncat .?/x # \'', "cat <<E\n'\nE\ncat .?/x\ncat <<E\n'\nE", 'echo "$(cat .?/x)"', "cat $'\\056\\056'/x",
     "sed -n '/sdcard/p' -e p", "sed -n '/sdcard/p' -i -e d", "sed -n '/sdcard/p' -f a.sed", "sed -n '/sdcard/p' a \"-e\" p", "sed -n '/sdcard/p' {-e,p}",
     'HOME=/sdcard; cat ~/hello/a', 'cat a\nHOME=/sdcard\ncat ~/hello/a', 'export HOME=/sdcard && cat ~/hello/a', 'cat $(HOME=/ ; cat ~/hello/a)',
@@ -37,8 +39,14 @@ describe('a worker can read back the file it wrote', () => {
   it.each(['cat *.html', 'ls src/*.ts', 'ls src/*/', 'ls src/*.{ts,tsx}', 'mkdir -p src/{a,b}/c', 'cat ??/a', 'ls out/?', 'ls .??*/', 'ls -d .[!.]*/',
     "sed 's/.*/x/' a.txt", "sed -n 's/.*/&/p' a.txt", "sed 's/[.]/-/g' a.txt", "sed 's/[{}]//g' a.json", "sed 's/\\[//g' a.txt", "sed 's/\\.\\./-/g' a.txt", "sed -E 's/^(.*)\\/.*/\\1/' a",
     'grep -rn "foo/.*/bar" src', "grep -n \"src/[^/]*/x\" f", 'grep -c "{/" a.css', 'rg "a/.*" src', "find . -not -path '*/.*'", "find . -path './.*' -prune -o -print", "find . -regex '.*/[a-z].*'",
-    "bash -lc \"sed 's/.*/x/' a.txt\"", "bash -lc 'grep -rn \"foo/.*/bar\" src'", 'cat src/$NAME.ts', 'cat "a b/c"', 'grep -rn "a/b" src', "ls .github/*", "grep -n 'x' a/b?.ts", 'cat .env.example'])(
+    "bash -lc \"sed 's/.*/x/' a.txt\"", "bash -lc 'sed '\\''s/../x/'\\'' a.txt'", 'for f in a b; do cat src/$f/x.ts; done', 'D=src; ls src/${D}/a', "bash -lc 'grep -rn \"foo/.*/bar\" src'", 'cat src/$NAME.ts', 'cat "a b/c"', 'grep -rn "a/b" src', "ls .github/*", "grep -n 'x' a/b?.ts", 'cat .env.example'])(
     'adds no question for %s', (c) => expect(decide(c)).toBe('allow'));
+
+  it('answers a very long word at once', () => {
+    const started = Date.now();
+    for (const c of [`grep @(${'.'.repeat(50000)}`, `cat {/${'{'.repeat(50000)}`, `cat a/${'${'.repeat(50000)}`]) expect(decide(c)).not.toBe('allow');
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
 
   it('reads a split secret name', () => {
     expect(classifyProposedCommand('cat x/.co"dex"/auth.json', { workspaceRoot: `${HOME}/hello`, level: 'L2' }).signals).toContain('secret-read');

@@ -1101,7 +1101,7 @@ function shellWords(command: string): ShellWord[] | null {
       raw += '"';
     } else if (ch === '#' && !raw) {
       while (i + 1 < command.length && command[i + 1] !== '\n') i++;
-    } else if (/[\s;&|<>]/.test(ch)) {
+    } else if (/[ \t\n;&|<>]/.test(ch)) { // not \s: the shell keeps CR and wide spaces inside a word
       end();
     } else {
       raw += ch;
@@ -1121,7 +1121,10 @@ function shellWords(command: string): ShellWord[] | null {
  */
 function hidesParentPath(command: string, depth = 0): boolean {
   const view = indirectExecView(command);
-  const words = /<<|`|\$\(|\$'/.test(view) || depth > 2 ? null : shellWords(view);
+  // Far longer than any real path, and slow for the patterns below.
+  if (/[^\s'"]{4000}/.test(view) && /[{$(]/.test(view)) return true;
+  // `(#`: a comment after a parenthesis, which shellWords would read as text.
+  const words = /<<|`|\$\(|\$'|[()][ \t]*#/.test(view) || depth > 2 ? null : shellWords(view);
   if (!words) {
     return extractPaths(view).some((p) => {
       const plain = p.replace(/['"\\]/g, '');
@@ -1129,12 +1132,17 @@ function hidesParentPath(command: string, depth = 0): boolean {
     });
   }
   if (PARENT_EXTGLOB_RE.test(words.map((w) => w.text).join(' '))) return true;
-  const runsShell = words.some((w) => /(?:^|\/)(?:ba|da|z|k|mk)?sh$/.test(w.text));
+  const runsShell = words.some((w) => /(?:^|\/)(?:ba|da|a|z|k|mk)?sh$/.test(w.text));
+  // The script is the first plain word after `-c`; more options may stand between.
+  const option = runsShell ? words.findIndex((w) => /^-[A-Za-z]*c[A-Za-z]*$/.test(w.text)) : -1;
+  const script = option < 0 ? -1 : words.findIndex((w, i) => i > option && !/^[-+]/.test(w.text));
+  const dotVariable = /(?:^|[\s;&|(])\w+=["']?\.{1,2}(?=["'\s;&|)]|$)/.test(view);
   return words.some(({ raw, text }, i) => {
-    if (runsShell && /^-[A-Za-z]*c[A-Za-z]*$/.test(words[i - 1]?.text ?? '')) {
-      const payload = /^'([^']*)'$/.exec(raw)?.[1] ?? raw.replace(/^"([\s\S]*)"$/, '$1').replace(/\\([$"\\`])/g, '$1');
-      return hidesParentPath(payload, depth + 1);
-    }
+    if (i === script) return hidesParentPath(dequoteShellWords(raw), depth + 1);
+    if (text.includes('/') && text.split('/').some((segment) => {
+      if (!/^(?:\.|\$\w+|\$\{[^}]*\})*$/.test(segment) || !segment.includes('$')) return false;
+      return dotVariable || /\$\{[^}]*\.[^}]*\}/.test(segment);
+    })) return true;
     if (!text.includes('/')) return false;
     const wholeQuoted = /^(?:'[^']*'|"[^"\\]*")$/.test(raw);
     const hidden = !wholeQuoted && /['"\\]/.test(raw) && text.split('/').includes('..');
