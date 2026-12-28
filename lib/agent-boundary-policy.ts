@@ -562,6 +562,10 @@ const OPAQUE_SCRIPT_RE =
 const SHELL_SCRIPT_FILE_RE =
   /(?:^|[\s;&|(])(?:ba|z|k|da)?sh\s+(?:-[A-Za-z]+\s+)*(?!-)[^\s;&|]*\.(?:sh|bash|zsh|ksh)\b/;
 
+/** A page run as a script (`sh notes.txt`, `. ./a.md`): its text was not checked when it was written. */
+const PAGE_AS_SCRIPT_RE =
+  /(?:(?:^|[\s;&|('"/])(?:ba|z|k|da|mk|a)?sh|\bsource|(?:^|[;&|(\n'"])[ \t]*\.)[ \t]+(?:[-+][^\s]*[ \t]+){0,9}<?[ \t]*['"]?[^\s;&|'"]{1,500}\.(?:html?|css|md|txt|svg)\b/;
+
 /**
  * Adversarial review 2026-07-28 — gap 2 of 2.
  *
@@ -1042,29 +1046,70 @@ function homeExpander(command: string, workspaceRoot: string): (path: string) =>
     PLAIN_HOME_PATH_RE.test(p) && !p.split('/').includes('..') ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
 }
 
-/** Files nothing runs: a page, a style sheet, plain text. */
-const PAGE_TARGET_RE = /^['"]?[^\s'"$`*?[\]{}\\]+\.(?:html?|css|md|txt|svg|csv)['"]?$/i;
-const NULL_OR_FD_TARGET_RE = /^(?:&\d|\/dev\/null)$/;
-/** `cat > ~/hello/a.html` as the whole command, alone or in a shell wrapper. */
-const HOME_PAGE_WRITE_RE = /^(\s*(?:\S*\/)?(?:(?:ba|z|k|mk)?sh\s+-l?c\s+)?cat\s+>{1,2}\s*)((?:~|\$HOME)\/\S+)(?=\s+<<-?\s*['"\\]?[\w.-]+['"]?\s*$)/;
+/** One plain word (no quote, variable, glob or escape), or `~/…` / `$HOME/…`. */
+const PLAIN_WORD = '(?:(?:~|\\$HOME)(?=/))?[\\w./+@%:,=\\-\\u0080-\\uffff]+';
+/** A page: text for people to read, in one plain or simply quoted path. */
+const PAGE_WORD = `(["']?)(${PLAIN_WORD}\\.(?:html?|css|md|txt|svg))\\Q`;
+const PAGE_DELIMITER = `<<[ \\t]*(['"])([A-Z][A-Z0-9_]*)\\D`; // upper case, so never a command name
+const pageHead = (body: string, q: number, d: number): RegExp =>
+  new RegExp(`^[ \\t\\n]*(?:mkdir[ \\t]+-p[ \\t]+(${PLAIN_WORD})[ \\t]*&&[ \\t]*)?${body.replace('\\Q', `\\${q}`).replace('\\D', `\\${d}`)}[ \\t]*\\n`);
+const PAGE_HEADS: readonly { re: RegExp; path: number; delimiter: number }[] = [
+  { re: pageHead(`(?:cat[ \\t]*>{1,2}|tee(?:[ \\t]+-a)?[ \\t])[ \\t]*${PAGE_WORD}[ \\t]*${PAGE_DELIMITER}`, 2, 4), path: 3, delimiter: 5 },
+  { re: pageHead(`cat[ \\t]*${PAGE_DELIMITER}[ \\t]*>{1,2}[ \\t]*${PAGE_WORD}`, 4, 2), path: 5, delimiter: 3 },
+];
+/** What may follow the page in the same command: looking at files, nothing else. */
+const LOOK_ARG = `(?:${PLAIN_WORD}|'[^'\\n]*'|"[^"$\`\\\\\\n]*")`;
+const LOOK_RE = new RegExp(`^[ \\t]*(?:(?:ls|wc|cat|head|tail|grep|stat|echo)(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\1(?:[ \\t]+${PLAIN_WORD})+)[ \\t]*$`);
 
 /**
- * For path checks only: a command that writes a page through a quoted heredoc,
- * without the page. Its text is data, and any closing tag, link or comment in it
- * (`</p>`, `/top`, `/* a *\u002f`) read as a path outside the workspace. Text that
- * goes into anything else (a script, a Makefile, package.json) is still read.
+ * `cat > page.html <<'EOF' … EOF`, without the page: its text is data, and any
+ * closing tag, comment or style rule in it (`</p>`, `/* a *\u002f`,
+ * `body{font:16px/1.6 x}`) read as a path or a glob (device check 2026-12-28).
+ * Null for every command that is not exactly this shape (several pages in a row
+ * and a look at the result are fine), so everything else keeps the full reading.
  */
-function withoutPageText(command: string, workspaceRoot: string): string {
-  const view = indirectExecView(command);
-  if (view === command) return command;
-  const targets = [...view.matchAll(/(?<!<)>{1,2}\|?[ \t]*([^\s;|<>]+)/g)].map((m) => m[1]);
-  for (const m of view.matchAll(/\btee\b([^;&|<>\n]*)/g)) targets.push(...m[1].trim().split(/\s+/).filter((w) => w && w !== '-a' && w !== '--'));
-  const files = targets.filter((t) => !NULL_OR_FD_TARGET_RE.test(t));
-  if (files.length === 0 || !files.every((t) => PAGE_TARGET_RE.test(t))) return command;
+function pageWriteView(command: string, workspaceRoot = ''): string | null {
+  if (!command.includes('<<')) return null;
+  const wrapped = SHELL_C_PREFIX_RE.exec(command);
+  const payload = wrapped ? singleWordShellPayload(wrapped[2]) : command;
+  if (payload === null) return null;
+  let rest = payload === undefined ? wrapped![2] : payload;
   const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
-  return view.replace(HOME_PAGE_WRITE_RE, (all, head: string, path: string) =>
-    home && PLAIN_HOME_PATH_RE.test(path) && !path.split('/').includes('..') ? head + path.replace(/^(?:~|\$HOME)/, () => home) : all);
+  const absolute = (path: string): string =>
+    home && PLAIN_HOME_PATH_RE.test(path) && !path.split('/').includes('..') ? path.replace(/^(?:~|\$HOME)/, () => home) : path;
+  const view: string[] = [];
+  for (;;) {
+    let found = false;
+    for (const { re, path, delimiter } of PAGE_HEADS) {
+      const head = re.exec(rest);
+      if (!head) continue;
+      // `~` is not expanded inside quotes, nor `$HOME` inside single ones.
+      const quote = head[path - 1];
+      if ((quote && head[path].startsWith('~')) || (quote === "'" && head[path].startsWith('$'))) return null;
+      const lines = rest.slice(head[0].length).split('\n');
+      const end = lines.indexOf(head[delimiter]);
+      if (end < 0) return null;
+      const text = lines.slice(0, end).join('\n');
+      if (text.startsWith('#!') || NAMES_SHELLY_DIR_RE.test(text.replace(/['"\\]/g, ''))) return null;
+      if (head[1]) view.push(`mkdir -p ${absolute(head[1])}`);
+      view.push(`cat > ${absolute(head[path])}`);
+      rest = lines.slice(end + 1).join('\n');
+      found = true;
+      break;
+    }
+    if (!found) break;
+  }
+  if (view.length === 0) return null;
+  if (rest.trim()) {
+    for (const part of rest.split(/\n|&&|\|\||[;|]/)) {
+      if (!part.trim()) continue;
+      if (!LOOK_RE.test(part)) return null;
+    }
+    view.push(rest.replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before: string, path: string) => before + absolute(path)));
+  }
+  return view.join('\n');
 }
+const NAMES_SHELLY_DIR_RE = /(?<!\/dev)\.shelly\b/; // not the app id in every absolute path
 
 /** Stands for a quoted character that would be special outside quotes. */
 const LITERAL = '\u0001';
@@ -1214,7 +1259,7 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   ) {
     signals.push('secret-read');
   }
-  const pageless = withoutPageText(command, ctx.workspaceRoot);
+  const pageless = pageWriteView(command, ctx.workspaceRoot) ?? command;
   const pathView = withoutSearchPatterns(pageless);
   const expandHome = homeExpander(pathView, ctx.workspaceRoot);
   if (
@@ -1230,6 +1275,7 @@ export function classifyProposedCommand(command: string, ctx: GateContext): Gate
   if (
     OPAQUE_SCRIPT_RE.test(command) ||
     SHELL_SCRIPT_FILE_RE.test(command) ||
+    PAGE_AS_SCRIPT_RE.test(pageless) ||
     PIPED_INTERPRETER_RE.test(command)
   ) {
     signals.push('opaque-script-exec');
@@ -1365,34 +1411,6 @@ function touchesAgentsDirGlob(c: string): boolean {
   return false;
 }
 
-// A file whose text can be run later, so its text is still read when it names the folder.
-const SCRIPT_TARGET_RE = /\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|php)\b/;
-// A glob in a folder part that could still lead to the agents folder: below the
-// home, a hidden folder, or ending in a .json / .js name.
-const NAMES_SHELLY_DIR_RE = /(?<!\/dev)\.shelly\b/; // not the app id in every absolute path
-const HOME_GLOB_RE = /(?:~|\$\{?HOME)[^\s'"]*[*?[][^\s'"]*\/|(?:^|[\s'"/=(])\.[^\s'"/]*[*?[][^\s'"/]*\/|[*?[][^\s'"/]*\/[^\s'"]*\.j/;
-
-/**
- * The command without the text it writes through a quoted heredoc (the same
- * strict reading as the indirect-exec check), or the whole command when that
- * text could reach the agents folder if something ran it later.
- */
-function commandWithoutPageText(c: string): string {
-  const view = indirectExecView(c);
-  if (view === c) return c;
-  const joined = c.replace(/['"\\]/g, '');
-  if (NAMES_SHELLY_DIR_RE.test(joined) || HOME_GLOB_RE.test(joined)) return c;
-  if (/\bagents\b/.test(joined) && (SCRIPT_TARGET_RE.test(view) || /^#!/m.test(c))) return c;
-  return view;
-}
-
-/** Drops quoted text with a space in it (`printf '/* note *\u002f' > a.css`): no path to the agents folder has one. */
-function withoutQuotedProse(c: string): string {
-  if (/<<|\\['"]|\$'|(?:^|\s)#/.test(c) || NAMES_SHELLY_DIR_RE.test(c) || /\bagents\b/.test(c)) return c;
-  if (NARROW_INTERPRETER_RE.test(c) || /\b(?:[a-z]*sh|eval|xargs|source|find|env|busybox|toybox)\b/.test(c)) return c;
-  return c.replace(QUOTED_TEXT_RE, (q) => (/\s/.test(q) ? ' ' : q));
-}
-
 /**
  * NARROW form (always on, flag OFF too): only mutations aimed at the files
  * whose loss loosens policy — policy.json, top-level agent definitions
@@ -1410,8 +1428,8 @@ export function touchesProtectedPolicyFiles(command: string): boolean {
   // The two checks below guess from globs and variables, so they read what the
   // shell runs, not the text of a page it writes (device check 2026-12-28: a CSS
   // comment or `body{font:16px/1.6 …}` in a page counted as a glob).
-  const run = commandWithoutPageText(c);
-  if (touchesAgentsDirGlob(run) || touchesAgentsDirGlob(withoutQuotedProse(run).replace(/['"\\]/g, ''))) return true;
+  const run = pageWriteView(c) ?? c;
+  if (touchesAgentsDirGlob(run) || touchesAgentsDirGlob(run.replace(/['"\\]/g, ''))) return true;
   // A word the shell expands at run time ($f, $(…), `…`) can become any of the
   // protected names, so under a command that can write, near ~/.shelly or an
   // `agents` folder, it is refused rather than guessed.

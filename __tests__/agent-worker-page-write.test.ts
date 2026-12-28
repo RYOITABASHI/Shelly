@@ -26,8 +26,16 @@ describe('writing an ordinary page', () => {
     write('/* a */\nbody{font:16px/1.6 x}', 'style.css'),
     write('<p>Our agents cost $10</p>\n<style>/* a */ b{c:d}</style>'),
     `cat >> profile.html <<'EOF'\n${PAGE}\nEOF`,
+    `cat > a.html <<'EOF'\nhi\nEOF \ncat /sdcard/x\nEOF`, // `EOF ` does not end the text
     `tee profile.html <<'EOF'\n${PAGE}\nEOF`,
     write(PAGE, '~/hello/profile.html'),
+    write(PAGE, '"$HOME/hello/profile.html"'),
+    `mkdir -p ~/hello && ${write(PAGE, '~/hello/profile.html')}\nls -l ~/hello/profile.html`,
+    `${write(PAGE)}\ngrep -c '</html>' profile.html && echo 'done'`,
+    `${write(PAGE)}\ncat profile.html | head -5`,
+    `${write(PAGE)}\nsed -n '1,5p' profile.html`,
+    `${write(PAGE)}\n${write('/* a */', 'a.css')}\nls`,
+    `cat <<'EOF' > profile.html\n${PAGE}\nEOF`,
     `bash -lc "cat > ~/hello/a.css <<'EOF'\n/* a */\nEOF"`,
     write('<a href="/top">a</a> <a href="../b.html">b</a>\ncd ..'),
   ])('is allowed: %s', (c) => expect(answer(c)).toBe('y'));
@@ -35,14 +43,27 @@ describe('writing an ordinary page', () => {
   it.each([
     ['bash', `bash -lc "cat > profile.html <<'EOF'\n${PAGE.replace(/"/g, '\\"')}\nEOF"`],
     ['sh', `/system/bin/sh -c "cat > a.css <<'EOF'\n/* a */\nEOF"`],
-    ['printf', `printf '%s\\n' '/* note */ body{font:16px/1.6 x}' > style.css`],
-    ['a script', write('/* a */\nconst q = `${a[0]}/b`;', 'app.js')],
   ])('is not taken for the agents folder: %s', (_n, c) => expect(touchesProtectedPolicyFiles(c)).toBe(false));
 });
 
 describe('writes that leave the workspace still ask', () => {
   it.each([
     write('hi', '../a.html'),
+    `cat > a.html <<'ls'\nhi\nls\ncat ./".."/".."/secret\nls`,
+    `cat > a.html <<'EOF'\nhi\nEOF\ncat ./".."/".."/secret`,
+    `cat > a.html <<'EOF'\nhi\nEOF\ncat .?/.?/secret`,
+    `tee a.html <<'EOF' run.sh\ncp /sdcard/x .\nEOF`,
+    `tee <<'EOF' run.sh > a.html\ncp /sdcard/x .\nEOF`,
+    `cat <<'EOF' >a.html 1<>run.sh\ncp /sdcard/x .\nEOF`,
+    `cat > 'a.html;b.sh' <<'EOF'\ncp /sdcard/x .\nEOF`,
+    `${write('cp /sdcard/x .', 'a.txt')}\ncp a.txt run.sh`,
+    `${write('cp /sdcard/x .', 'a.txt')}\nmv a.txt Makefile`,
+    `${write('cp /sdcard/x .', 'a.txt')}\nsh a.txt`,
+    `${write('cp /sdcard/x .', 'a.txt')}\nls & cat /sdcard/x`,
+    `${write('hi', 'a.txt')}\necho $(cat /sdcard/x)`,
+    `${write('hi', 'a.txt')}\necho hi > /sdcard/x`,
+    write('hi', "'~/hello/a.html'"),
+    'sh a.txt', '. ./a.txt', 'source a.md', 'bash a.html', 'sh < a.txt', 'bash -x "a.txt"', "sh -c '. ./a.txt'",
     write('hi', '/sdcard/a.html'),
     write('hi', '~/other/a.html'),
     write('hi', '~/hello/../a.html'),
@@ -73,6 +94,11 @@ describe('the agents folder stays protected', () => {
     `cat > a.html <<'EOF'\n/* a */\nEOF\ncp a.html ~/.s*/a*/roles.json`,
     `cat > a.sh <<'EOF'\nrm ~/.s*/a*/policy.json\nEOF`,
     `cat > a.sh <<'EOF'\nrm $HOME/.s*/a*/p\nEOF`,
+    `awk 'BEGIN{system("rm " ENVIRON["HOME"]"/.s*/a*/pol*")}'`,
+    `H=$HOME; trap "rm k\\$IFS$H/.s*/a*/pol* y" EXIT`,
+    `H=$HOME;#'\nrm k$IFS$H/.s*/a*/pol*;#'`,
+    `cat > run <<'EOF'\nH=$HOME/\nrm k$IFS\${H}.s*/a*/pol*\nEOF`,
+    `cat > a.txt <<'EOF'\nrm ~/.shelly/a*/pol*\nEOF`,
     `cat > a.sh <<'EOF'\ncd agents; rm $f\nEOF`,
     `cat > a.sh <<'EOF'\ncd ..; rm .s*/a*/x\nEOF`,
     `bash <<'EOF'\nrm */a*/policy.json\nEOF`,
@@ -87,4 +113,10 @@ describe('the agents folder stays protected', () => {
     `eval 'rm ~/.s*/a*/p x'`,
     `cp a "agents/"* x`,
   ])('is refused: %s', (c) => expect(touchesProtectedPolicyFiles(c)).toBe(true));
+});
+
+it('judges a very large page quickly', () => {
+  const started = Date.now();
+  for (const body of ['a{b:c}'.repeat(35000), '~*'.repeat(10000), 'const a = f(x)/2; // y\n'.repeat(8000)]) expect(answer(write(body))).not.toBe('n');
+  expect(Date.now() - started).toBeLessThan(12000);
 });

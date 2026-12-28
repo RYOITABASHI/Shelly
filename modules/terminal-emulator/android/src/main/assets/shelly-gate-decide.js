@@ -1186,6 +1186,7 @@ var READ_ONLY_RE = /^\s*(cat|less|more|head|tail|grep|rg|ls|find|stat|file|wc|di
 var LOOPBACK_HOST_RE = /^(127(?:\.\d{1,3}){3}|localhost|\[?::1\]?)$/i;
 var OPAQUE_SCRIPT_RE = /\b(?:python\d?(?:\.\d+)*|pypy\d*|node(?:js)?|ruby|perl|php|deno|bun|lua(?:jit)?|Rscript|julia|tclsh)\b\s+\S/;
 var SHELL_SCRIPT_FILE_RE = /(?:^|[\s;&|(])(?:ba|z|k|da)?sh\s+(?:-[A-Za-z]+\s+)*(?!-)[^\s;&|]*\.(?:sh|bash|zsh|ksh)\b/;
+var PAGE_AS_SCRIPT_RE = /(?:(?:^|[\s;&|('"/])(?:ba|z|k|da|mk|a)?sh|\bsource|(?:^|[;&|(\n'"])[ \t]*\.)[ \t]+(?:[-+][^\s]*[ \t]+){0,9}<?[ \t]*['"]?[^\s;&|'"]{1,500}\.(?:html?|css|md|txt|svg)\b/;
 var PIPED_INTERPRETER_RE = /\|\s*(?:sudo\s+)?(?:[^\s|;&]*\/)?(?:python\d?(?:\.\d+)*|pypy\d*|node(?:js)?|ruby|perl|php|deno|bun|lua(?:jit)?|Rscript|julia|tclsh|sh|bash|zsh|ksh|dash)\b/;
 var INDIRECT_EXEC_RE = /\$\(|`|\beval\b|\bxargs\b\s+\S|\benv\b\s+(?:-\S+\s+)*(?:\w+=\S*\s+)*\S/;
 var RG_RUNS_PROGRAM_RE = /(?:^|[\s;&|(])(?:[^\s;&|]*\/)?rg\b[^;&|]*\s--(?:pre|pre-glob|hostname-bin)(?:[=\s]|$)|\bRIPGREP_CONFIG_PATH\b/;
@@ -1570,19 +1571,56 @@ function homeExpander(command, workspaceRoot) {
   if (!command.split(/\|\||&&|[|;&]/).every((s) => HOME_READ_RE.test(s))) return (p) => p;
   return (p) => PLAIN_HOME_PATH_RE.test(p) && !p.split("/").includes("..") ? p.replace(/^(?:~|\$HOME)/, () => home) : p;
 }
-var PAGE_TARGET_RE = /^['"]?[^\s'"$`*?[\]{}\\]+\.(?:html?|css|md|txt|svg|csv)['"]?$/i;
-var NULL_OR_FD_TARGET_RE = /^(?:&\d|\/dev\/null)$/;
-var HOME_PAGE_WRITE_RE = /^(\s*(?:\S*\/)?(?:(?:ba|z|k|mk)?sh\s+-l?c\s+)?cat\s+>{1,2}\s*)((?:~|\$HOME)\/\S+)(?=\s+<<-?\s*['"\\]?[\w.-]+['"]?\s*$)/;
-function withoutPageText(command, workspaceRoot) {
-  const view = indirectExecView(command);
-  if (view === command) return command;
-  const targets = [...view.matchAll(/(?<!<)>{1,2}\|?[ \t]*([^\s;|<>]+)/g)].map((m) => m[1]);
-  for (const m of view.matchAll(/\btee\b([^;&|<>\n]*)/g)) targets.push(...m[1].trim().split(/\s+/).filter((w) => w && w !== "-a" && w !== "--"));
-  const files = targets.filter((t) => !NULL_OR_FD_TARGET_RE.test(t));
-  if (files.length === 0 || !files.every((t) => PAGE_TARGET_RE.test(t))) return command;
+var PLAIN_WORD = "(?:(?:~|\\$HOME)(?=/))?[\\w./+@%:,=\\-\\u0080-\\uffff]+";
+var PAGE_WORD = `(["']?)(${PLAIN_WORD}\\.(?:html?|css|md|txt|svg))\\Q`;
+var PAGE_DELIMITER = `<<[ \\t]*(['"])([A-Z][A-Z0-9_]*)\\D`;
+var pageHead = (body, q, d) => new RegExp(`^[ \\t\\n]*(?:mkdir[ \\t]+-p[ \\t]+(${PLAIN_WORD})[ \\t]*&&[ \\t]*)?${body.replace("\\Q", `\\${q}`).replace("\\D", `\\${d}`)}[ \\t]*\\n`);
+var PAGE_HEADS = [
+  { re: pageHead(`(?:cat[ \\t]*>{1,2}|tee(?:[ \\t]+-a)?[ \\t])[ \\t]*${PAGE_WORD}[ \\t]*${PAGE_DELIMITER}`, 2, 4), path: 3, delimiter: 5 },
+  { re: pageHead(`cat[ \\t]*${PAGE_DELIMITER}[ \\t]*>{1,2}[ \\t]*${PAGE_WORD}`, 4, 2), path: 5, delimiter: 3 }
+];
+var LOOK_ARG = `(?:${PLAIN_WORD}|'[^'\\n]*'|"[^"$\`\\\\\\n]*")`;
+var LOOK_RE = new RegExp(`^[ \\t]*(?:(?:ls|wc|cat|head|tail|grep|stat|echo)(?:[ \\t]+${LOOK_ARG})*|sed[ \\t]+-n[ \\t]+(['"]?)\\d+(?:,\\d+)?p\\1(?:[ \\t]+${PLAIN_WORD})+)[ \\t]*$`);
+function pageWriteView(command, workspaceRoot = "") {
+  if (!command.includes("<<")) return null;
+  const wrapped = SHELL_C_PREFIX_RE.exec(command);
+  const payload = wrapped ? singleWordShellPayload(wrapped[2]) : command;
+  if (payload === null) return null;
+  let rest = payload === void 0 ? wrapped[2] : payload;
   const home = APP_HOME_PREFIX_RE.exec(normalizePath(workspaceRoot))?.[0];
-  return view.replace(HOME_PAGE_WRITE_RE, (all, head, path) => home && PLAIN_HOME_PATH_RE.test(path) && !path.split("/").includes("..") ? head + path.replace(/^(?:~|\$HOME)/, () => home) : all);
+  const absolute = (path) => home && PLAIN_HOME_PATH_RE.test(path) && !path.split("/").includes("..") ? path.replace(/^(?:~|\$HOME)/, () => home) : path;
+  const view = [];
+  for (; ; ) {
+    let found = false;
+    for (const { re, path, delimiter } of PAGE_HEADS) {
+      const head = re.exec(rest);
+      if (!head) continue;
+      const quote = head[path - 1];
+      if (quote && head[path].startsWith("~") || quote === "'" && head[path].startsWith("$")) return null;
+      const lines = rest.slice(head[0].length).split("\n");
+      const end = lines.indexOf(head[delimiter]);
+      if (end < 0) return null;
+      const text = lines.slice(0, end).join("\n");
+      if (text.startsWith("#!") || NAMES_SHELLY_DIR_RE.test(text.replace(/['"\\]/g, ""))) return null;
+      if (head[1]) view.push(`mkdir -p ${absolute(head[1])}`);
+      view.push(`cat > ${absolute(head[path])}`);
+      rest = lines.slice(end + 1).join("\n");
+      found = true;
+      break;
+    }
+    if (!found) break;
+  }
+  if (view.length === 0) return null;
+  if (rest.trim()) {
+    for (const part of rest.split(/\n|&&|\|\||[;|]/)) {
+      if (!part.trim()) continue;
+      if (!LOOK_RE.test(part)) return null;
+    }
+    view.push(rest.replace(/(^|[ \t])((?:~|\$HOME)\/[^\s;&|]*)/g, (_all, before, path) => before + absolute(path)));
+  }
+  return view.join("\n");
 }
+var NAMES_SHELLY_DIR_RE = /(?<!\/dev)\.shelly\b/;
 var LITERAL = "";
 var PARENT_GLOB_RE = /^\.(?:\*+|\**\?\**|\**\[(?![!^]\.\]).+\]\**)$/;
 var PARENT_EXTGLOB_RE = /[@+?*!]\([^()]*\.[^()]*\)[^\s;&|]*\/|\.[@+?*!]\([^()]*\.[^()]*\)/;
@@ -1688,7 +1726,7 @@ function classifyProposedCommand(command, ctx) {
   if (paths.some((p) => secretPaths.some((s) => normalizePath(p).includes(s) || normalizePath(p.replace(/['"\\]/g, "")).includes(s))) || readsDeviceSecret(command)) {
     signals.push("secret-read");
   }
-  const pageless = withoutPageText(command, ctx.workspaceRoot);
+  const pageless = pageWriteView(command, ctx.workspaceRoot) ?? command;
   const pathView = withoutSearchPatterns(pageless);
   const expandHome2 = homeExpander(pathView, ctx.workspaceRoot);
   if (extractPaths(pathView).some((p) => !isWithinRoot(ctx.workspaceRoot, expandHome2(p))) || hidesParentPath(pathView) || hasUnsafeCd(pageless, ctx.workspaceRoot)) {
@@ -1697,7 +1735,7 @@ function classifyProposedCommand(command, ctx) {
   if (sendsOverNetwork(command)) {
     signals.push("network-send");
   }
-  if (OPAQUE_SCRIPT_RE.test(command) || SHELL_SCRIPT_FILE_RE.test(command) || PIPED_INTERPRETER_RE.test(command)) {
+  if (OPAQUE_SCRIPT_RE.test(command) || SHELL_SCRIPT_FILE_RE.test(command) || PAGE_AS_SCRIPT_RE.test(pageless) || PIPED_INTERPRETER_RE.test(command)) {
     signals.push("opaque-script-exec");
   }
   if (INDIRECT_EXEC_RE.test(command) && INDIRECT_EXEC_RE.test(indirectExecView(command)) || rgRunsProgram(command)) {
@@ -1774,28 +1812,12 @@ function touchesAgentsDirGlob(c) {
   }
   return false;
 }
-var SCRIPT_TARGET_RE = /\.(?:sh|bash|zsh|py|js|mjs|cjs|ts|rb|pl|php)\b/;
-var NAMES_SHELLY_DIR_RE = /(?<!\/dev)\.shelly\b/;
-var HOME_GLOB_RE = /(?:~|\$\{?HOME)[^\s'"]*[*?[][^\s'"]*\/|(?:^|[\s'"/=(])\.[^\s'"/]*[*?[][^\s'"/]*\/|[*?[][^\s'"/]*\/[^\s'"]*\.j/;
-function commandWithoutPageText(c) {
-  const view = indirectExecView(c);
-  if (view === c) return c;
-  const joined = c.replace(/['"\\]/g, "");
-  if (NAMES_SHELLY_DIR_RE.test(joined) || HOME_GLOB_RE.test(joined)) return c;
-  if (/\bagents\b/.test(joined) && (SCRIPT_TARGET_RE.test(view) || /^#!/m.test(c))) return c;
-  return view;
-}
-function withoutQuotedProse(c) {
-  if (/<<|\\['"]|\$'|(?:^|\s)#/.test(c) || NAMES_SHELLY_DIR_RE.test(c) || /\bagents\b/.test(c)) return c;
-  if (NARROW_INTERPRETER_RE.test(c) || /\b(?:[a-z]*sh|eval|xargs|source|find|env|busybox|toybox)\b/.test(c)) return c;
-  return c.replace(QUOTED_TEXT_RE, (q) => /\s/.test(q) ? " " : q);
-}
 function touchesProtectedPolicyFiles(command) {
   const c = String(command || "");
   const joined = c.replace(/['"\\]/g, "");
   if (protectedPolicyMatch(c) || joined !== c && protectedPolicyMatch(joined)) return true;
-  const run = commandWithoutPageText(c);
-  if (touchesAgentsDirGlob(run) || touchesAgentsDirGlob(withoutQuotedProse(run).replace(/['"\\]/g, ""))) return true;
+  const run = pageWriteView(c) ?? c;
+  if (touchesAgentsDirGlob(run) || touchesAgentsDirGlob(run.replace(/['"\\]/g, ""))) return true;
   const runJoined = run.replace(/['"\\]/g, "");
   const canWrite = NARROW_MUTATOR_RE.test(runJoined) || NARROW_INTERPRETER_RE.test(runJoined) || AGENTS_WRITER_RE.test(runJoined);
   if (canWrite && /[$`]/.test(run) && /\.shelly\b|\bagents\b/.test(runJoined)) return true;
