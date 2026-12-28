@@ -176,6 +176,16 @@ export function soleCliSuggestion(
   return { tool, label: toolChoiceToLabel(tool), reason: 'The only tool named in the request', explicit: true };
 }
 
+/** Re-deriving the tool of an existing draft: a CLI the user already named stays
+ *  unless the new text names another tool. */
+export function keepNamedCli(
+  suggestion: ToolSuggestion,
+  draft: { tool?: ToolChoice; toolExplicit?: boolean },
+): ToolSuggestion {
+  if (suggestion.explicit || !draft.toolExplicit || !draft.tool || !cliIdOf(draft.tool)) return suggestion;
+  return { tool: draft.tool, label: toolChoiceToLabel(draft.tool), reason: 'The tool named in the request', explicit: true };
+}
+
 /** The local agent-level tool for a chain of >= 2 steps that are ALL pinned
  *  to the local LLM (see suggestToolForDraft), else undefined. Exported for
  *  the draft paths that set the steps after the tool (conversational merge). */

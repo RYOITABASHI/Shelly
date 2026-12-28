@@ -394,26 +394,21 @@ function nightHour(hour: number): number {
   return hour >= 5 && hour < 12 ? hour + 12 : hour;
 }
 
-/** `nextDay`: said as "night" but past midnight, so it belongs to the calendar
- *  day after the named one ("金曜の夜2時" is Saturday 02:00). */
-type MatchedTime = ParsedTime & { nextDay?: boolean };
-
 const EN_NIGHT_BEFORE_RE = /(?:\b(?:every|each)\s*(?:[a-z]+day\s+)?night|\bnightly)\s*,?\s*$/i;
-const EN_NIGHT_AFTER_RE = /^\s*,?\s*(?:every|each)\s*(?:[a-z]+day\s+)?night\b/i;
+const EN_NIGHT_AFTER_RE = /^\s*(?:every|each)\s*(?:[a-z]+day\s+)?night\b(?!\s+at\b)/i;
 const EN_EVENING_BEFORE_RE = /\b(?:every|each)\s*(?:[a-z]+day\s+)?evening\s*,?\s*$/i;
-const EN_EVENING_AFTER_RE = /^\s*,?\s*(?:every|each)\s*(?:[a-z]+day\s+)?evening\b/i;
+const EN_EVENING_AFTER_RE = /^\s*(?:every|each)\s*(?:[a-z]+day\s+)?evening\b(?!\s+at\b)/i;
 
 /** An EN hour without am/pm, read by the "every night / evening" attached to it.
  *  Only the adjacent phrase counts: "every morning at 7, check the job that runs
  *  every night" stays 07:00. */
-function withEnRecurringContext(t: ParsedTime, m: RegExpMatchArray, text: string): MatchedTime {
+function withEnRecurringContext(t: ParsedTime, m: RegExpMatchArray, text: string): ParsedTime {
   if (m[3]) return t;
   const start = m.index ?? 0;
   const before = text.slice(0, start);
   const after = text.slice(start + m[0].length);
   if (EN_NIGHT_BEFORE_RE.test(before) || EN_NIGHT_AFTER_RE.test(after)) {
-    const hour = nightHour(t.hour);
-    return { ...t, hour, ...(hour <= 4 ? { nextDay: true } : {}) };
+    return { ...t, hour: nightHour(t.hour) };
   }
   if ((EN_EVENING_BEFORE_RE.test(before) || EN_EVENING_AFTER_RE.test(after)) && t.hour > 0 && t.hour < 12) {
     return { ...t, hour: t.hour + 12 };
@@ -463,13 +458,13 @@ function interpretEnMeridiemOnlyMatch(match: RegExpMatchArray): ParsedTime | nul
 }
 
 /** Extract a time-of-day from JP or EN text. Returns null when none is found. */
-function extractTime(text: string): MatchedTime | null {
+function extractTime(text: string): ParsedTime | null {
   // JP: optional meridiem + N時 + (半 | M分)
   //   "午後8時半" "夜8時" "朝7時30分" "8時"
   const jp = text.match(/(午前|午後|朝|夜|夕方|晩|深夜|昼)?\s*(\d{1,2})\s*時\s*(半|(\d{1,2})\s*分)?/);
   if (jp) {
     const t = interpretJpMatch(jp);
-    if (t) return (jp[1] === '夜' || jp[1] === '晩') && t.hour <= 4 ? { ...t, nextDay: true } : t;
+    if (t) return t;
   }
 
   // EN/numeric. Ordered branches; a bare standalone number is NOT a time (ambiguous).
@@ -937,8 +932,6 @@ export function detectOneShotSchedule(text: string): OneShotDetection | null {
     if (nightContext) hour = nightHour(hour);
     else if (hour < 12 && PM_CONTEXT_RE.test(text.replace(/\blast\s+night\b/gi, ''))) hour += 12;
   }
-  // "明日の夜2時" is the small hours that follow tomorrow's night.
-  if (nightContext && hour <= 4 && dayOffset !== null && !/\bam\b|午前|深夜/i.test(text)) dayOffset += 1;
 
   return {
     schedule: encodeAtOneShot(hour, minute, dayOffset),
@@ -1126,8 +1119,7 @@ export function parseSchedule(text: string): ScheduleResult {
     return { schedule: null, confident: false, label: '未設定（この周期は非対応・要選択）' };
   }
 
-  const matchedTime = extractTime(text);
-  const time: ParsedTime | null = matchedTime && { hour: matchedTime.hour, minute: matchedTime.minute };
+  const time = extractTime(text);
 
   // "1日1回 / 1日に1回 / 一日一回 / 1日1度" = once per day → daily. The leading "1日"
   // run is REQUIRED (no bare 日 alternative): that both rejects a DATE context
@@ -1146,9 +1138,11 @@ export function parseSchedule(text: string): ScheduleResult {
   const dailyMarker =
     /毎日|毎朝|毎晩|毎夕|日次/.test(text) ||
     dailyOnce ||
-    /\b(every\s*day|everyday|daily|each\s+day|once\s+a\s+day|every\s*morning|every\s*evening|every\s*night|nightly(?=\s+at\b))\b/.test(
+    /\b(every\s*day|everyday|daily|each\s+day|once\s+a\s+day|every\s*morning|every\s*evening|every\s*night)\b/.test(
       lower,
-    );
+    ) ||
+    // Not when "nightly at 2" describes the task of a request with its own time.
+    /^(?!.*(?:days?\b|\btomorrow\b|\btonight\b))(?:(?!\bat\s+\d).)*\bnightly\s+at\b/.test(lower);
 
   // ── 2. Weekly → `M H * * D` (single day) or `M H * * d1,d2,…` (multi-day) ──
   // Collect EVERY weekday mentioned so "月曜と金曜" → `* * 1,5` instead of being
@@ -1180,7 +1174,7 @@ export function parseSchedule(text: string): ScheduleResult {
       if (re.test(lower)) dows.add(d);
     }
   }
-  const dowList = [...dows].map((d) => (matchedTime?.nextDay ? (d + 1) % 7 : d)).sort((a, b) => a - b);
+  const dowList = [...dows].sort((a, b) => a - b);
   if (dowList.length > 0) {
     const dowField = dowList.join(',');
     const dayLabel = dowList.map((d) => JP_DOW_LABEL[d]).join('・');

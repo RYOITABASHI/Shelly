@@ -558,6 +558,7 @@ const ja: Record<string, string> = {
   'agentcard.name': 'プロジェクト名',
   'agentcard.schedule': 'スケジュール',
   'agentcard.schedule_unset': '（未設定）',
+  'agentcard.small_hours_note': '（その日の夜明け前です。日付が変わったあとの夜なら、翌日の曜日か日付で指定してください）',
   'agentcard.schedule_required': 'スケジュールを選択してください — 選ぶまでこのエージェントは実行されません。',
   'agentcard.freq_once': '今すぐ',
   'agentcard.freq_daily': '毎日',

@@ -564,6 +564,7 @@ const en: Record<string, string> = {
   'agentcard.name': 'Project name',
   'agentcard.schedule': 'Schedule',
   'agentcard.schedule_unset': '(not set)',
+  'agentcard.small_hours_note': ' (early that morning, before dawn; for the night after, name the next day)',
   'agentcard.schedule_required': 'Pick a schedule — this agent won’t run until you do.',
   'agentcard.freq_once': 'Once',
   'agentcard.freq_daily': 'Daily',

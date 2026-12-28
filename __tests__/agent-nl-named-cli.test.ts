@@ -1,4 +1,6 @@
 import { parseAgentNL } from '@/lib/agent-nl-parser';
+import { applySlotAnswer } from '@/lib/agent-slot-fill';
+import { mergeLlmExtractionIntoDraft } from '@/lib/agent-llm-fallback';
 import { detectExplicitToolUsage } from '@/lib/agent-tool-mentions';
 
 const CODEX = { type: 'cli', cli: 'codex' };
@@ -19,6 +21,12 @@ describe('the CLI named in the request does the whole job', () => {
     expect(d.tool).toEqual(tool);
     expect(d.orchestrationSteps).toBeUndefined();
     expect(d.prompt).toMatch(/教えて|報告して|tell me what/);
+  });
+
+  it('keeps that CLI when a later answer adds detail', () => {
+    const d = parseAgentNL('Codexに ~/demo のテストを実行させて、結果を教えて');
+    expect(applySlotAnswer('taskDetail', d, '単体テストだけ', 1).draft.tool).toEqual(CODEX);
+    expect(mergeLlmExtractionIntoDraft(d, { prompt: '~/demo のテストを実行して結果を教える' } as never).tool).toEqual(CODEX);
   });
 
   it('a further real step stays a step, on the same CLI', () => {
