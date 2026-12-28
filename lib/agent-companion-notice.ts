@@ -25,6 +25,7 @@ export function buildAgentCompanionNotice(
   log: AgentRunLog,
   agentName: string,
   fallbackText: string,
+  note = '',
 ): ChatMessage {
   // Run outputs are usually markdown documents; the notice bubble renders
   // plain text, so flatten '#'/'###'/'**' etc. into one readable line.
@@ -40,7 +41,7 @@ export function buildAgentCompanionNotice(
   return {
     id: `agent-run-${runIdentity}-${now.toString(36)}`,
     role: 'assistant',
-    content: `${agentName}: ${resultLine}`,
+    content: note ? `${agentName}: ${resultLine}\n\n${note}` : `${agentName}: ${resultLine}`,
     timestamp: now,
     agentRunLogId: runIdentity,
     ...(openPath ? { openFileOffer: { path: openPath } } : {}),
@@ -67,6 +68,7 @@ export function postAgentCompanionNotice(
   log: AgentRunLog,
   agentName: string,
   fallbackText: string,
+  note = '',
 ): boolean {
   const store = useAIPaneStore.getState();
   const runIdentity = agentRunLogIdentity(log);
@@ -74,7 +76,7 @@ export function postAgentCompanionNotice(
   if (messages.some((message) => message.agentRunLogId === runIdentity)) return false;
   store.addMessage(
     COMPANION_CONVERSATION_KEY,
-    buildAgentCompanionNotice(log, agentName, fallbackText),
+    buildAgentCompanionNotice(log, agentName, fallbackText, note),
   );
   return true;
 }
