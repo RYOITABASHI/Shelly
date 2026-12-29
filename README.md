@@ -6,7 +6,7 @@
 
 <h1 align="center">Shelly</h1>
 
-<h3 align="center">A local-first runtime that lets AI agents use your Android phone safely.</h3>
+<h3 align="center">Let an AI agent work on your Android phone. No PC needed.</h3>
 
 <p align="center">
   <a href="https://github.com/RYOITABASHI/Shelly/actions/workflows/build-android.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/RYOITABASHI/Shelly/build-android.yml?branch=main&style=flat-square&label=android%20build"></a>
@@ -15,20 +15,28 @@
   <a href="https://glama.ai/mcp/servers/RYOITABASHI/Shelly"><img alt="Glama MCP server score" src="https://glama.ai/mcp/servers/RYOITABASHI/Shelly/badges/score.svg"></a>
 </p>
 
-Shelly is a real terminal and agent runtime that lives on the phone. It is not an assistant. It is the layer your agents go through to use the device, within the limits you set.
+Type what you want and when. An AI agent such as Codex does the work in a folder on your phone, and the result comes back in the chat. If it made an HTML or Markdown file, a link under the result opens it.
 
-- **Runs on the device.** Shell, Git, Node.js, Python and scheduled runs, with no PC, no relay server and no root.
+<p align="center">
+  <a href="docs/videos/demo-first-job.mp4"><img src="docs/images/demo-first-job.gif" alt="Asking Codex from the phone for a flower shop page, answering OK, then opening the finished page from the link under the result" width="360"></a>
+</p>
+
+<sub>Screens from a real run on a Galaxy Z Fold6, enlarged and edited. The wait of about 2 minutes is sped up. Tap for the video. The AI is Codex, a cloud agent used with a ChatGPT plan.</sub>
+
+Shelly is a real terminal with an agent runtime inside. Your agents go through it to use the phone, within the limits you set.
+
+- **No PC.** Shell, Git, Node.js, Python and scheduled runs work on the phone itself, with no relay server and no root.
 - **Writes and talks offline.** Install a model once, and chat and writing agents keep working in airplane mode, on schedule, with the screen locked.
 - **Only what you allow.** Dangerous actions are refused. Anything beyond what you allowed asks on the phone. A grant can be limited to one client, one operation and one target.
 - **Outside instructions are not trusted.** Runs started by a notification or another agent are marked, and their writes and sends are restricted.
 - **You can see why it stopped.** Unattended runs leave a record on the phone of what they did and why they ended.
 - **Any MCP agent can connect.** The server is off by default.
 
-Cloud AI is optional. You decide whether to connect it.
+Cloud AI is optional. Writing jobs can run on a model inside the phone.
 
 **[Install](#install)** · **[First steps](#first-steps)** · **[How it stays safe](#how-it-stays-safe)** · **[Connect an agent](#connect-an-agent-over-mcp)** · **[Limits](#status-and-limits)** · **[Reference](docs/REFERENCE.md)**
 
-## See it run
+## Another demo
 
 **One agent writes, another reviews, and it keeps going with the app closed**
 
@@ -58,7 +66,7 @@ Updates arrive inside the app and are checked against a published SHA-256. Shell
 
 Shelly reads back the time, the AI and the folder it will work in. Reply `OK` and it registers an Android alarm.
 
-**3. See the result.** A notification tells you when it ends, and the result appears in the AI pane. The page is in `~/hello`. The **Agent Runs** pane lists what ran, when, and how it ended. **STOP ALL** in the sidebar stops everything, including runs in progress.
+**3. See the result.** A notification tells you when it ends, and the result appears in the AI pane. The page is in `~/hello`, and the **Open index.html** link under the result shows it. The **Agent Runs** pane lists what ran, when, and how it ended. **STOP ALL** in the sidebar stops everything, including runs in progress.
 
 **4. Make it a routine.** Use a repeating time instead:
 
