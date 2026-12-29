@@ -6,7 +6,7 @@
 
 <h1 align="center">Shelly</h1>
 
-<h3 align="center">PC なしで、Android の中の AI に仕事を任せるアプリ。</h3>
+<h3 align="center">PC なしで、AI に Android の中で仕事をさせるアプリ。</h3>
 
 <p align="center">
   <a href="https://github.com/RYOITABASHI/Shelly/actions/workflows/build-android.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/RYOITABASHI/Shelly/build-android.yml?branch=main&style=flat-square&label=android%20build"></a>
@@ -15,7 +15,7 @@
   <a href="https://glama.ai/mcp/servers/RYOITABASHI/Shelly"><img alt="Glama MCP server score" src="https://glama.ai/mcp/servers/RYOITABASHI/Shelly/badges/score.svg"></a>
 </p>
 
-してほしいことと時刻を打つだけです。Codex などの AI エージェントがスマホの中のフォルダで作業し、結果がチャットに届きます。
+してほしいことと時刻を打つだけです。Codex などの AI エージェントがスマホの中のフォルダで作業し、結果がチャットに届きます。HTML や Markdown のファイルを作ったときは、結果の下のリンクからそのまま開けます。
 
 <!-- DEMO VIDEO: replace this line with the uploaded video URL before merging -->
 
@@ -64,7 +64,7 @@ Android 7.0 以上の arm64 端末が必要です。本物のツールを同梱�
 
 Shelly が時刻、担当する AI、作業するフォルダを読み上げます。「OK」と返すと、Android のアラームに登録します。
 
-**3. 結果を見る。** 終わると通知が届き、AI ペインに結果が出ます。ページは `~/hello` にできています。**実行履歴**ペインには、いつ何が動き、どう終わったかが並びます。サイドバーの**全停止**は、実行中のものも含めてすべて止めます。
+**3. 結果を見る。** 終わると通知が届き、AI ペインに結果が出ます。ページは `~/hello` にでき、結果の下の「index.html を開く」から見られます。**実行履歴**ペインには、いつ何が動き、どう終わったかが並びます。サイドバーの**全停止**は、実行中のものも含めてすべて止めます。
 
 **4. 毎日の仕事にする。** くり返しの時刻で頼みます。
 

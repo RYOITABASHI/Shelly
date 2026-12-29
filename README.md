@@ -6,7 +6,7 @@
 
 <h1 align="center">Shelly</h1>
 
-<h3 align="center">Give an AI on your Android phone a job. No PC needed.</h3>
+<h3 align="center">Let an AI agent work on your Android phone. No PC needed.</h3>
 
 <p align="center">
   <a href="https://github.com/RYOITABASHI/Shelly/actions/workflows/build-android.yml"><img alt="Build" src="https://img.shields.io/github/actions/workflow/status/RYOITABASHI/Shelly/build-android.yml?branch=main&style=flat-square&label=android%20build"></a>
@@ -15,7 +15,7 @@
   <a href="https://glama.ai/mcp/servers/RYOITABASHI/Shelly"><img alt="Glama MCP server score" src="https://glama.ai/mcp/servers/RYOITABASHI/Shelly/badges/score.svg"></a>
 </p>
 
-Type what you want and when. An AI agent such as Codex does the work in a folder on your phone, and the result comes back in the chat.
+Type what you want and when. An AI agent such as Codex does the work in a folder on your phone, and the result comes back in the chat. If it made an HTML or Markdown file, a link under the result opens it.
 
 <!-- DEMO VIDEO: replace this line with the uploaded video URL before merging -->
 
@@ -64,7 +64,7 @@ Updates arrive inside the app and are checked against a published SHA-256. Shell
 
 Shelly reads back the time, the AI and the folder it will work in. Reply `OK` and it registers an Android alarm.
 
-**3. See the result.** A notification tells you when it ends, and the result appears in the AI pane. The page is in `~/hello`. The **Agent Runs** pane lists what ran, when, and how it ended. **STOP ALL** in the sidebar stops everything, including runs in progress.
+**3. See the result.** A notification tells you when it ends, and the result appears in the AI pane. The page is in `~/hello`, and the **Open index.html** link under the result shows it. The **Agent Runs** pane lists what ran, when, and how it ended. **STOP ALL** in the sidebar stops everything, including runs in progress.
 
 **4. Make it a routine.** Use a repeating time instead:
 
