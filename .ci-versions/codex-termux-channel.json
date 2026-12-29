@@ -1,9 +1,17 @@
 {
   "package": "codex",
-  "version": "0.177.3",
-  "upstreamVersion": "0.177.3",
-  "filename": "pool/main/c/codex/codex_0.177.3_aarch64.deb",
-  "size": 87778164,
-  "sha256": "8581583a3191327e6a958877dd3384165cc00cd9f62dc9a2bdedf56f3e78a76f",
-  "verifiedAt": "2026-12-12T09:52:38.793Z"
+  "version": "0.180.0",
+  "upstreamVersion": "0.180.0",
+  "filename": "pool/main/c/codex/codex_0.180.0_aarch64.deb",
+  "size": 93197456,
+  "sha256": "60c1bb82bde444d4e8cc6ba1acc260ef70cffc6be76b83d32c3741a5907ba9c0",
+  "openssl": {
+    "package": "openssl",
+    "version": "1:4.1.1",
+    "upstreamVersion": "4.1.1",
+    "filename": "pool/main/o/openssl/openssl_1:4.1.1_aarch64.deb",
+    "size": 2540828,
+    "sha256": "7fc9cc8ce4e8212cabb70d782dbfdebffab1a42a5f9aee15b706be19e51a5368"
+  },
+  "verifiedAt": "2026-12-29T16:10:55.206Z"
 }
