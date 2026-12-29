@@ -17,9 +17,11 @@
 
 してほしいことと時刻を打つだけです。Codex などの AI エージェントがスマホの中のフォルダで作業し、結果がチャットに届きます。HTML や Markdown のファイルを作ったときは、結果の下のリンクからそのまま開けます。
 
-<!-- DEMO VIDEO: replace this line with the uploaded video URL before merging -->
+<p align="center">
+  <a href="docs/videos/demo-first-job.mp4"><img src="docs/images/demo-first-job.gif" alt="スマホから Codex に花屋のページを頼み、OK と返し、結果の下のリンクから完成したページを開く" width="360"></a>
+</p>
 
-<sub>Galaxy Z Fold6 での実際の実行です。待ち時間は省いています。AI は Codex（ChatGPT の契約で使うクラウドの AI）です。</sub>
+<sub>Galaxy Z Fold6 での実際の実行の画面を、拡大して編集したものです。約 2 分の待ち時間は早送りしています。押すと動画が開きます。AI は Codex（ChatGPT の契約で使うクラウドの AI）です。</sub>
 
 中身は、本物のターミナルとエージェントの実行環境です。エージェントは、あなたの許可した範囲でスマホを使います。
 

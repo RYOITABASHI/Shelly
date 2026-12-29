@@ -17,9 +17,11 @@
 
 Type what you want and when. An AI agent such as Codex does the work in a folder on your phone, and the result comes back in the chat. If it made an HTML or Markdown file, a link under the result opens it.
 
-<!-- DEMO VIDEO: replace this line with the uploaded video URL before merging -->
+<p align="center">
+  <a href="docs/videos/demo-first-job.mp4"><img src="docs/images/demo-first-job.gif" alt="Asking Codex from the phone for a flower shop page, answering OK, then opening the finished page from the link under the result" width="360"></a>
+</p>
 
-<sub>Real run on a Galaxy Z Fold6. The wait is cut. The AI is Codex, a cloud agent used with a ChatGPT plan.</sub>
+<sub>Screens from a real run on a Galaxy Z Fold6, enlarged and edited. The wait of about 2 minutes is sped up. Tap for the video. The AI is Codex, a cloud agent used with a ChatGPT plan.</sub>
 
 Shelly is a real terminal with an agent runtime inside. Your agents go through it to use the phone, within the limits you set.
 
