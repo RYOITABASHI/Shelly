@@ -83,6 +83,9 @@ export type Slot = {
    *  file viewer, closing the pane goes back). Cleared by any
    *  other tab change. Persisted with the slot. */
   returnTab?: PaneTab;
+  /** Set on a file viewer that opened over a full-screen pane: the id of that
+   *  pane. Closing the viewer shows it full screen again. */
+  returnFullId?: string;
 } | null;
 
 export type SlotIndex = 0 | 1 | 2 | 3;
@@ -312,6 +315,9 @@ type MultiPaneActions = {
   setRatio: (key: keyof Ratios, value: number) => void;
   resetRatio: (key: keyof Ratios) => void;
   maximizeSlot: (slot: SlotIndex | null) => void;
+  /** Show a file viewer full screen, remembering the pane it covers. `viaPreset`
+   *  keeps the phone's one-pane preset (p1) instead of maximizing. */
+  showViewerFull: (slot: SlotIndex, returnFullId: string | undefined, viaPreset: boolean) => void;
   /** Change a slot's tab (id and session kept). `returnTab` is the MONITOR
    *  widget's "go back to" record; omitted / null clears it. */
   setSlotTab: (slot: SlotIndex, tab: PaneTab, returnTab?: PaneTab | null) => void;
@@ -788,12 +794,26 @@ export const useMultiPaneStore = create<MultiPaneStore>()(
           set({ maximizedSlot: slot });
         },
 
+        showViewerFull: (slot, returnFullId, viaPreset) => {
+          const { slots, preset } = get();
+          const s = slots[slot];
+          if (!s) return;
+          const newSlots = slots.slice() as [Slot, Slot, Slot, Slot];
+          newSlots[slot] = { ...s, returnFullId };
+          set({
+            slots: newSlots,
+            focusedSlot: slot,
+            preset: viaPreset ? 'p1' : preset,
+            maximizedSlot: viaPreset ? null : slot,
+          });
+        },
+
         setSlotTab: (slot, tab, returnTab) => {
           const { slots } = get();
           const s = slots[slot];
           if (!s) return;
           const newSlots = slots.slice() as [Slot, Slot, Slot, Slot];
-          const { returnTab: _previousReturn, ...rest } = s;
+          const { returnTab: _previousReturn, returnFullId: _previousFull, ...rest } = s;
           newSlots[slot] = returnTab ? { ...rest, tab, returnTab } : { ...rest, tab };
           set({ slots: newSlots });
         },
@@ -833,12 +853,30 @@ export const useMultiPaneStore = create<MultiPaneStore>()(
           if (idx === null) return;
           // A file viewer that borrowed this slot gives it back when closed.
           const slot = get().slots[idx];
-          if (slot?.returnTab && (slot.tab === 'preview' || slot.tab === 'markdown')) {
+          const isViewer = slot?.tab === 'preview' || slot?.tab === 'markdown';
+          const { maximizedSlot, preset, focusedSlot } = get();
+          const wasFull = maximizedSlot === idx || (maximizedSlot === null && preset === 'p1' && focusedSlot === idx);
+          if (isViewer && slot?.returnTab) {
             get().setSlotTab(idx, slot.returnTab);
-            if (get().maximizedSlot === idx) set({ maximizedSlot: null });
-            return;
+            if (maximizedSlot === idx) set({ maximizedSlot: null });
+          } else {
+            doRemoveBySlot(idx);
           }
-          doRemoveBySlot(idx);
+          if (isViewer) {
+            // The other viewer may have opened over this one: hand on what this covered.
+            const next = get().slots.map((s) =>
+              s?.returnFullId === leafId ? { ...s, returnFullId: slot?.returnFullId } : s);
+            set({ slots: next as [Slot, Slot, Slot, Slot] });
+          }
+          const back = isViewer && wasFull && slot?.returnFullId ? findSlotIndexById(slot.returnFullId) : null;
+          if (back === null) return;
+          // Closing demotes the preset; a phone showing one pane keeps doing so.
+          if (preset === 'p1') set({ preset });
+          set({ focusedSlot: back, maximizedSlot: preset === 'p1' ? null : back });
+          try {
+            const { usePaneStore } = require('@/store/pane-store');
+            usePaneStore.getState().setFocusedPane(slot!.returnFullId);
+          } catch { /* pane-store unavailable (tests) */ }
         },
 
         setLeafTab: (leafId, tab) => {
@@ -848,7 +886,7 @@ export const useMultiPaneStore = create<MultiPaneStore>()(
           const s = slots[idx];
           if (!s) return;
           const newSlots = slots.slice() as [Slot, Slot, Slot, Slot];
-          const { returnTab: _previousReturn, ...rest } = s;
+          const { returnTab: _previousReturn, returnFullId: _previousFull, ...rest } = s;
           newSlots[idx] = { ...rest, tab };
           set({ slots: newSlots });
         },
