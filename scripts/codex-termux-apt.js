@@ -260,7 +260,8 @@ function newestCodex(stanzas) {
 }
 
 // True when the pin moves, false when it stands. A new openssl alone moves it too,
-// so a security fix there does not wait for the next Codex.
+// for new installs. Phones that already have this Codex are not offered it until
+// the next Codex: the Builds screen compares Codex versions only (DEFERRED.md).
 function decideBump(pin, entry) {
   const codexMoved = decideMove(pin, entry);
   if (!entry.openssl) return codexMoved;
@@ -473,7 +474,14 @@ function checkAndroidBinary(buffer, label, libraryVersions = bundledLibraryVersi
 function selectLibraries(binaries, available) {
   const wanted = PAYLOAD_LIBRARIES.filter((name) => binaries.some((body) => readElfInfo(body).needed.includes(name)));
   if (wanted.length === 0) return {};
-  // libssl needs libcrypto, so they always travel together.
+  // Each binary must name both itself: RUNPATH does not reach the libraries of a
+  // library, so libssl alone could not find libcrypto next to it.
+  if (wanted.length !== PAYLOAD_LIBRARIES.length || binaries.some((body) => {
+    const count = PAYLOAD_LIBRARIES.filter((name) => readElfInfo(body).needed.includes(name)).length;
+    return count > 0 && count < PAYLOAD_LIBRARIES.length;
+  })) {
+    throw new Error(`a binary needs only some of ${PAYLOAD_LIBRARIES.join(', ')}`);
+  }
   const absent = PAYLOAD_LIBRARIES.filter((name) => !available[name]);
   if (absent.length > 0) throw new Error(`needs ${wanted.join(', ')}, but the pin has no package with ${absent.join(', ')}`);
   const infos = Object.fromEntries(PAYLOAD_LIBRARIES.map((name) => [name, readElfInfo(available[name])]));

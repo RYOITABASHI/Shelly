@@ -548,9 +548,84 @@ describe('OpenSSL 4, which the runtime carries next to codex_tui', () => {
     expect(apt.needsPublish(manifest, pin())).toBe(true);
   });
 
-  it('carries both libraries when a binary asks for one, and none when nothing does', () => {
+  it('carries both libraries when a binary needs them, and none when nothing does', () => {
     expect(Object.keys(apt.selectLibraries([codex4], available))).toEqual(['libssl.so.4', 'libcrypto.so.4']);
     expect(apt.selectLibraries([elf({ needed: ['libssl.so.3'] })], available)).toEqual({});
+  });
+
+  it('refuses a binary that leaves libcrypto to libssl, which RUNPATH would not cover', () => {
+    const half = elf({ needed: ['libssl.so.4', 'libc.so'], runpath: RUNPATH });
+    expect(() => apt.selectLibraries([half], available)).toThrow(/only some of/);
+    expect(() => apt.selectLibraries([codex4, half], available)).toThrow(/only some of/);
+  });
+
+  describe('the payload', () => {
+    const PREFIX = 'data/data/com.termux/files/usr';
+    let dir: string;
+    const deb = (files: Record<string, Buffer | string>) => {
+      const rootDir = fs.mkdtempSync(path.join(dir, 'deb-'));
+      for (const [name, body] of Object.entries(files)) {
+        const file = path.join(rootDir, 'root', PREFIX, name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, body);
+      }
+      const tar = spawnSync('tar', ['-cJf', '../data.tar.xz', './data'], { cwd: path.join(rootDir, 'root'), encoding: 'utf8' });
+      if (tar.status !== 0) throw new Error(`tar: ${tar.stderr}`);
+      const body = fs.readFileSync(path.join(rootDir, 'data.tar.xz'));
+      const header = Buffer.alloc(60, 0x20);
+      header.write('data.tar.xz/', 0, 'latin1');
+      header.write(String(body.length), 48, 'latin1');
+      header.write('`\n', 58, 'latin1');
+      return Buffer.concat([Buffer.from('!<arch>\n'), header, body, Buffer.alloc(body.length % 2, 0x0a)]);
+    };
+    const codexDeb = (binary: Buffer) => deb({
+      'bin/codex': binary, 'bin/codex-code-mode-host': binary,
+      'share/doc/codex/LICENSE': 'license', 'share/doc/codex/NOTICE': 'notice',
+    });
+    const opensslDeb = () => deb({ 'lib/libssl.so.4': ssl, 'lib/libcrypto.so.4': crypto4 });
+    const out = () => path.join(dir, 'out');
+    const body = (name: string) => fs.readFileSync(path.join(out(), name));
+    beforeEach(() => {
+      jest.spyOn(console, 'log').mockImplementation(() => {});
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-payload-'));
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('fetches both pinned packages and writes patched binaries beside the libraries', async () => {
+      const files: Record<string, Buffer> = { codex: codexDeb(codex4), openssl: opensslDeb() };
+      const sized = (entry: any) => ({ ...entry, size: files[entry.package].length, sha256: sha256(files[entry.package]) });
+      const pinFile = path.join(dir, 'pin.json');
+      fs.writeFileSync(pinFile, JSON.stringify({ ...sized(pin()), openssl: sized(opensslPin()) }));
+      const get = async (url: string) => {
+        const name = Object.keys(files).find((key) => url.includes(`/pool/main/${key[0]}/${key}/`));
+        if (!name) throw new Error('HTTP 503');
+        return files[name];
+      };
+      await apt.runFetch({ pin: pinFile, 'out-dir': out() }, { mirrors: ['https://one.test'], get });
+
+      expect(fs.readdirSync(out()).sort()).toEqual([
+        'LICENSE', 'NOTICE', 'OPENSSL-NOTICE', 'codex-code-mode-host', 'codex_tui',
+        'files.sha256.json', 'libcrypto.so.4', 'libssl.so.4',
+      ]);
+      for (const name of ['codex_tui', 'codex-code-mode-host']) {
+        expect(apt.readElfInfo(body(name)).runpath.text).toBe('$ORIGIN');
+      }
+      expect(body('libssl.so.4').equals(ssl)).toBe(true);
+      expect(body('libcrypto.so.4').equals(crypto4)).toBe(true);
+      const hashes = JSON.parse(body('files.sha256.json').toString());
+      expect(hashes['libssl.so.4']).toBe(sha256(ssl));
+      expect(hashes.codex_tui).toBe(sha256(body('codex_tui')));
+    });
+
+    it('leaves a Codex on OpenSSL 3, which the APK bundles, byte for byte', () => {
+      const codex3 = elf({ needed: ['libssl.so.3', 'libcrypto.so.3', 'libc.so'], runpath: RUNPATH });
+      apt.extractPayload(codexDeb(codex3), out());
+      expect(fs.readdirSync(out()).sort()).toEqual(['LICENSE', 'NOTICE', 'codex-code-mode-host', 'codex_tui', 'files.sha256.json']);
+      expect(body('codex_tui').equals(codex3)).toBe(true);
+    });
   });
 
   it('refuses missing or mismatched libraries', () => {
