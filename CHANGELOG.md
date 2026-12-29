@@ -6,30 +6,90 @@ All notable changes to Shelly are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [8.5.0] - 2026-12-30
+
+### Before you update from v8.4.1
+
+- **Back up first** in **Settings → Backup & restore**. Agents, snippets, memory and skills stay on the device, but several features are gone (see Removed).
+- **The microphone is no longer used.** Use your keyboard's voice input.
+- **MCP over the same Wi-Fi stops working until you allow it.** If the MCP server was on, it moves to "Also over Tailscale". Change it in **Settings → Agents → MCP: Who can connect**.
+- **Agents that reply to messages (`dm-reply`) stop sending.** They stay in your list and ask you to choose another action.
+- **Themes other than Case File become Blue.**
+- **Profile learning and the Nacre keyboard bridge are turned off once.** You can turn them back on.
+
+### Added
+
+- **Open the page an agent made.** When Codex or Claude Code makes a file, a link under the result opens it. If one pane fills the screen, the file opens full screen too, and closing it brings the pane back.
+- **Activity.** A tab in Agent Runs lists what agents, MCP clients, the scheduler and STOP ALL did, what was refused, and why. Continuous mode, STOP ALL and MCP commands now leave records too.
+- **Approval when Shelly is closed.** A command or file write that arrives over MCP brings Shelly to the front, or posts a notification when the phone is locked. The notification shows no command and cannot approve anything.
+- **Choose who can reach the MCP server:** this device only (default), also over Tailscale, or also from the same network.
+- **More typed MCP operations.** A client can place one file or register an agent without raw command access. Both ask on the phone unless you chose "always allow", and an agent registered this way cannot write files or send anything.
+- **Interrupted runs are recorded.** A run that Android killed, or that hung, is found later and closed with a reason instead of vanishing.
+
 ### Changed
 
-- **New writing agents run on this device by default.** A writing or reminder
-  task is now given to the local model instead of Gemini or, unattended, Codex,
-  so it needs no network, account or key. Tasks that need files, commands, the
-  device or live information keep their engine, a named engine still wins,
-  existing agents keep theirs, and a device without a local model behaves as
-  before. The Local LLM setting is on for new
-  installs.
+- **New writing agents run on this phone by default.** They need no network, account or key. Work that needs files, commands or live information keeps its engine, and so do existing agents. The Local LLM setting is on for new installs.
+- **"Local" chat stays on the phone,** even if a cloud key is saved. You can allow the cloud in **Settings → Agents**.
+- **The approval dialog is in plain language.** One sentence says what the caller wants to do, followed by the consequences and the exact command.
+- **Results appear when a run ends,** not at the next periodic sync.
+- **Two themes, no decorative effects.** Case File and Blue remain. Wallpaper, opacity and text size settings are unchanged.
+- **Files are read-only in the viewer.** Edit them with an agent or a terminal editor.
+- **Codex 0.174.0 is bundled** and is what agents run. The Builds screen offers newer versions for the terminal.
 
 ### Fixed
 
-- **The app no longer stalls for up to two minutes on a stuck command.** A
-  command could hang just before it started and hold up chat replies, the agent
-  list and other commands until its timeout.
-- **A damaged agent settings file no longer fails every agent run.** NUL bytes
-  left in the file are removed at startup and on the next save, and the file is
-  flushed to storage before it replaces the old one. A failed run without a
-  recorded reason no longer reads "Done.", and Run now says so when all agents
-  are stopped.
-- **STOP-ALL covers MCP commands and file writes.** While it is on,
-  `run_command` and `write_file` are refused instead of being offered for
-  approval, and a command already running is killed when it is turned on, along
-  with anything earlier MCP commands left running in the background.
+- **Codex can write and check an ordinary web page.** The gate read the page's text as commands and refused it.
+- **Codex updates work again.** Newer versions need OpenSSL 4, which now arrives with the update. Versions of Shelly already installed get this too.
+- **One request with commas stays one job,** and a tool named in the sentence is used for the whole job.
+- **"Every night at 11" is 23:00 and 「毎晩2時」 is 02:00.**
+- **A one-time job stopped midway says so** instead of "Done". The result lists commands that were refused.
+- **Terminal typing and pasting.** Characters no longer wait for a tap on the screen with some keyboards, conversion candidates show, and pasting into Claude Code works.
+- **No more two-minute stall on a stuck command.**
+- **A damaged agent settings file no longer fails every run.**
+- **The layout follows folding and display size changes.**
+
+### Security
+
+- **STOP ALL covers MCP.** Commands and file writes are refused while it is on, and ones already running are stopped.
+- **A hidden outside path is caught.** Quoting inside `bash -lc '…'`, and variable or brace spellings of `..`, could make a path outside the workspace look like one inside it, so the command ran without asking.
+- **An adb text-input hook that was open to other apps is gone,** as is the `shelly://clipboard` link that let any app overwrite the clipboard.
+
+### Removed
+
+- Voice chat, voice input and Gemini Live
+- Message reply (DM pairing) and the Telegram inbox. Posting results to Telegram still works.
+- Antigravity CLI support, the Ask pane and the GitHub Codespaces helper
+- `shelly teach` and `shelly workflow`. Saved workflows stay in `~/.shelly/workflows` as ordinary scripts you can run with `bash`.
+- Tailcat file transfer. Files you received stay in `~/tailcat-inbox`.
+- `@team`, the MCP client settings screen, chat greetings and automatic chat notes. Saved notes stay in Memory.
+- Editing files with AI from the viewer, and the unused settings and `@` commands below
+
+On first launch Shelly also deletes what these features left behind: the Telegram bot token, the GitHub token for Codespaces, unfinished `teach` recordings, Tailcat's connection state, and the downloaded Antigravity CLI. Its sign-in files are not touched.
+
+#### Removed settings and commands that had no effect
+
+- **Features that did nothing or could not be reached.** The unused GPU
+  terminal renderer, the old block-terminal shell and setup wizard, the A2A
+  server (off by default, one read-only skill), the plugin registry, the unused
+  Gemini sign-in helper, the `@git`, `@open`, `@browse`, `@codex`, `@plan`,
+  `@arena`, `@battle`, `@compare`, `@actions` and `@ci` prefixes (they had no
+  handler), and dormant internal modules.
+- **Settings with no effect.** Command Safety, CLI Approval Level
+  (Auto-approve), Experience Mode, AI Interpreter and Realtime Translate. No
+  protection changes: agent commands are always judged by the approval gate,
+  which never read these switches.
+
+## [8.4.1] - 2026-11-19
+
+Documentation only. See the [release notes](https://github.com/RYOITABASHI/Shelly/releases/tag/v8.4.1).
+
+## [8.4.0] - 2026-11-19
+
+Approval switches for MCP, and draft and audit read tools. See the [release notes](https://github.com/RYOITABASHI/Shelly/releases/tag/v8.4.0).
+
+## [8.3.0] - 2026-11-17
+
+MCP integration. See the [release notes](https://github.com/RYOITABASHI/Shelly/releases/tag/v8.3.0) for the full list.
 
 ### Added
 
@@ -59,19 +119,6 @@ All notable changes to Shelly are documented here. Format loosely follows
   restarted if it stops. Turning the setting off stops it and keeps it off.
   While Shelly is closed, exec/write requests still wait for your approval in
   the app (and time out); reads from the signed snapshot and `git_status` work.
-
-### Removed
-
-- **Features that did nothing or could not be reached.** The unused GPU
-  terminal renderer, the old block-terminal shell and setup wizard, the A2A
-  server (off by default, one read-only skill), the plugin registry, the unused
-  Gemini sign-in helper, the `@git`, `@open`, `@browse`, `@codex`, `@plan`,
-  `@arena`, `@battle`, `@compare`, `@actions` and `@ci` prefixes (they had no
-  handler), and dormant internal modules.
-- **Settings with no effect.** Command Safety, CLI Approval Level
-  (Auto-approve), Experience Mode, AI Interpreter and Realtime Translate. No
-  protection changes: agent commands are always judged by the approval gate,
-  which never read these switches.
 
 ### Changed
 
