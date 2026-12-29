@@ -364,7 +364,7 @@ describe('runtimeManifest', () => {
 /** A minimal ELF64: one PT_LOAD over the file, PT_INTERP, PT_DYNAMIC, version tables. */
 function elf({
   type = 3, machine = 183, interp = '/system/bin/linker64', needed = ['libc.so'],
-  requires = {} as Record<string, string[]>, defines = [] as string[],
+  requires = {} as Record<string, string[]>, defines = [] as string[], runpath = '',
 } = {}) {
   const buf = Buffer.alloc(4096);
   buf.writeUInt32BE(0x7f454c46, 0);
@@ -401,6 +401,7 @@ function elf({
     entry += 16;
   };
   for (const name of needed) tag(1n, str(name));
+  if (runpath) tag(29n, str(runpath));
   tag(5n, strtab);
   const libraries = Object.entries(requires);
   let table = 2000;
@@ -487,6 +488,109 @@ describe('checkAndroidBinary', () => {
     const versions = apt.bundledLibraryVersions();
     expect(versions['libssl.so.3']).toContain('OPENSSL_3.0.0');
     expect(versions['libcrypto.so.3']).toContain('OPENSSL_3.0.0');
+  });
+});
+
+describe('OpenSSL 4, which the runtime carries next to codex_tui', () => {
+  const opensslText = (version: string, extra: Record<string, string | number> = {}) => stanza({
+    Package: 'openssl',
+    Architecture: 'aarch64',
+    Version: version,
+    Filename: `pool/main/o/openssl/openssl_${version}_aarch64.deb`,
+    Size: 99,
+    SHA256: 'c'.repeat(64),
+    ...extra,
+  });
+  const opensslPin = (version = '1:4.1.1', hash = 'c'.repeat(64)) => ({
+    package: 'openssl', version, upstreamVersion: '4.1.1',
+    filename: `pool/main/o/openssl/openssl_${version}_aarch64.deb`, size: 99, sha256: hash,
+  });
+  const withOpenssl = (openssl: object = opensslPin()) => ({ ...pin(), openssl });
+  const RUNPATH = '/data/data/com.termux/files/usr/lib';
+  const ssl = elf({
+    interp: '', needed: ['libcrypto.so.4', 'libc.so'],
+    requires: { 'libcrypto.so.4': ['OPENSSL_4.1.0'] }, defines: ['OPENSSL_4.0.0'],
+  });
+  const crypto4 = elf({ interp: '', needed: ['libdl.so', 'libc.so'], defines: ['OPENSSL_4.0.0', 'OPENSSL_4.1.0'] });
+  const codex4 = elf({ needed: ['libssl.so.4', 'libcrypto.so.4', 'libc.so'], runpath: RUNPATH });
+  const available = { 'libssl.so.4': ssl, 'libcrypto.so.4': crypto4 };
+
+  it('takes openssl from the same index when codex depends on it, epoch included', () => {
+    const index = apt.parsePackages([
+      entryText('0.180.0', { Depends: 'git, libc++, openssl (>= 1:4)' }),
+      opensslText('3.6.5'),
+      opensslText('1:4.1.1'),
+    ].join('\n\n'));
+    expect(apt.newestCodex(index).openssl).toEqual(opensslPin());
+    expect(apt.newestCodex(apt.parsePackages(entryText('0.180.0', { Depends: 'git, openssl3' })))).not.toHaveProperty('openssl');
+  });
+
+  it('moves the pin on a new openssl alone, and refuses a downgrade or a changed hash', () => {
+    expect(apt.decideBump(pin(), withOpenssl())).toBe(true);
+    expect(apt.decideBump(withOpenssl(), withOpenssl())).toBe(false);
+    expect(apt.decideBump(withOpenssl(), withOpenssl(opensslPin('1:4.1.2')))).toBe(true);
+    expect(() => apt.decideBump(withOpenssl(), withOpenssl(opensslPin('4.9.9')))).toThrow(/older than the pin/);
+    expect(() => apt.decideBump(withOpenssl(), withOpenssl(opensslPin('1:4.1.1', 'd'.repeat(64))))).toThrow(/changed hash/);
+  });
+
+  it('validates the openssl half of a pin', () => {
+    expect(() => apt.validatePin(withOpenssl())).not.toThrow();
+    for (const broken of [{ package: 'curl' }, { sha256: 'x' }, { filename: 'pool/main/c/codex/x.deb' }, { version: '4' }]) {
+      expect(() => apt.validatePin(withOpenssl({ ...opensslPin(), ...broken }))).toThrow();
+    }
+  });
+
+  it('records openssl in the manifest and publishes again when it changes', () => {
+    const manifest = apt.runtimeManifest({ pin: withOpenssl(), assetName: 'a', tarballUrl: 'https://x', sha256: HASH });
+    expect(manifest.opensslTermuxVersion).toBe('1:4.1.1');
+    expect(apt.needsPublish(manifest, withOpenssl())).toBe(false);
+    expect(apt.needsPublish(manifest, withOpenssl(opensslPin('1:4.1.2', 'd'.repeat(64))))).toBe(true);
+    expect(apt.needsPublish(manifest, pin())).toBe(true);
+  });
+
+  it('carries both libraries when a binary asks for one, and none when nothing does', () => {
+    expect(Object.keys(apt.selectLibraries([codex4], available))).toEqual(['libssl.so.4', 'libcrypto.so.4']);
+    expect(apt.selectLibraries([elf({ needed: ['libssl.so.3'] })], available)).toEqual({});
+  });
+
+  it('refuses missing or mismatched libraries', () => {
+    expect(() => apt.selectLibraries([codex4], {})).toThrow(/no package with libssl\.so\.4/);
+    const old = elf({ interp: '', needed: ['libc.so'], defines: ['OPENSSL_4.0.0'] });
+    expect(() => apt.selectLibraries([codex4], { ...available, 'libcrypto.so.4': old })).toThrow(/OPENSSL_4\.1\.0/);
+    const greedy = elf({ interp: '', needed: ['libzstd.so.1'], defines: ['OPENSSL_4.0.0', 'OPENSSL_4.1.0'] });
+    expect(() => apt.selectLibraries([codex4], { ...available, 'libcrypto.so.4': greedy })).toThrow(/libzstd/);
+  });
+
+  it('accepts libssl.so.4 in a binary only when the payload carries it', () => {
+    expect(() => apt.checkAndroidBinary(codex4, 'codex', {})).toThrow(/does not ship: libssl\.so\.4/);
+    expect(() => apt.checkAndroidBinary(codex4, 'codex', {}, Object.keys(available))).not.toThrow();
+    const newer = elf({ needed: ['libssl.so.4'], requires: { 'libssl.so.4': ['OPENSSL_4.2.0'] } });
+    expect(() => apt.checkAndroidBinary(newer, 'codex', { 'libssl.so.4': ['OPENSSL_4.0.0'] }, Object.keys(available))).toThrow(/OPENSSL_4\.2\.0/);
+  });
+
+  it('points RUNPATH at the binary\'s own directory and changes nothing else', () => {
+    const patched = apt.pointRunpathAtOrigin(codex4, 'codex');
+    expect(apt.readElfInfo(patched).runpath.text).toBe('$ORIGIN');
+    const { offset } = apt.readElfInfo(codex4).runpath;
+    const changed = [...codex4.keys()].filter((i) => codex4[i] !== patched[i]);
+    expect(changed.every((i) => i >= offset && i < offset + '$ORIGIN'.length + 1)).toBe(true);
+    // The tail is left for a symbol name that may share it.
+    expect(patched.toString('latin1', offset + 8, offset + RUNPATH.length)).toBe(RUNPATH.slice(8));
+    expect(() => apt.pointRunpathAtOrigin(elf(), 'codex')).toThrow(/unexpected RUNPATH/);
+    expect(() => apt.pointRunpathAtOrigin(elf({ runpath: '/other' }), 'codex')).toThrow(/unexpected RUNPATH/);
+  });
+
+  it('stays out of the APK, which has no OpenSSL 4', () => {
+    expect(() => apt.checkPinMatchesCodexTxt(withOpenssl(), '0.167.0')).toThrow(/does not bundle/);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-promote4-'));
+    try {
+      const args = { channel: path.join(dir, 'c.json'), pin: path.join(dir, 'p.json'), 'codex-txt': path.join(dir, 't') };
+      fs.writeFileSync(args.channel, JSON.stringify(withOpenssl()));
+      expect(() => apt.runPromote(args, { hasNpm: () => true })).toThrow(/does not bundle/);
+      expect(fs.existsSync(args.pin)).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
