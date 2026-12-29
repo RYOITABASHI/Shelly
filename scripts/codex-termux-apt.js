@@ -13,6 +13,11 @@
 //   .ci-versions/codex-termux-deb.json + codex.txt  what the APK bundles, which is
 //     what agent workers run. Only a reviewed change moves these (`promote`).
 //
+// Codex now links OpenSSL 4 while the APK ships OpenSSL 3 (node, git, curl and ssh
+// use it). So a channel pin also names Termux's `openssl` package from the same
+// signed index, and the payload carries its two libraries next to codex_tui. The
+// APK does not bundle OpenSSL 4 yet, so `promote` and `check-pin` refuse such a pin.
+//
 // apt's index lists only the newest version, so a pin keeps the hash the chain
 // proved. A later build trusts that committed hash, and can read the .deb from
 // Shelly's own release if the pool has dropped it.
@@ -41,6 +46,7 @@ const MIRRORS = [
 const SUITE = 'stable';
 const PACKAGES_PATH = 'main/binary-aarch64/Packages.gz';
 const PACKAGE_NAME = 'codex';
+const OPENSSL_PACKAGE = 'openssl';
 const DEB_PREFIX = 'data/data/com.termux/files/usr';
 // `termux-autobuilds.gpg` from packages/termux-keyring in termux/termux-packages.
 // It is the key that signs termux-main. A rotation turns the job red on purpose:
@@ -53,6 +59,7 @@ const MAX_INDEX_AGE_DAYS = 14;
 const MAX_INDEX_FUTURE_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10 * 60 * 1000;
 
+const DT_RUNPATH = 29;
 const DT_VERDEF = 0x6ffffffc;
 const DT_VERDEFNUM = 0x6ffffffd;
 const DT_VERNEED = 0x6ffffffe;
@@ -90,6 +97,9 @@ const PAYLOAD_NOTICES = [
   { from: `${DEB_PREFIX}/share/doc/codex/LICENSE`, to: 'LICENSE' },
   { from: `${DEB_PREFIX}/share/doc/codex/NOTICE`, to: 'NOTICE' },
 ];
+// Taken from the pinned `openssl` package, and only when a binary asks for them.
+const PAYLOAD_LIBRARIES = ['libssl.so.4', 'libcrypto.so.4'];
+const TERMUX_RUNPATH = `/${DEB_PREFIX}/lib`;
 
 class TrustError extends Error {}
 // The signature itself failed. Nothing built on that index can be believed, so
@@ -112,10 +122,18 @@ function parseDebVersion(text) {
 }
 
 function compareDebVersions(a, b) {
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < a.parts.length; i += 1) {
     if (a.parts[i] !== b.parts[i]) return a.parts[i] - b.parts[i];
   }
   return 0;
+}
+
+// openssl carries an epoch (1:4.1.1), which outranks everything after it.
+function parsePackageVersion(name, text) {
+  if (name !== OPENSSL_PACKAGE) return parseDebVersion(text);
+  const m = /^(?:(\d+):)?(.+)$/.exec(String(text));
+  const version = m && parseDebVersion(m[2]);
+  return version && { ...version, text: String(text), parts: [Number(m[1] || 0), ...version.parts] };
 }
 
 // gpgv writes the cleartext even when it cannot check the signature, so its
@@ -206,7 +224,7 @@ function newestPackage(stanzas, name = PACKAGE_NAME) {
   let best = null;
   for (const stanza of stanzas) {
     if (stanza.Package !== name) continue;
-    const version = parseDebVersion(stanza.Version);
+    const version = parsePackageVersion(name, stanza.Version);
     if (!version) throw new TrustError(`unrecognized ${name} version "${stanza.Version}"`);
     if (stanza.Architecture !== 'aarch64') continue;
     if (!best || compareDebVersions(version, best.version) > 0) best = { stanza, version };
@@ -217,7 +235,7 @@ function newestPackage(stanzas, name = PACKAGE_NAME) {
   if (!/^[a-f0-9]{64}$/.test(String(stanza.SHA256)) || !Number.isSafeInteger(size) || size <= 0) {
     throw new TrustError(`${name} ${version.text} has no usable SHA256/Size`);
   }
-  if (!/^pool\/main\/[a-z0-9]+\/[a-z0-9+.-]+\/[A-Za-z0-9+.~_-]+\.deb$/.test(String(stanza.Filename))) {
+  if (!/^pool\/main\/[a-z0-9]+\/[a-z0-9+.-]+\/[A-Za-z0-9+.:~_-]+\.deb$/.test(String(stanza.Filename))) {
     throw new TrustError(`${name} ${version.text} has an unexpected Filename "${stanza.Filename}"`);
   }
   return {
@@ -230,11 +248,31 @@ function newestPackage(stanzas, name = PACKAGE_NAME) {
   };
 }
 
-// True when the pin moves, false when it stands. Same version with another hash
-// and a lower version are both attacks or accidents; neither is a bump.
+// The codex entry, with the openssl package it was built against when it depends
+// on one. Both come from the same signed index.
+function newestCodex(stanzas) {
+  const entry = newestPackage(stanzas);
+  const { Depends } = stanzas.find((stanza) => stanza.Package === PACKAGE_NAME && stanza.Filename === entry.filename);
+  const names = String(Depends || '').split(',').map((item) => item.trim().split(/[\s(]/)[0]);
+  return names.includes(OPENSSL_PACKAGE)
+    ? { ...entry, openssl: newestPackage(stanzas, OPENSSL_PACKAGE) }
+    : entry;
+}
+
+// True when the pin moves, false when it stands. A new openssl alone moves it too,
+// for new installs. Phones that already have this Codex are not offered it until
+// the next Codex: the Builds screen compares Codex versions only (DEFERRED.md).
 function decideBump(pin, entry) {
-  const pinned = parseDebVersion(pin.version);
-  const latest = parseDebVersion(entry.version);
+  const codexMoved = decideMove(pin, entry);
+  if (!entry.openssl) return codexMoved;
+  return (pin.openssl ? decideMove(pin.openssl, entry.openssl) : true) || codexMoved;
+}
+
+// Same version with another hash and a lower version are both attacks or
+// accidents; neither is a bump.
+function decideMove(pin, entry) {
+  const pinned = parsePackageVersion(pin.package, pin.version);
+  const latest = parsePackageVersion(entry.package, entry.version);
   if (!pinned || !latest) throw new TrustError(`bad versions: pin ${pin.version}, index ${entry.version}`);
   const order = compareDebVersions(latest, pinned);
   if (order < 0) throw new TrustError(`index version ${entry.version} is older than the pin ${pin.version}`);
@@ -248,25 +286,38 @@ function decideBump(pin, entry) {
 }
 
 function validatePin(pin) {
-  const version = parseDebVersion(pin && pin.version);
+  validatePinnedPackage(pin, PACKAGE_NAME, 'pool/main/c/codex/');
+  if (pin.openssl !== undefined) validatePinnedPackage(pin.openssl, OPENSSL_PACKAGE, 'pool/main/o/openssl/');
+  return pin;
+}
+
+function validatePinnedPackage(pin, name, pool) {
+  const version = parsePackageVersion(name, pin && pin.version);
   if (!version) throw new Error(`pin has a bad version "${pin && pin.version}"`);
-  if (pin.package !== PACKAGE_NAME) throw new Error(`pin is for "${pin.package}"`);
+  if (pin.package !== name) throw new Error(`pin is for "${pin.package}"`);
   if (pin.upstreamVersion !== version.upstream) {
     throw new Error(`pin upstreamVersion ${pin.upstreamVersion} does not match ${pin.version}`);
   }
   if (!/^[a-f0-9]{64}$/.test(String(pin.sha256))) throw new Error('pin has a bad sha256');
   if (!Number.isSafeInteger(pin.size) || pin.size <= 0) throw new Error('pin has a bad size');
-  if (!String(pin.filename).startsWith('pool/main/c/codex/') || !pin.filename.endsWith('.deb') || pin.filename.includes('..')) {
+  if (!String(pin.filename).startsWith(pool) || !pin.filename.endsWith('.deb') || pin.filename.includes('..')) {
     throw new Error(`pin has an unexpected filename "${pin.filename}"`);
   }
-  return pin;
+}
+
+// The APK build copies only the two binaries, and LibExtractor has no OpenSSL 4, so
+// a bundled Codex that needs it would die at start with no device probe before it.
+function refuseOpensslInBundledPin(pin) {
+  if (pin.openssl) {
+    throw new Error(`${pin.version} comes with ${OPENSSL_PACKAGE} ${pin.openssl.version}, which the APK does not bundle yet`);
+  }
 }
 
 // Replaces the fork's "@openai/codex must match the tag" check: codex.txt is what
 // the npm dispatcher, the freeze check and `codex_tui --version` agree on, and
 // it is the upstream part of the Debian version, revision dropped.
 function checkPinMatchesCodexTxt(pin, codexTxt) {
-  validatePin(pin);
+  refuseOpensslInBundledPin(validatePin(pin));
   const codex = String(codexTxt).trim();
   if (codex !== pin.upstreamVersion) {
     throw new Error(`.ci-versions/codex.txt says ${codex} but the Termux pin is ${pin.version} (upstream ${pin.upstreamVersion})`);
@@ -277,7 +328,8 @@ function needsPublish(manifest, pin) {
   if (!manifest) return true;
   return !(manifest.source === 'termux-apt'
     && manifest.codexTermuxVersion === pin.version
-    && manifest.debSha256 === pin.sha256);
+    && manifest.debSha256 === pin.sha256
+    && manifest.opensslDebSha256 === (pin.openssl && pin.openssl.sha256));
 }
 
 function runtimeManifest({ pin, assetName, tarballUrl, sha256: tarSha, gitSha, runId, runNumber, createdAt }) {
@@ -291,6 +343,7 @@ function runtimeManifest({ pin, assetName, tarballUrl, sha256: tarSha, gitSha, r
     codexVersion: pin.upstreamVersion,
     codexTermuxVersion: pin.version,
     debSha256: pin.sha256,
+    ...(pin.openssl && { opensslTermuxVersion: pin.openssl.version, opensslDebSha256: pin.openssl.sha256 }),
     gitSha,
     runId,
     runNumber,
@@ -330,6 +383,7 @@ function readElfInfo(buffer) {
     return vaddr - load.vaddr + load.offset;
   };
   const neededOffsets = [];
+  let runpathOffset = null;
   let strtab = null;
   let verneed = null;
   let verneedNum = 0;
@@ -341,6 +395,7 @@ function readElfInfo(buffer) {
       const value = Number(buffer.readBigUInt64LE(at + 8));
       if (tag === 0) break;
       if (tag === 1) neededOffsets.push(value);
+      if (tag === DT_RUNPATH) runpathOffset = value;
       if (tag === 5) strtab = toOffset(value);
       if (tag === DT_VERNEED) verneed = toOffset(value);
       if (tag === DT_VERNEEDNUM) verneedNum = value;
@@ -376,7 +431,8 @@ function readElfInfo(buffer) {
     }
     at += buffer.readUInt32LE(at + 16);
   }
-  return { type, machine, interp, needed, requiredVersions, definedVersions };
+  const runpath = runpathOffset === null ? null : { text: text(runpathOffset), offset: strtab + runpathOffset };
+  return { type, machine, interp, needed, runpath, requiredVersions, definedVersions };
 }
 
 function bundledLibraryVersions(dir = JNI_LIBS) {
@@ -388,14 +444,14 @@ function bundledLibraryVersions(dir = JNI_LIBS) {
   return versions;
 }
 
-function checkAndroidBinary(buffer, label, libraryVersions = bundledLibraryVersions()) {
-  const info = readElfInfo(buffer);
+// `libraryVersions` maps each library whose symbol versions we can check to what it
+// defines. `carried` are the ones the payload itself brings.
+function linkProblems(info, libraryVersions, carried = []) {
   const problems = [];
   if (info.machine !== 183) problems.push(`machine ${info.machine} is not aarch64`);
   // ET_EXEC is exactly what bionic's linker refuses (`unexpected e_type: 2`).
   if (info.type !== 3) problems.push(`type ${info.type} is not PIE`);
-  if (info.interp !== ANDROID_LINKER) problems.push(`interpreter ${info.interp} is not ${ANDROID_LINKER}`);
-  const unknown = info.needed.filter((name) => !ALLOWED_NEEDED.has(name));
+  const unknown = info.needed.filter((name) => !ALLOWED_NEEDED.has(name) && !carried.includes(name));
   if (unknown.length > 0) problems.push(`needs libraries Shelly does not ship: ${unknown.join(', ')}`);
   for (const [library, defined] of Object.entries(libraryVersions)) {
     const missing = (info.requiredVersions[library] || []).filter((name) => !defined.includes(name));
@@ -403,8 +459,55 @@ function checkAndroidBinary(buffer, label, libraryVersions = bundledLibraryVersi
       problems.push(`needs ${missing.join(', ')} from ${library}, which Shelly's copy does not define (${defined.join(', ')})`);
     }
   }
+  return problems;
+}
+
+function checkAndroidBinary(buffer, label, libraryVersions = bundledLibraryVersions(), carried = []) {
+  const info = readElfInfo(buffer);
+  const problems = linkProblems(info, libraryVersions, carried);
+  if (info.interp !== ANDROID_LINKER) problems.push(`interpreter ${info.interp} is not ${ANDROID_LINKER}`);
   if (problems.length > 0) throw new Error(`${label}: ${problems.join('; ')}`);
   return info;
+}
+
+// The libraries the payload must carry, checked against each other: name -> body.
+function selectLibraries(binaries, available) {
+  const wanted = PAYLOAD_LIBRARIES.filter((name) => binaries.some((body) => readElfInfo(body).needed.includes(name)));
+  if (wanted.length === 0) return {};
+  // Each binary must name both itself: RUNPATH does not reach the libraries of a
+  // library, so libssl alone could not find libcrypto next to it.
+  if (wanted.length !== PAYLOAD_LIBRARIES.length || binaries.some((body) => {
+    const count = PAYLOAD_LIBRARIES.filter((name) => readElfInfo(body).needed.includes(name)).length;
+    return count > 0 && count < PAYLOAD_LIBRARIES.length;
+  })) {
+    throw new Error(`a binary needs only some of ${PAYLOAD_LIBRARIES.join(', ')}`);
+  }
+  const absent = PAYLOAD_LIBRARIES.filter((name) => !available[name]);
+  if (absent.length > 0) throw new Error(`needs ${wanted.join(', ')}, but the pin has no package with ${absent.join(', ')}`);
+  const infos = Object.fromEntries(PAYLOAD_LIBRARIES.map((name) => [name, readElfInfo(available[name])]));
+  const versions = Object.fromEntries(PAYLOAD_LIBRARIES.map((name) => [name, infos[name].definedVersions]));
+  for (const name of PAYLOAD_LIBRARIES) {
+    const problems = linkProblems(infos[name], versions, PAYLOAD_LIBRARIES);
+    if (versions[name].length === 0) problems.push('defines no symbol versions');
+    if (problems.length > 0) throw new Error(`${name}: ${problems.join('; ')}`);
+  }
+  return Object.fromEntries(PAYLOAD_LIBRARIES.map((name) => [name, available[name]]));
+}
+
+// Makes a binary look for its libraries in its own directory. The launchers put
+// that directory on LD_LIBRARY_PATH, but libexec_wrapper.so starts Codex's own
+// file helper with only $SHELLY_LIB_DIR there, and that code is in every installed
+// APK. Termux's RUNPATH points into another app's private directory, so nothing is
+// lost. Only the start of the string is overwritten: its tail stays intact in case
+// the linker shared it with a symbol name.
+function pointRunpathAtOrigin(buffer, label) {
+  const { runpath } = readElfInfo(buffer);
+  if (!runpath || runpath.text !== TERMUX_RUNPATH) {
+    throw new Error(`${label}: unexpected RUNPATH "${runpath && runpath.text}"`);
+  }
+  const patched = Buffer.from(buffer);
+  patched.write('$ORIGIN\0', runpath.offset, 'latin1');
+  return patched;
 }
 
 // ---- .deb -----------------------------------------------------------------
@@ -432,9 +535,8 @@ function regularFile(root, relative) {
   return file;
 }
 
-// Writes the runtime payload: the two binaries under Shelly's names, the license
-// texts the redistribution needs, and files.sha256.json.
-function extractPayload(debBuffer, outDir) {
+// Reads the named regular files out of a .deb: path -> body.
+function readDebFiles(debBuffer, names) {
   const data = arMembers(debBuffer).get('data.tar.xz');
   if (!data) throw new Error('no data.tar.xz in the .deb');
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-deb-'));
@@ -442,33 +544,65 @@ function extractPayload(debBuffer, outDir) {
     fs.writeFileSync(path.join(work, 'data.tar.xz'), data);
     fs.mkdirSync(path.join(work, 'root'));
     // cwd + relative names: GNU tar reads "C:\..." as host:path.
-    const result = childProcess.spawnSync('tar', ['-xJf', '../data.tar.xz'], {
+    const result = childProcess.spawnSync('tar', ['-xJf', '../data.tar.xz', ...names.map((name) => `./${name}`)], {
       cwd: path.join(work, 'root'),
       encoding: 'utf8',
     });
     if (result.error || result.status !== 0) {
       throw new Error(`tar failed: ${result.error ? result.error.message : result.stderr}`);
     }
-    fs.rmSync(outDir, { recursive: true, force: true });
-    fs.mkdirSync(outDir, { recursive: true });
-    const hashes = {};
-    for (const { from, to } of PAYLOAD_BINARIES) {
-      const body = fs.readFileSync(regularFile(path.join(work, 'root'), from));
-      const info = checkAndroidBinary(body, from);
-      console.log(`[codex-apt] ${to}: ${body.length} bytes, needs ${info.needed.join(', ') || 'nothing'}`);
-      fs.writeFileSync(path.join(outDir, to), body, { mode: 0o755 });
-      hashes[to] = sha256(body);
-    }
-    for (const { from, to } of PAYLOAD_NOTICES) {
-      const body = fs.readFileSync(regularFile(path.join(work, 'root'), from));
-      fs.writeFileSync(path.join(outDir, to), body, { mode: 0o644 });
-      hashes[to] = sha256(body);
-    }
-    const sorted = Object.fromEntries(Object.entries(hashes).sort(([a], [b]) => a.localeCompare(b)));
-    fs.writeFileSync(path.join(outDir, 'files.sha256.json'), `${JSON.stringify(sorted, null, 2)}\n`);
+    return Object.fromEntries(names.map((name) => [name, fs.readFileSync(regularFile(path.join(work, 'root'), name))]));
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
+}
+
+function opensslNotice(version) {
+  return [
+    `libssl.so.4 and libcrypto.so.4 are OpenSSL ${version}, unmodified from Termux's openssl package.`,
+    'Copyright The OpenSSL Project Authors. Licensed under the Apache License 2.0, whose text is in LICENSE.',
+    '',
+    "codex_tui and codex-code-mode-host are from Termux's codex package. Shelly changed one thing in",
+    'them: the library search path (DT_RUNPATH) is $ORIGIN, so they load the two libraries above.',
+    '',
+  ].join('\n');
+}
+
+// Writes the runtime payload: the two binaries under Shelly's names, OpenSSL 4 when
+// they need it, the license texts the redistribution needs, and files.sha256.json.
+function extractPayload(debBuffer, outDir, { openssl = null } = {}) {
+  const files = readDebFiles(debBuffer, [...PAYLOAD_BINARIES, ...PAYLOAD_NOTICES].map(({ from }) => from));
+  const available = {};
+  if (openssl) {
+    const at = (name) => `${DEB_PREFIX}/lib/${name}`;
+    const found = readDebFiles(openssl.deb, PAYLOAD_LIBRARIES.map(at));
+    for (const name of PAYLOAD_LIBRARIES) available[name] = found[at(name)];
+  }
+  const libraries = selectLibraries(PAYLOAD_BINARIES.map(({ from }) => files[from]), available);
+  const carried = Object.keys(libraries);
+  const versions = bundledLibraryVersions();
+  for (const name of carried) versions[name] = readElfInfo(libraries[name]).definedVersions;
+
+  const payload = {};
+  for (const { from, to } of PAYLOAD_BINARIES) {
+    const info = checkAndroidBinary(files[from], from, versions, carried);
+    console.log(`[codex-apt] ${to}: ${files[from].length} bytes, needs ${info.needed.join(', ') || 'nothing'}`);
+    payload[to] = { body: carried.length > 0 ? pointRunpathAtOrigin(files[from], from) : files[from], mode: 0o755 };
+  }
+  for (const name of carried) payload[name] = { body: libraries[name], mode: 0o755 };
+  for (const { from, to } of PAYLOAD_NOTICES) payload[to] = { body: files[from], mode: 0o644 };
+  if (carried.length > 0) {
+    payload['OPENSSL-NOTICE'] = { body: Buffer.from(opensslNotice(openssl.version)), mode: 0o644 };
+  }
+
+  fs.rmSync(outDir, { recursive: true, force: true });
+  fs.mkdirSync(outDir, { recursive: true });
+  const hashes = {};
+  for (const name of Object.keys(payload).sort((a, b) => a.localeCompare(b))) {
+    fs.writeFileSync(path.join(outDir, name), payload[name].body, { mode: payload[name].mode });
+    hashes[name] = sha256(payload[name].body);
+  }
+  fs.writeFileSync(path.join(outDir, 'files.sha256.json'), `${JSON.stringify(hashes, null, 2)}\n`);
 }
 
 // ---- network --------------------------------------------------------------
@@ -498,8 +632,8 @@ async function resolveLatest({ mirrors = MIRRORS, now = Date.now(), get = httpGe
       if (packagesGz.length !== listed.size || sha256(packagesGz) !== listed.sha256) {
         throw new TrustError(`${PACKAGES_PATH} does not match InRelease`);
       }
-      const entry = newestPackage(parsePackages(zlib.gunzipSync(packagesGz).toString('utf8')));
-      console.log(`[codex-apt] ${base}: ${fields.Date}, ${entry.package} ${entry.version}`);
+      const entry = newestCodex(parsePackages(zlib.gunzipSync(packagesGz).toString('utf8')));
+      console.log(`[codex-apt] ${base}: ${fields.Date}, ${entry.package} ${entry.version}${entry.openssl ? `, openssl ${entry.openssl.version}` : ''}`);
       return entry;
     } catch (error) {
       if (error instanceof TrustError) throw error;
@@ -595,6 +729,7 @@ async function runBump(args, { resolve = resolveLatest } = {}) {
 // The APK also bundles the npm dispatcher of this version, so it must exist.
 function runPromote(args, { hasNpm = npmHasCodex } = {}) {
   const channel = validatePin(readJson(args.channel));
+  refuseOpensslInBundledPin(channel);
   if (!hasNpm(channel.upstreamVersion)) {
     throw new Error(`@openai/codex@${channel.upstreamVersion} is not on npm yet`);
   }
@@ -607,7 +742,10 @@ async function runFetch(args, options = {}) {
   const pin = validatePin(readJson(args.pin));
   await confirmPinAgainstIndex(pin, options);
   const deb = await fetchDeb(pin, { archiveBase: args['archive-base'], ...options });
-  extractPayload(deb, args['out-dir']);
+  const openssl = pin.openssl
+    ? { version: pin.openssl.version, deb: await fetchDeb(pin.openssl, options) }
+    : null;
+  extractPayload(deb, args['out-dir'], { openssl });
   if (args['keep-deb']) fs.writeFileSync(args['keep-deb'], deb);
 }
 
@@ -673,16 +811,19 @@ module.exports = {
   extractPayload,
   fetchDeb,
   needsPublish,
+  newestCodex,
   newestPackage,
   parseDebVersion,
   parseInRelease,
   parsePackages,
+  pointRunpathAtOrigin,
   readElfInfo,
   resolveLatest,
   runBump,
   runFetch,
   runPromote,
   runtimeManifest,
+  selectLibraries,
   sha256,
   validatePin,
   verifyInRelease,
