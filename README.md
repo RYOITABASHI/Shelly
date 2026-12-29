@@ -138,7 +138,7 @@ The server speaks plain HTTP. On the phone itself that stays inside the phone, a
 - **A small model makes small-model mistakes.** Check what it writes before you use it.
 - **"Local" chat stays on the phone**, even if you saved a cloud API key. You can let it use the cloud in **Settings → Agents**; the pane then reads **Local+Cloud**.
 - **Schedules depend on the maker.** Some phones freeze background work. Allow Shelly to ignore battery optimization, and check the first few runs.
-- **Run records are not in one place yet**, and continuous mode does not write to the audit log.
+- **Run records are not tamper-proof.** The **Activity** tab in Agent Runs lists them in one place, but a program running inside Shelly could change the files.
 
 What has been verified, and when: [docs/STATUS.md](docs/STATUS.md) · Everything else we know is imperfect: [Known limitations](docs/REFERENCE.md#known-limitations)
 

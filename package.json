@@ -1,6 +1,6 @@
 {
   "name": "shelly-terminal",
-  "version": "8.2.0",
+  "version": "8.5.0",
   "description": "Local-first runtime that lets AI agents use your Android phone safely: on-device terminal, scoped approvals, audit log, MCP.",
   "license": "GPL-3.0-or-later",
   "author": "RYO ITABASHI",
