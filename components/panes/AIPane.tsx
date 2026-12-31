@@ -127,11 +127,15 @@ type BubbleProps = {
 };
 
 /** Inline "Open <file>" text link for a message carrying `openFileOffer`
- *  (an agent run's saved draft). Plain text affordance, not a card — routes
- *  through lib/open-file.ts (.md -> Markdown pane). */
+ *  (an agent run's saved draft, or the file a CLI worker made). Plain text
+ *  affordance, not a card — routes through lib/open-file.ts (.md -> Markdown
+ *  pane). Only the path is stored, so an old result opens the file as it is
+ *  now; the "current file" label says so. */
 function OpenFileLink({ path, align }: { path: string; align?: 'center' }) {
   const { t } = useTranslation();
   const name = path.split('/').filter(Boolean).pop() || path;
+  const link = t('chat.open_saved_file', { name });
+  const current = t('chat.open_saved_file_current');
   return (
     <TouchableOpacity
       onPress={() => {
@@ -139,11 +143,14 @@ function OpenFileLink({ path, align }: { path: string; align?: 'center' }) {
       }}
       hitSlop={6}
       accessibilityRole="link"
-      accessibilityLabel={t('chat.open_saved_file', { name })}
+      accessibilityLabel={`${link}, ${current}`}
       style={[bubbleStyles.openFileLink, align === 'center' && { alignSelf: 'center' }]}
     >
       <Text style={[bubbleStyles.openFileLinkText, { color: C.accent }]} numberOfLines={1}>
-        {`↗ ${t('chat.open_saved_file', { name })}`}
+        {`↗ ${link}`}
+      </Text>
+      <Text style={[bubbleStyles.openFileLinkNote, { color: C.text2 }]} numberOfLines={1}>
+        {current}
       </Text>
     </TouchableOpacity>
   );
@@ -390,14 +397,24 @@ const bubbleStyles = createThemedStyles(() => ({
   },
   openFileLink: {
     alignSelf: 'flex-start',
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
     marginTop: 3,
     paddingVertical: 2,
   },
   openFileLinkText: {
+    flexShrink: 1,
     fontSize: 7,
     fontFamily: F.family,
     fontWeight: '700',
     textDecorationLine: 'underline',
+  },
+  openFileLinkNote: {
+    flexShrink: 0,
+    fontSize: 7,
+    fontFamily: F.family,
   },
   streamingRow: {
     flexDirection: 'row',

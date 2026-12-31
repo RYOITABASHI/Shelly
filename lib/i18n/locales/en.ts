@@ -1496,6 +1496,7 @@ const en: Record<string, string> = {
   'chat.empty_title': 'Shelly',
   'chat.companion_label': 'Shelly',
   'chat.open_saved_file': 'Open {{name}}',
+  'chat.open_saved_file_current': 'current file',
   // Plain switch notices, used when the destination provider is unknown.
   'chat.switched_to_companion_thread': 'Switched to the shared chat.',
   'chat.switched_to_pane_thread': 'Switched to a different model.',

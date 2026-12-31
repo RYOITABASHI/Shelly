@@ -1468,6 +1468,7 @@ const ja: Record<string, string> = {
   'chat.empty_title': 'Shelly',
   'chat.companion_label': 'Shelly',
   'chat.open_saved_file': '{{name}} を開く',
+  'chat.open_saved_file_current': '現在のファイル',
   // 宛先プロバイダが分からないときに使う切替通知。
   'chat.switched_to_companion_thread': '共通の会話に切り替えました。',
   'chat.switched_to_pane_thread': '別のモデルに切り替えました。',
