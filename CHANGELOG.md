@@ -6,6 +6,10 @@ All notable changes to Shelly are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+
+- The **Open** link under a run's result now says "current file". It opens the file as it is now, not a copy from that run.
+
 ## [8.5.0] - 2026-12-30
 
 ### Before you update from v8.4.1
